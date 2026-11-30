@@ -273,7 +273,7 @@ export function PersonalFeedList({
   embedded = false,
 }: {
   onFindPeople?: () => void;
-  /** Column inside a wide Network split — drop page max-width centering. */
+  /** Network tab: card-style compose, still centered as a reading column. */
   embedded?: boolean;
 }) {
   const bottomClearance = useTabBarClearanceFn()(14);
@@ -285,20 +285,14 @@ export function PersonalFeedList({
   const queryClient = useQueryClient();
   const [pickerId, setPickerId] = useState<string | null>(null);
   const [reactionsItemId, setReactionsItemId] = useState<string | null>(null);
-  const columnPad = embedded
-    ? {
-        alignSelf: "stretch" as const,
-        width: "100%" as const,
-        paddingLeft: 0,
-        paddingRight: 0,
-      }
-    : {
-        alignSelf: "center" as const,
-        width: "100%" as const,
-        maxWidth: Math.min(columnWidth, CONTENT_MAX_WIDTH),
-        paddingLeft: WS.pageGutter + statusCluster.left,
-        paddingRight: WS.pageGutter + statusCluster.right,
-      };
+  const feedMaxWidth = Math.min(columnWidth, CONTENT_MAX_WIDTH);
+  const columnPad = {
+    alignSelf: "center" as const,
+    width: "100%" as const,
+    maxWidth: feedMaxWidth,
+    paddingLeft: embedded ? 16 : WS.pageGutter + statusCluster.left,
+    paddingRight: embedded ? 16 : WS.pageGutter + statusCluster.right,
+  };
   const [refreshing, setRefreshing] = useState(false);
   const feed = useInfiniteQuery({
     queryKey: PERSONAL_FEED_KEY,
@@ -434,15 +428,14 @@ export function PersonalFeedList({
         <View
           style={[
             styles.listContent,
-            embedded
-              ? styles.listContentEmbedded
-              : {
-                  alignSelf: "center",
-                  width: "100%",
-                  maxWidth: Math.min(columnWidth, CONTENT_MAX_WIDTH),
-                  paddingLeft: WS.pageGutter + statusCluster.left,
-                  paddingRight: WS.pageGutter + statusCluster.right,
-                },
+            {
+              alignSelf: "center",
+              width: "100%",
+              maxWidth: feedMaxWidth,
+              paddingLeft: embedded ? 16 : WS.pageGutter + statusCluster.left,
+              paddingRight: embedded ? 16 : WS.pageGutter + statusCluster.right,
+              ...(embedded ? styles.listContentEmbedded : null),
+            },
           ]}
         >
           <Pressable
@@ -474,13 +467,11 @@ export function PersonalFeedList({
         <View
           style={[
             styles.stream,
-            embedded
-              ? styles.streamEmbedded
-              : {
-                  alignSelf: "center",
-                  width: "100%",
-                  maxWidth: Math.min(columnWidth, CONTENT_MAX_WIDTH),
-                },
+            {
+              alignSelf: "center",
+              width: "100%",
+              maxWidth: feedMaxWidth,
+            },
           ]}
         >
           {items.map((item) => (
@@ -568,18 +559,12 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   listContentEmbedded: {
-    alignSelf: "stretch",
-    width: "100%",
     paddingTop: 0,
     paddingBottom: 10,
   },
   stream: {
     width: "100%",
     backgroundColor: "transparent",
-  },
-  streamEmbedded: {
-    alignSelf: "stretch",
-    width: "100%",
   },
   compose: {
     flexDirection: "row",

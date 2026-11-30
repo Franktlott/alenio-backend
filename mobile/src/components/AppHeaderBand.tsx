@@ -102,7 +102,8 @@ export function AppHeaderBand({
         style={[
           styles.bandFill,
           {
-            height: bandHeight,
+            // Overlap the page fill by 2px so a subpixel seam never flashes white.
+            height: bandHeight + 2,
             left: -sceneInsetLeft,
             right: -sceneInsetRight,
           },
@@ -124,7 +125,7 @@ export function AppHeaderBand({
         style={[
           styles.band,
           {
-            height: bandHeight,
+            height: bandHeight + 2,
             left: -sceneInsetLeft,
             right: -sceneInsetRight,
           },

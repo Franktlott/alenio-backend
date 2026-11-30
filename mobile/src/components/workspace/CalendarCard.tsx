@@ -33,6 +33,8 @@ type DayChip = {
   holiday: boolean;
   backgroundColor: string;
   textColor: string;
+  /** Left accent rail on titled chips. */
+  accentColor: string;
   dotColor: string;
 };
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -80,10 +82,10 @@ const ACTIVITY_SLOT = 8;
 const WEEK_ROW_HEIGHT = 46;
 
 /** Titled chips need this much room per row before dots are the better call. */
-const CHIP_HEIGHT = 15;
-const ROW_HEIGHT_FOR_ONE_CHIP = 52;
-const ROW_HEIGHT_FOR_TWO_CHIPS = 74;
-const ROW_HEIGHT_FOR_TWO_CHIPS_AND_MORE = 91;
+const CHIP_HEIGHT = 17;
+const ROW_HEIGHT_FOR_ONE_CHIP = 54;
+const ROW_HEIGHT_FOR_TWO_CHIPS = 78;
+const ROW_HEIGHT_FOR_TWO_CHIPS_AND_MORE = 96;
 /**
  * A phone month cell lands around 46–52pt. That still fits a short title
  * ("Standup", "1:1") the way the wider Duo and iPad cells do. Narrower than
@@ -273,7 +275,7 @@ export function CalendarCard({
             ? 1
             : 0;
 
-  /** Holidays stay vivid; events/tasks use soft fills so the grid isn’t all purple. */
+  /** Soft fills + accent rails — holidays stay calm so the grid stays premium. */
   const cellChips = (iso: string): DayChip[] => {
     const dayHolidays = holidaysByDay.get(iso) ?? [];
     const dayEvents = eventsByDay.get(iso) ?? [];
@@ -284,8 +286,9 @@ export function CalendarCard({
         key: `holiday-${iso}-${index}`,
         label: holiday.name,
         holiday: true,
-        backgroundColor: "#FEE2E2",
-        textColor: "#B91C1C",
+        backgroundColor: "#FFF1F2",
+        textColor: "#9F1239",
+        accentColor: "#FB7185",
         dotColor: CALENDAR_EVENT_COLORS.holiday,
       });
     }
@@ -296,7 +299,8 @@ export function CalendarCard({
         label: ev.title,
         holiday: false,
         backgroundColor: calendarEventSoftBackground(ev),
-        textColor: "#1E293B",
+        textColor: "#0F172A",
+        accentColor: accent,
         dotColor: accent,
       });
     }
@@ -305,8 +309,9 @@ export function CalendarCard({
         key: `task-${task.id}`,
         label: task.title,
         holiday: false,
-        backgroundColor: "#D1FAE5",
+        backgroundColor: "#ECFDF5",
         textColor: "#065F46",
+        accentColor: CALENDAR_EVENT_COLORS.task,
         dotColor: CALENDAR_EVENT_COLORS.task,
       });
     }
@@ -367,6 +372,8 @@ export function CalendarCard({
                 styles.dayCell,
                 expanded ? styles.dayCellExpanded : null,
                 colIdx === 6 ? styles.dayCellLast : null,
+                showTodayRing ? styles.dayCellToday : null,
+                isSelected ? styles.dayCellSelected : null,
                 { borderRightColor: gridLine },
               ]}
             >
@@ -397,7 +404,10 @@ export function CalendarCard({
                       key={chip.key}
                       style={[
                         styles.chip,
-                        { backgroundColor: chip.backgroundColor },
+                        {
+                          backgroundColor: chip.backgroundColor,
+                          borderLeftColor: chip.accentColor,
+                        },
                       ]}
                     >
                       <Text
@@ -791,17 +801,26 @@ const styles = StyleSheet.create({
   dayCellLast: {
     borderRightWidth: 0,
   },
+  dayCellToday: {
+    backgroundColor: "rgba(109, 40, 217, 0.05)",
+  },
+  dayCellSelected: {
+    backgroundColor: "rgba(109, 40, 217, 0.09)",
+  },
   chipStack: {
-    marginTop: 3,
-    gap: 2,
+    marginTop: 4,
+    gap: 3,
     alignSelf: "stretch",
   },
-  /** Soft fills by type — brand purple reserved for + New and selection. */
+  /** Soft fill + accent rail — brand purple stays on + New and selection. */
   chip: {
     height: CHIP_HEIGHT,
-    borderRadius: 3,
-    paddingHorizontal: 5,
+    borderRadius: 6,
+    paddingLeft: 6,
+    paddingRight: 5,
     justifyContent: "center",
+    borderLeftWidth: 2.5,
+    overflow: "hidden",
   },
   chipText: {
     flex: 1,
@@ -809,21 +828,23 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 12,
     fontWeight: "600",
-    letterSpacing: -0.1,
+    letterSpacing: -0.15,
   },
   overflowChip: {
     height: CHIP_HEIGHT,
-    borderRadius: 3,
-    paddingHorizontal: 5,
+    borderRadius: 6,
+    paddingHorizontal: 6,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.surfaceSecondary,
+    backgroundColor: "#F1F5F9",
+    borderLeftWidth: 2.5,
+    borderLeftColor: "#CBD5E1",
   },
   moreChipText: {
     fontSize: 10,
     lineHeight: 12,
     fontWeight: "700",
-    color: colors.textMuted,
+    color: "#64748B",
     letterSpacing: -0.1,
   },
   dayNumber: {

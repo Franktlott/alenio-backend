@@ -56,7 +56,12 @@ function EventScheduleTile({
   );
 }
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import {
   Plus,
@@ -732,6 +737,8 @@ export default function TasksScreen() {
         `/api/teams/${activeTeamId}/subscription`,
       ),
     enabled: !!activeTeamId,
+    // Keep the last workspace on screen while the next subscription loads.
+    placeholderData: keepPreviousData,
   });
   const plan = useSubscriptionStore((s) => s.plan);
   const hasTaskAccess = hasWorkspaceTaskAccess(subscription, plan);
@@ -760,6 +767,7 @@ export default function TasksScreen() {
         }),
       ),
     enabled: !!activeTeamId && hasTaskAccess,
+    placeholderData: keepPreviousData,
     refetchInterval: workspacePollInterval,
     refetchIntervalInBackground: false,
   });
@@ -1089,6 +1097,7 @@ export default function TasksScreen() {
       queryFn: () =>
         api.get<CalendarEvent[]>(`/api/teams/${activeTeamId}/events`),
       enabled: !!activeTeamId && hasTaskAccess,
+      placeholderData: keepPreviousData,
       refetchInterval: workspacePollInterval,
       refetchIntervalInBackground: false,
     });
@@ -2527,8 +2536,8 @@ export default function TasksScreen() {
 
   // A locked or still-loading workspace keeps the normal header: without it
   // there is no way to switch to a workspace that is not locked.
-  // The named pause only stays while this workspace has nothing to show.
-  // A workspace opened a moment ago is already cached, so the screen appears.
+  // Full-page opening is only for a cold first paint (no prior workspace data).
+  // Switches keep the last overview via placeholderData until the next loads.
   const openingTeam = teams?.find((team) => team.id === activeTeamId) ?? null;
   const workspaceOpening =
     subscriptionLoading ||

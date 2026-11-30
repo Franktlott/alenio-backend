@@ -103,7 +103,8 @@ export function shouldMergeTranscriptFinals(
   if (/[.!?…]["')\]]?\s*$/.test(prev)) return false;
   const gapMs =
     next.startMs - (previous.endMs ?? previous.startMs);
-  if (gapMs > 2500) return false;
+  // Keep mid-sentence chops together; ~1s+ pauses become a new short line.
+  if (gapMs > 1200) return false;
   return true;
 }
 

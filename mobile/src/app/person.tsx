@@ -1367,7 +1367,19 @@ export default function PersonScreen() {
   );
 }
 
-function SkeletonBlock({ style }: { style?: StyleProp<ViewStyle> }) {
+function SkeletonBlock({
+  style,
+  pulse,
+}: {
+  style?: StyleProp<ViewStyle>;
+  /** Pulse grey placeholders only — never the white cards (avoids a band seam showing through). */
+  pulse?: Animated.Value;
+}) {
+  if (pulse) {
+    return (
+      <Animated.View style={[styles.skeletonBlock, style, { opacity: pulse }]} />
+    );
+  }
   return <View style={[styles.skeletonBlock, style]} />;
 }
 
@@ -1419,9 +1431,9 @@ function ProfileLoadingSkeleton({
       wideBandHeight - (WIDE_AVATAR / 2 + 28),
     );
     return (
-      <ScrollView
-        style={styles.wideStageBody}
-        contentContainerStyle={[
+      <View
+        style={[
+          styles.wideStageBody,
           styles.wideStageContent,
           {
             paddingTop: stageTop,
@@ -1430,17 +1442,15 @@ function ProfileLoadingSkeleton({
             paddingRight: sceneInsetRight + horizontalPad,
           },
         ]}
-        showsVerticalScrollIndicator={false}
         accessibilityLabel="Loading profile details"
         testID="person-profile-skeleton"
       >
-        <Animated.View
+        <View
           style={[
             styles.wideRow,
             {
               width: cappedRowWidth + PROFILE_COLUMN_GAP,
               maxWidth: "100%",
-              opacity: pulse,
             },
           ]}
         >
@@ -1454,33 +1464,33 @@ function ProfileLoadingSkeleton({
             ]}
           >
             <View style={styles.skeletonWideIdentity}>
-              <SkeletonBlock style={styles.skeletonWideAvatar} />
-              <SkeletonBlock style={styles.skeletonWideName} />
-              <SkeletonBlock style={styles.skeletonWideHandle} />
-              <SkeletonBlock style={styles.skeletonWideTitle} />
+              <SkeletonBlock pulse={pulse} style={styles.skeletonWideAvatar} />
+              <SkeletonBlock pulse={pulse} style={styles.skeletonWideName} />
+              <SkeletonBlock pulse={pulse} style={styles.skeletonWideHandle} />
+              <SkeletonBlock pulse={pulse} style={styles.skeletonWideTitle} />
               <View style={styles.skeletonWideActions}>
-                <SkeletonBlock style={styles.skeletonWideAction} />
-                <SkeletonBlock style={styles.skeletonWideAction} />
+                <SkeletonBlock pulse={pulse} style={styles.skeletonWideAction} />
+                <SkeletonBlock pulse={pulse} style={styles.skeletonWideAction} />
               </View>
-              <SkeletonBlock style={styles.skeletonWideStats} />
-              <SkeletonBlock style={styles.skeletonWideMember} />
+              <SkeletonBlock pulse={pulse} style={styles.skeletonWideStats} />
+              <SkeletonBlock pulse={pulse} style={styles.skeletonWideMember} />
             </View>
           </View>
           <View style={styles.detailColumn}>
             <View style={styles.skeletonWidePanel}>
               <View style={styles.skeletonWideTabs}>
-                <SkeletonBlock style={styles.skeletonWideTab} />
-                <SkeletonBlock style={styles.skeletonWideTab} />
+                <SkeletonBlock pulse={pulse} style={styles.skeletonWideTab} />
+                <SkeletonBlock pulse={pulse} style={styles.skeletonWideTab} />
               </View>
               <View style={styles.skeletonWideEmpty}>
-                <SkeletonBlock style={styles.skeletonWideEmptyIcon} />
-                <SkeletonBlock style={styles.skeletonWideEmptyTitle} />
-                <SkeletonBlock style={styles.skeletonWideEmptyBody} />
+                <SkeletonBlock pulse={pulse} style={styles.skeletonWideEmptyIcon} />
+                <SkeletonBlock pulse={pulse} style={styles.skeletonWideEmptyTitle} />
+                <SkeletonBlock pulse={pulse} style={styles.skeletonWideEmptyBody} />
               </View>
             </View>
           </View>
-        </Animated.View>
-      </ScrollView>
+        </View>
+      </View>
     );
   }
 

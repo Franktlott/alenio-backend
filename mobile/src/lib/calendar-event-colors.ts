@@ -22,12 +22,12 @@ export type CalendarEventColorInput = {
   isHidden?: boolean | null;
 };
 
-/** Soft fill behind month chips and day-view blocks — titles render in black on top. */
+/** Soft fill behind month chips and day-view blocks — titles render dark on top. */
 export function calendarEventSoftBackground(input: CalendarEventColorInput): string {
-  if (input.isVideoMeeting) return "#EDE9FE";
-  if (input.isOneOnOne) return "#D1FAE5";
-  if (input.isExternal) return "#F1F5F9";
-  return "#E0E7FF";
+  if (input.isVideoMeeting) return "#F5F3FF";
+  if (input.isOneOnOne) return "#ECFDF5";
+  if (input.isExternal) return "#F8FAFC";
+  return "#EEF2FF";
 }
 
 /** Accent color for list rows, month bars, and API `color` field. */

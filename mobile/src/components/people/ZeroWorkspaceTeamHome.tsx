@@ -56,10 +56,6 @@ import { ConnectRequestConfirmationSheet } from "@/components/ConnectRequestConf
 import { DismissSuggestionConfirmationSheet } from "@/components/DismissSuggestionConfirmationSheet";
 import { SuggestionPersonCard } from "@/components/people/SuggestionPersonCard";
 import { PersonalFeedList } from "@/components/people/PersonalFeedList";
-import {
-  NetworkConnectionsSidebar,
-  NetworkDiscoverGrid,
-} from "@/components/people/NetworkFeedSidebar";
 import { SegmentedControl } from "@/components/ui";
 import {
   connectionRequestOutcome,
@@ -113,13 +109,6 @@ function networkColumns(width: number) {
     (width + GRID_GAP) / (CONNECTION_TILE_TARGET + GRID_GAP),
   );
   return Math.max(2, Math.min(4, columns));
-}
-
-/** Suggestion cards stay narrow, so a phone can hold two. */
-function discoverColumns(width: number) {
-  if (width >= 1080) return 3;
-  if (width >= 360) return 2;
-  return 1;
 }
 
 function columnWidth(width: number, columns: number) {
@@ -513,16 +502,8 @@ export function ZeroWorkspaceTeamHome({
   const directoryActive = normalizedSearch.length > 0 || hasActiveFilters;
   const activeTab = tab;
   const layoutWidth = paneWidth || Math.max(0, windowWidth - 32);
-  const wideSplit = layoutWidth >= 700;
   const columns = networkColumns(layoutWidth);
   const cardWidth = columnWidth(layoutWidth, columns);
-  const suggestionColumns = discoverColumns(layoutWidth);
-  const suggestionCardWidth = columnWidth(layoutWidth, suggestionColumns);
-  /** Short relevance preview — full list is behind View All. */
-  const sidebarConnections = useMemo(
-    () => accepted.slice(0, 6),
-    [accepted],
-  );
 
   const peopleSearchRow = (
     <View style={styles.connectionSearchRow}>
@@ -643,51 +624,6 @@ export function ZeroWorkspaceTeamHome({
   const contentPadLeft = Math.max(12, WS.pageGutter + statusCluster.left);
   const contentPadRight = Math.max(12, WS.pageGutter + statusCluster.right);
 
-  const personalFeed = (
-    <View style={styles.listFrame} testID="personal-feed-pane">
-      <PersonalFeedList
-        onFindPeople={() => onAddConnection("all")}
-        embedded={wideSplit && activeTab === "feed"}
-      />
-    </View>
-  );
-
-  const feedSplit = (
-    <View
-      style={[
-        styles.feedSplit,
-        { paddingLeft: contentPadLeft, paddingRight: contentPadRight },
-      ]}
-      testID="network-feed-split"
-    >
-      <View style={styles.feedSplitMain}>{personalFeed}</View>
-      <ScrollView
-        style={styles.feedSplitSide}
-        contentContainerStyle={[
-          styles.feedSplitSideContent,
-          { paddingBottom: bottomNavigationClearance },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <NetworkDiscoverGrid
-          onDiscover={() => onAddConnection("all")}
-          onByRole={() => onOpenFilters?.()}
-          onByInterest={() => onAddConnection("all")}
-          onQuickConnect={() => onAddConnection("username")}
-        />
-        <NetworkConnectionsSidebar
-          entries={sidebarConnections}
-          total={accepted.length}
-          messagingId={openingChatFor}
-          onOpen={openPerson}
-          onMessage={(entry) => void onMessagePress(entry)}
-          onMenu={setMenuConnection}
-          onViewAll={() => setTab("connections")}
-        />
-      </ScrollView>
-    </View>
-  );
-
   return (
     <View
       style={styles.screen}
@@ -702,12 +638,10 @@ export function ZeroWorkspaceTeamHome({
           style={[
             styles.networkHeader,
             {
+              // Match the centered feed reading column — not full Duo width.
               alignSelf: "center",
               width: "100%",
-              maxWidth: Math.min(
-                wideSplit ? 1120 : adaptiveColumnWidth,
-                wideSplit ? 1120 : CONTENT_MAX_WIDTH,
-              ),
+              maxWidth: Math.min(adaptiveColumnWidth, CONTENT_MAX_WIDTH),
               paddingLeft: contentPadLeft,
               paddingRight: contentPadRight,
             },
@@ -726,16 +660,12 @@ export function ZeroWorkspaceTeamHome({
           {activeTab === "connections" ? peopleSearchRow : null}
         </View>
         {activeTab === "feed" ? (
-          wideSplit ? (
-            feedSplit
-          ) : (
-            <View style={styles.phoneFeedPad}>
-              <PersonalFeedList
-                onFindPeople={() => onAddConnection("all")}
-                embedded
-              />
-            </View>
-          )
+          <View style={styles.phoneFeedPad} testID="personal-feed-pane">
+            <PersonalFeedList
+              onFindPeople={() => onAddConnection("all")}
+              embedded
+            />
+          </View>
         ) : (
           peopleDirectory
         )}
@@ -1817,30 +1747,6 @@ const styles = StyleSheet.create({
     marginTop: 10,
     marginBottom: 8,
     gap: 10,
-  },
-  feedSplit: {
-    flex: 1,
-    minHeight: 0,
-    flexDirection: "row",
-    gap: 16,
-    backgroundColor: "#FFFFFF",
-  },
-  feedSplitMain: {
-    flex: 1.65,
-    minWidth: 0,
-    minHeight: 0,
-    backgroundColor: "#FFFFFF",
-  },
-  feedSplitSide: {
-    flex: 1,
-    minWidth: 260,
-    maxWidth: 360,
-    backgroundColor: "#FFFFFF",
-  },
-  feedSplitSideContent: {
-    flexGrow: 1,
-    gap: 14,
-    backgroundColor: "#FFFFFF",
   },
   connectionSearchRow: {
     flexDirection: "row",

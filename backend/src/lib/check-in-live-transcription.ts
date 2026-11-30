@@ -82,14 +82,48 @@ type OpenAiRealtimeEvent = {
  * and returns interim/final events. Never logs audio or transcript bodies.
  */
 /**
- * gpt-live-transcribe has no server VAD. A fixed 2s commit chops mid-sentence
- * (seen as "really under" / "How this is working"). Commit only after silence,
- * with a long-utterance safety valve.
+ * gpt-live-transcribe has no server VAD. Commit after silence so sentences are
+ * not chopped, with safety valves for long turns and silent provider stalls
+ * (OpenAI can stop sending deltas mid-item until the next commit).
  */
-const SILENCE_RMS_THRESHOLD = 0.018;
-const SILENCE_BEFORE_COMMIT_MS = 900;
-const MAX_UTTERANCE_MS = 12_000;
+const SILENCE_RMS_THRESHOLD = 0.012;
+const SILENCE_BEFORE_COMMIT_MS = 800;
+const MAX_UTTERANCE_MS = 8_000;
+/** Force a commit when the provider goes quiet while we still have speech. */
+const STALL_COMMIT_MS = 5_000;
+/** Avoid empty-buffer commits that OpenAI rejects and can wedge the session. */
+const MIN_BUFFER_MS = 280;
 const VAD_TICK_MS = 200;
+
+/** Pure helper for VAD / stall commit decisions (unit-tested). */
+export function shouldForceLiveCommit(params: {
+  hasUncommittedAudio: boolean;
+  heardSpeechInBuffer: boolean;
+  silenceStartedAt: number | null;
+  utteranceStartedAt: number | null;
+  bufferStartedAt: number | null;
+  lastProviderEventAt: number;
+  now: number;
+}): boolean {
+  if (!params.hasUncommittedAudio || !params.heardSpeechInBuffer) return false;
+  const bufferAgeMs =
+    params.bufferStartedAt != null ? params.now - params.bufferStartedAt : 0;
+  if (bufferAgeMs < MIN_BUFFER_MS) return false;
+
+  const silentLongEnough =
+    params.silenceStartedAt != null &&
+    params.now - params.silenceStartedAt >= SILENCE_BEFORE_COMMIT_MS;
+  if (silentLongEnough) return true;
+
+  const utteranceTooLong =
+    params.utteranceStartedAt != null &&
+    params.now - params.utteranceStartedAt >= MAX_UTTERANCE_MS;
+  if (utteranceTooLong) return true;
+
+  const providerStalled =
+    params.now - params.lastProviderEventAt >= STALL_COMMIT_MS;
+  return providerStalled;
+}
 
 /**
  * Join streaming transcription deltas without eating word spaces.
@@ -138,6 +172,9 @@ export class CheckInLiveTranscriptionSession {
   private heardSpeechInBuffer = false;
   private silenceStartedAt: number | null = null;
   private utteranceStartedAt: number | null = null;
+  private bufferStartedAt: number | null = null;
+  private lastProviderEventAt = Date.now();
+  private commitInFlight = false;
 
   constructor(
     private readonly recordingId: string,
@@ -230,7 +267,7 @@ export class CheckInLiveTranscriptionSession {
   setPaused(paused: boolean) {
     this.paused = paused;
     if (paused) {
-      void this.commit();
+      void this.commit(true);
     }
     this.send({ type: "status", status: paused ? "paused" : "active" });
   }
@@ -248,10 +285,11 @@ export class CheckInLiveTranscriptionSession {
         audio: data,
       }),
     );
+    const now = Date.now();
+    if (!this.hasUncommittedAudio) this.bufferStartedAt = now;
     this.hasUncommittedAudio = true;
 
     const rms = pcm16Base64Rms(data);
-    const now = Date.now();
     if (rms >= SILENCE_RMS_THRESHOLD) {
       this.heardSpeechInBuffer = true;
       this.silenceStartedAt = null;
@@ -263,20 +301,37 @@ export class CheckInLiveTranscriptionSession {
     if (this.silenceStartedAt == null) this.silenceStartedAt = now;
   }
 
-  async commit() {
+  /**
+   * @param force When true (pause/close), commit even a short trailing buffer.
+   */
+  async commit(force = false) {
     if (this.closed || !this.openai || this.openai.readyState !== WebSocket.OPEN) return;
     if (!this.hasUncommittedAudio) return;
+    const bufferAgeMs =
+      this.bufferStartedAt != null ? Date.now() - this.bufferStartedAt : 0;
+    if (!force && bufferAgeMs < MIN_BUFFER_MS) return;
+    this.commitInFlight = true;
     this.openai.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
     this.hasUncommittedAudio = false;
     this.heardSpeechInBuffer = false;
     this.silenceStartedAt = null;
     this.utteranceStartedAt = null;
+    this.bufferStartedAt = null;
+  }
+
+  private resetVadState() {
+    this.hasUncommittedAudio = false;
+    this.heardSpeechInBuffer = false;
+    this.silenceStartedAt = null;
+    this.utteranceStartedAt = null;
+    this.bufferStartedAt = null;
+    this.commitInFlight = false;
   }
 
   close() {
     this.closed = true;
     this.stopVadLoop();
-    void this.commit();
+    void this.commit(true);
     try {
       this.openai?.close();
     } catch {
@@ -290,15 +345,17 @@ export class CheckInLiveTranscriptionSession {
     this.stopVadLoop();
     this.vadTimer = setInterval(() => {
       if (this.closed || this.paused || !this.hasUncommittedAudio) return;
-      const now = Date.now();
-      const silentLongEnough =
-        this.heardSpeechInBuffer &&
-        this.silenceStartedAt != null &&
-        now - this.silenceStartedAt >= SILENCE_BEFORE_COMMIT_MS;
-      const utteranceTooLong =
-        this.utteranceStartedAt != null &&
-        now - this.utteranceStartedAt >= MAX_UTTERANCE_MS;
-      if (silentLongEnough || utteranceTooLong) {
+      if (
+        shouldForceLiveCommit({
+          hasUncommittedAudio: this.hasUncommittedAudio,
+          heardSpeechInBuffer: this.heardSpeechInBuffer,
+          silenceStartedAt: this.silenceStartedAt,
+          utteranceStartedAt: this.utteranceStartedAt,
+          bufferStartedAt: this.bufferStartedAt,
+          lastProviderEventAt: this.lastProviderEventAt,
+          now: Date.now(),
+        })
+      ) {
         void this.commit();
       }
     }, VAD_TICK_MS);
@@ -325,11 +382,24 @@ export class CheckInLiveTranscriptionSession {
 
     const type = parsed.type ?? "";
     if (type === "error") {
+      const message = parsed.error?.message || "Live transcription failed.";
+      this.commitInFlight = false;
+      // Empty-buffer commits are recoverable; wiping the session leaves the UI
+      // stuck on one line while audio keeps rolling.
+      if (/buffer is empty|empty buffer|no audio|input_audio_buffer/i.test(message)) {
+        this.resetVadState();
+        return;
+      }
       this.send({
         type: "status",
         status: "error",
-        message: parsed.error?.message || "Live transcription failed.",
+        message,
       });
+      return;
+    }
+
+    if (type === "input_audio_buffer.committed") {
+      this.commitInFlight = false;
       return;
     }
 
@@ -337,6 +407,8 @@ export class CheckInLiveTranscriptionSession {
       type === "conversation.item.input_audio_transcription.delta" ||
       type === "input_audio_transcription.delta"
     ) {
+      this.lastProviderEventAt = Date.now();
+      this.commitInFlight = false;
       const id = parsed.item_id || parsed.event_id || `interim-${Date.now()}`;
       const delta = parsed.delta ?? parsed.transcript ?? "";
       if (!delta.trim()) return;
@@ -361,6 +433,8 @@ export class CheckInLiveTranscriptionSession {
       type === "conversation.item.input_audio_transcription.completed" ||
       type === "input_audio_transcription.completed"
     ) {
+      this.lastProviderEventAt = Date.now();
+      this.commitInFlight = false;
       const id = parsed.item_id || parsed.event_id || `final-${Date.now()}`;
       const text = (parsed.transcript ?? "").trim();
       if (!text) {
@@ -374,21 +448,7 @@ export class CheckInLiveTranscriptionSession {
       const sequence = this.sequence;
       this.sequence += 1;
 
-      let segment: SerializedTranscriptSegment | undefined;
-      try {
-        segment =
-          (await upsertFinalTranscriptSegment(this.recordingId, {
-            providerEventId: id,
-            sequence,
-            startMs,
-            endMs,
-            text,
-            speakerLabel: null,
-          })) ?? undefined;
-      } catch {
-        // Persistence failure must not drop the live UI event.
-      }
-
+      // Push to the UI first — DB upsert must never delay live captions.
       this.send({
         type: "transcript",
         event: "final",
@@ -397,8 +457,32 @@ export class CheckInLiveTranscriptionSession {
         startMs,
         endMs,
         speakerLabel: null,
-        segment,
       });
+
+      try {
+        const segment = await upsertFinalTranscriptSegment(this.recordingId, {
+          providerEventId: id,
+          sequence,
+          startMs,
+          endMs,
+          text,
+          speakerLabel: null,
+        });
+        if (segment) {
+          this.send({
+            type: "transcript",
+            event: "final",
+            id,
+            text,
+            startMs,
+            endMs,
+            speakerLabel: null,
+            segment,
+          });
+        }
+      } catch {
+        // Persistence failure must not drop the live UI event.
+      }
     }
   }
 }

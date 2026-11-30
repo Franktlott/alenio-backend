@@ -44,6 +44,7 @@ import { OPEN_CHECK_IN_TITLE } from "@/lib/open-check-in";
 import { SenecaIcon } from "@/components/seneca/SenecaIcon";
 
 const CONSENT_HERO = require("@/assets/alenio-auth-dusk-mountain.jpg");
+const ALENIO_ICON = require("@/assets/alenio-icon.png");
 
 /** Product-true reminders — not soft coaching tips from the mock. */
 const BEFORE_YOU_START: { Icon: LucideIcon; label: string }[] = [
@@ -277,6 +278,12 @@ function RecordingFlow({
 }: SheetProps & { audio: ExpoAudioApi }) {
   const insets = useSafeAreaInsets();
   const { width: windowW, height: windowH } = useWindowDimensions();
+  /**
+   * Centred dialog on tablet / Duo (including a single leaf ~540pt).
+   * Phone stays an edge bottom sheet. Invite member uses the same idea via
+   * AlenioBottomSheet — this overlay can't nest that Modal, so mirror it here.
+   */
+  const leaveAsDialog = windowW >= 500;
   const cluster = useStatusClusterInset({ fullScreen: true });
   const [step, setStep] = useState<Step>(resumeRecording ? "recording" : "consent");
   /** Top band holds the dusk mountain so white hero copy stays readable. */
@@ -312,6 +319,8 @@ function RecordingFlow({
   const [liveError, setLiveError] = useState<string | null>(null);
   const [streamLevel, setStreamLevel] = useState(0);
   const [usesNativeStream, setUsesNativeStream] = useState(false);
+  const [leavePromptOpen, setLeavePromptOpen] = useState(false);
+  const [leaveConfirmDiscard, setLeaveConfirmDiscard] = useState(false);
 
   const firstName = memberName.trim().split(/\s+/)[0] || memberName;
   const level = usesNativeStream
@@ -343,6 +352,8 @@ function RecordingFlow({
     setLiveStatus("idle");
     setLiveError(null);
     setStreamLevel(0);
+    setLeavePromptOpen(false);
+    setLeaveConfirmDiscard(false);
     setStep("consent");
   }, [stopLiveTranscription]);
 
@@ -752,8 +763,8 @@ function RecordingFlow({
   }, [transcriptLines, showTranscript, scrollTranscriptToEnd]);
 
   /**
-   * Safe leave: transcript draft when anything was captured; cancel only empty rows.
-   * Closing the consent screen stays one tap.
+   * Safe leave: open the in-sheet chooser. Empty sessions can cancel in one tap
+   * from there; captured audio can save a draft, leave without saving, or cancel.
    */
   const requestSafeExit = useCallback(() => {
     if (stepRef.current === "processing" || finishingRef.current) return;
@@ -761,33 +772,35 @@ function RecordingFlow({
       void cancelEmpty();
       return;
     }
+    setLeaveConfirmDiscard(false);
+    setLeavePromptOpen(true);
+  }, [cancelEmpty]);
+
+  const dismissLeavePrompt = useCallback(() => {
+    setLeaveConfirmDiscard(false);
+    setLeavePromptOpen(false);
+  }, []);
+
+  const leaveWithDraft = useCallback(() => {
+    setLeaveConfirmDiscard(false);
+    setLeavePromptOpen(false);
+    void stopAndSaveDraft();
+  }, [stopAndSaveDraft]);
+
+  const requestCancelCheckIn = useCallback(() => {
     if (hasCapture()) {
-      Alert.alert(
-        "Save draft & leave?",
-        `What you covered with ${firstName} will be saved as a transcript draft. You can write it up later.`,
-        [
-          { text: "Keep talking", style: "cancel" },
-          {
-            text: "Save draft & leave",
-            onPress: () => void stopAndSaveDraft(),
-          },
-        ],
-      );
+      setLeaveConfirmDiscard(true);
       return;
     }
-    Alert.alert(
-      "Leave without recording?",
-      "Nothing has been captured yet, so this check-in will be cancelled.",
-      [
-        { text: "Stay", style: "cancel" },
-        {
-          text: "Cancel check-in",
-          style: "destructive",
-          onPress: () => void cancelEmpty(),
-        },
-      ],
-    );
-  }, [cancelEmpty, firstName, hasCapture, stopAndSaveDraft]);
+    setLeavePromptOpen(false);
+    void cancelEmpty();
+  }, [cancelEmpty, hasCapture]);
+
+  const confirmCancelCheckIn = useCallback(() => {
+    setLeaveConfirmDiscard(false);
+    setLeavePromptOpen(false);
+    void cancelEmpty();
+  }, [cancelEmpty]);
 
   const confirmFinish = useCallback(() => {
     Alert.alert(
@@ -817,6 +830,7 @@ function RecordingFlow({
         requestSafeExit();
       }}
     >
+      <View style={styles.modalRoot}>
       {step === "consent" ? (
         <View
           style={[
@@ -1241,25 +1255,45 @@ function RecordingFlow({
                           </Text>
                         </View>
                       ) : (
-                        transcriptLines.map((line) => (
-                          <View key={line.id} style={styles.transcriptRow}>
-                            <Text style={styles.transcriptTime}>
-                              {line.speakerLabel
-                                ? `${line.speakerLabel}`
-                                : formatClockMs(line.startMs)}
-                            </Text>
-                            <Text
+                        transcriptLines.map((line, index) => {
+                          const isLatest =
+                            index === transcriptLines.length - 1;
+                          return (
+                            <View
+                              key={line.id}
                               style={[
-                                styles.transcriptText,
-                                line.interim
-                                  ? styles.transcriptInterim
-                                  : null,
+                                styles.transcriptRow,
+                                isLatest ? styles.transcriptRowLatest : null,
                               ]}
                             >
-                              {line.text}
-                            </Text>
-                          </View>
-                        ))
+                              <Text
+                                style={[
+                                  styles.transcriptTime,
+                                  isLatest
+                                    ? null
+                                    : styles.transcriptTimeMuted,
+                                ]}
+                              >
+                                {line.speakerLabel
+                                  ? `${line.speakerLabel}`
+                                  : formatClockMs(line.startMs)}
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.transcriptText,
+                                  isLatest
+                                    ? styles.transcriptTextLatest
+                                    : styles.transcriptTextMuted,
+                                  line.interim
+                                    ? styles.transcriptInterim
+                                    : null,
+                                ]}
+                              >
+                                {line.text}
+                              </Text>
+                            </View>
+                          );
+                        })
                       )}
                     </ScrollView>
                   </>
@@ -1372,15 +1406,9 @@ function RecordingFlow({
               onPress={requestSafeExit}
               style={styles.discard}
               accessibilityRole="button"
-              accessibilityLabel={
-                hasCapture()
-                  ? "Save draft and leave"
-                  : "Cancel this check-in"
-              }
+              accessibilityLabel="Leave check-in"
             >
-              <Text style={styles.discardLabel}>
-                {hasCapture() ? "Save draft & leave" : "Cancel check-in"}
-              </Text>
+              <Text style={styles.discardLabel}>Leave check-in</Text>
             </Pressable>
           </View>
         </View>
@@ -1439,11 +1467,135 @@ function RecordingFlow({
           ) : null}
         </View>
       )}
+
+      {leavePromptOpen ? (
+        <View
+          style={[
+            styles.leaveSheetHost,
+            leaveAsDialog ? styles.leaveSheetHostDialog : null,
+          ]}
+          testID="check-in-leave-sheet"
+        >
+          <Pressable
+            style={StyleSheet.absoluteFillObject}
+            onPress={dismissLeavePrompt}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss"
+          />
+          <View
+            pointerEvents="box-none"
+            style={
+              leaveAsDialog ? styles.leaveDialogWrap : styles.leaveEdgeWrap
+            }
+          >
+            <View
+              style={[
+                styles.leaveSheet,
+                leaveAsDialog ? styles.leaveSheetDialog : null,
+                {
+                  paddingBottom: leaveAsDialog
+                    ? 18
+                    : Math.max(insets.bottom, 10) + 12,
+                },
+              ]}
+            >
+              {leaveAsDialog ? null : <View style={styles.leaveHandle} />}
+              <View style={styles.leaveHeaderRow}>
+                <Image source={ALENIO_ICON} style={styles.leaveLogo} />
+                <View style={styles.leaveHeaderCopy}>
+                  <Text style={styles.leaveTitle}>
+                    {leaveConfirmDiscard
+                      ? "Discard this check-in?"
+                      : hasCapture()
+                        ? "Leave this check-in?"
+                        : "Leave without recording?"}
+                  </Text>
+                  <Text style={styles.leaveBody}>
+                    {leaveConfirmDiscard
+                      ? "This can’t be undone. Everything you recorded will be deleted."
+                      : hasCapture()
+                        ? `Save what you covered with ${firstName} as a draft, or cancel and discard it.`
+                        : "Nothing has been captured yet, so this check-in will be cancelled."}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={dismissLeavePrompt}
+                  hitSlop={12}
+                  style={styles.leaveCloseBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
+                >
+                  <X size={18} color="#64748B" strokeWidth={2.25} />
+                </Pressable>
+              </View>
+              <View style={styles.leaveActions}>
+                {leaveConfirmDiscard ? (
+                  <>
+                    <Pressable
+                      onPress={confirmCancelCheckIn}
+                      style={styles.leaveDestructiveSolid}
+                      accessibilityRole="button"
+                      accessibilityLabel="Discard check-in"
+                    >
+                      <Text style={styles.leaveDestructiveSolidLabel}>
+                        Discard check-in
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setLeaveConfirmDiscard(false)}
+                      style={styles.leaveGhost}
+                      accessibilityRole="button"
+                      accessibilityLabel="Go back"
+                    >
+                      <Text style={styles.leaveGhostLabel}>Go back</Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    {hasCapture() ? (
+                      <Pressable
+                        onPress={leaveWithDraft}
+                        style={styles.leavePrimary}
+                        accessibilityRole="button"
+                        accessibilityLabel="Save draft and leave"
+                      >
+                        <Text style={styles.leavePrimaryLabel}>
+                          Save draft & leave
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      onPress={requestCancelCheckIn}
+                      style={styles.leaveDestructiveSolid}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cancel check-in"
+                    >
+                      <Text style={styles.leaveDestructiveSolidLabel}>
+                        Cancel check-in
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={dismissLeavePrompt}
+                      style={styles.leaveGhost}
+                      accessibilityRole="button"
+                      accessibilityLabel="Keep talking"
+                    >
+                      <Text style={styles.leaveGhostLabel}>Keep talking</Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            </View>
+          </View>
+        </View>
+      ) : null}
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  modalRoot: { flex: 1 },
   screen: { flex: 1, backgroundColor: "#F8F7FC" },
   header: {
     minHeight: 36,
@@ -1943,20 +2095,44 @@ const styles = StyleSheet.create({
     color: "#5B3FF0",
   },
   transcriptScroll: { flex: 1 },
-  transcriptList: { gap: 12, paddingBottom: 4 },
-  transcriptRow: { gap: 3 },
+  transcriptList: { gap: 10, paddingBottom: 6 },
+  transcriptRow: {
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+  },
+  transcriptRowLatest: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: "#F7F4FF",
+  },
   transcriptTime: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "800",
+    letterSpacing: 0.2,
     color: "#5B3FF0",
+  },
+  transcriptTimeMuted: {
+    color: "#94A3B8",
   },
   transcriptText: {
     fontSize: 14,
     lineHeight: 20,
     color: "#17142B",
   },
+  transcriptTextLatest: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: "600",
+    color: "#17142B",
+  },
+  transcriptTextMuted: {
+    color: "#64748B",
+  },
   transcriptInterim: {
     fontStyle: "italic",
+    fontWeight: "500",
     color: "#7C6BCF",
   },
   transcriptEmpty: {
@@ -2075,7 +2251,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 8,
     borderRadius: 999,
-    backgroundColor: "#5B3FF0",
+    backgroundColor: "#DC2626",
   },
   stopLabel: { fontSize: 14, fontWeight: "800", color: "#FFFFFF" },
   discard: {
@@ -2084,6 +2260,146 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   discardLabel: { fontSize: 12, fontWeight: "700", color: "#94A3B8" },
+  /**
+   * Heavy full-screen scrim (not a light tint). The Live Transcript is a large
+   * white panel — a light dim turns that panel grey and reads as a parent
+   * sheet around the leave card. Match Invite: one free-floating dialog.
+   */
+  leaveSheetHost: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 100,
+    elevation: 100,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(15, 23, 42, 0.72)",
+  },
+  leaveSheetHostDialog: {
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 24,
+  },
+  /** Mirrors AlenioBottomSheet avoider — centres the card on wide screens. */
+  leaveDialogWrap: {
+    zIndex: 2,
+    elevation: 24,
+    width: "100%",
+    maxWidth: 420,
+    alignItems: "stretch",
+    justifyContent: "center",
+  },
+  leaveEdgeWrap: {
+    zIndex: 2,
+    elevation: 24,
+    width: "100%",
+  },
+  leaveSheet: {
+    width: "100%",
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    backgroundColor: "#FFFFFF",
+  },
+  leaveSheetDialog: {
+    width: "100%",
+    borderRadius: 22,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 18 },
+    shadowOpacity: 0.28,
+    shadowRadius: 32,
+    elevation: 20,
+  },
+  leaveHandle: {
+    alignSelf: "center",
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#E2E8F0",
+    marginBottom: 12,
+  },
+  leaveHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 2,
+  },
+  leaveLogo: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+  },
+  leaveHeaderCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  leaveCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 4,
+  },
+  leaveTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#0F172A",
+  },
+  leaveBody: {
+    marginTop: 1,
+    fontSize: 11,
+    lineHeight: 15,
+    color: "#94A3B8",
+  },
+  leaveActions: {
+    gap: 8,
+    paddingTop: 12,
+    paddingBottom: 4,
+  },
+  leavePrimary: {
+    minHeight: 48,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#5B3FF0",
+  },
+  leavePrimaryLabel: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#FFFFFF",
+  },
+  leaveDestructiveSolid: {
+    minHeight: 48,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FEF2F2",
+  },
+  leaveDestructiveSolidLabel: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#DC2626",
+  },
+  leaveGhost: {
+    minHeight: 44,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  leaveGhostLabel: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#94A3B8",
+  },
   transcriptEmptyCard: {
     flex: 1,
     minHeight: 120,

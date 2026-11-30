@@ -5,14 +5,14 @@ import {
   ScrollView,
   StyleSheet,
   View,
-  type StyleProp,
-  type ViewStyle,
 } from "react-native";
 import { WorkspaceOverviewCard } from "@/components/workspace/WorkspaceOverviewCard";
+import { useAdaptiveLayout } from "@/lib/adaptive-layout";
 import type { Team } from "@/lib/types";
+import { WS } from "@/components/workspace/workspace-ui";
 
 type Props = {
-  team: Pick<Team, "name" | "image"> | null;
+  team: Pick<Team, "name" | "image" | "coverImage"> | null;
 };
 
 const BONE = "#EDE9FE";
@@ -20,76 +20,103 @@ const BONE_SOFT = "#F5F3FF";
 
 /**
  * Shown only while a newly selected workspace has nothing on screen yet.
- * The real banner is already in place; the cards below breathe in until data lands.
+ * Hero stays solid; only the grey placeholders breathe so the purple/white
+ * page never shows through translucent cards on Duo.
  */
 export function WorkspaceOpeningState({ team }: Props) {
   const name = team?.name?.trim() || "Workspace";
   const breath = useBreath();
+  const adaptive = useAdaptiveLayout();
+  const padLeft =
+    adaptive.iconRailEdge === "left"
+      ? 0
+      : adaptive.iconRailEdge
+        ? Math.max(WS.pageGutter, adaptive.contentPadLeft)
+        : adaptive.contentPadLeft + WS.pageGutter;
+  const padRight =
+    adaptive.iconRailEdge === "right"
+      ? 0
+      : adaptive.iconRailEdge
+        ? Math.max(WS.pageGutter, adaptive.contentPadRight)
+        : adaptive.contentPadRight + WS.pageGutter;
+  const coverUri = team?.coverImage?.trim() || team?.image?.trim() || null;
 
   return (
     <ScrollView
       style={styles.scroll}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[
+        styles.content,
+        { paddingLeft: padLeft, paddingRight: padRight },
+      ]}
       showsVerticalScrollIndicator={false}
       accessibilityRole="progressbar"
       accessibilityLabel={`Opening ${name}`}
       testID="workspace-opening"
     >
-      <WorkspaceOverviewCard workspaceName={name} />
-      <Animated.View
-        style={{ opacity: breath }}
+      <WorkspaceOverviewCard
+        workspaceName={name}
+        coverSource={coverUri ? { uri: coverUri } : undefined}
+      />
+      <View
+        style={styles.stack}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <View style={styles.stack}>
-          <View style={styles.actionRow}>
-            {Array.from({ length: 4 }, (_, index) => (
-              <View
-                key={index}
-                style={[styles.actionTile, index > 0 ? styles.actionGap : null]}
-              >
-                <View style={styles.actionChip} />
-                <View style={styles.actionLine} />
-                <View style={[styles.actionLine, styles.actionLineShort]} />
+        <View style={styles.actionRow}>
+          {Array.from({ length: 4 }, (_, index) => (
+            <View key={index} style={styles.actionTile}>
+              <Bone breath={breath} style={styles.actionChip} />
+              <Bone breath={breath} style={styles.actionLine} />
+              <Bone breath={breath} style={styles.actionLineShort} />
+            </View>
+          ))}
+        </View>
+        <View style={styles.card}>
+          <Bone breath={breath} style={styles.titleBone} />
+          <Bone breath={breath} style={styles.subtitleBone} />
+          <View style={styles.metrics}>
+            {Array.from({ length: 3 }, (_, index) => (
+              <View key={index} style={styles.metric}>
+                <Bone breath={breath} style={styles.metricIcon} />
+                <View style={styles.metricCopy}>
+                  <Bone breath={breath} style={styles.metricValue} />
+                  <Bone breath={breath} style={styles.metricLabel} />
+                </View>
               </View>
             ))}
           </View>
-          <View style={styles.card}>
-            <Bone style={styles.titleBone} />
-            <Bone style={styles.subtitleBone} />
-            <View style={styles.metrics}>
-              {Array.from({ length: 3 }, (_, index) => (
-                <View key={index} style={styles.metric}>
-                  <View style={styles.metricIcon} />
-                  <View style={styles.metricCopy}>
-                    <Bone style={styles.metricValue} />
-                    <Bone style={styles.metricLabel} />
-                  </View>
-                </View>
-              ))}
-            </View>
-          </View>
-          <View style={styles.card}>
-            <Bone style={styles.titleBone} />
-            <Bone style={[styles.subtitleBone, { width: "46%" }]} />
-            <View style={styles.rings}>
-              <View style={styles.ring} />
-              <View style={styles.ring} />
-              <View style={styles.legend}>
-                <Bone style={styles.legendLine} />
-                <Bone style={styles.legendLine} />
-                <Bone style={[styles.legendLine, { width: "70%" }]} />
-              </View>
+        </View>
+        <View style={styles.card}>
+          <Bone breath={breath} style={styles.titleBone} />
+          <Bone breath={breath} style={[styles.subtitleBone, { width: "46%" }]} />
+          <View style={styles.rings}>
+            <Bone breath={breath} style={styles.ring} />
+            <Bone breath={breath} style={styles.ring} />
+            <View style={styles.legend}>
+              <Bone breath={breath} style={styles.legendLine} />
+              <Bone breath={breath} style={styles.legendLine} />
+              <Bone
+                breath={breath}
+                style={[styles.legendLine, { width: "70%" }]}
+              />
             </View>
           </View>
         </View>
-      </Animated.View>
+      </View>
     </ScrollView>
   );
 }
 
-function Bone({ style }: { style: StyleProp<ViewStyle> }) {
-  return <View style={[styles.bone, style]} />;
+function Bone({
+  style,
+  breath,
+}: {
+  style: object;
+  breath: Animated.Value;
+}) {
+  return (
+    <Animated.View style={[styles.bone, style, { opacity: breath }]} />
+  );
 }
 
 function useBreath() {
@@ -137,7 +164,6 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingTop: 10,
-    paddingHorizontal: 12,
     paddingBottom: 28,
     gap: 12,
   },
@@ -147,9 +173,12 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: "row",
     alignItems: "stretch",
+    gap: 6,
   },
   actionTile: {
     flex: 1,
+    minWidth: 0,
+    maxWidth: 120,
     minHeight: 88,
     borderRadius: 14,
     backgroundColor: "#FFFFFF",
@@ -160,9 +189,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 10,
     gap: 6,
-  },
-  actionGap: {
-    marginLeft: 6,
   },
   actionChip: {
     width: 28,
@@ -178,6 +204,8 @@ const styles = StyleSheet.create({
   },
   actionLineShort: {
     width: "52%",
+    height: 7,
+    borderRadius: 4,
     backgroundColor: BONE_SOFT,
   },
   card: {
@@ -208,6 +236,7 @@ const styles = StyleSheet.create({
   },
   metric: {
     flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
   },
@@ -240,12 +269,11 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    borderWidth: 7,
-    borderColor: BONE_SOFT,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: BONE_SOFT,
   },
   legend: {
     flex: 1,
+    minWidth: 0,
     gap: 8,
   },
   legendLine: {

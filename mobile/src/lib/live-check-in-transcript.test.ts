@@ -81,4 +81,26 @@ describe("live check-in transcript", () => {
       "really understand how",
     );
   });
+
+  test("starts a new line after a speaking pause", () => {
+    let lines = applyLiveTranscriptEvent([], {
+      event: "final",
+      id: "1",
+      text: "We covered the launch plan",
+      startMs: 1000,
+      endMs: 4000,
+      speakerLabel: null,
+    });
+    lines = applyLiveTranscriptEvent(lines, {
+      event: "final",
+      id: "2",
+      text: "Next we talked about staffing",
+      startMs: 5500,
+      endMs: 8000,
+      speakerLabel: null,
+    });
+    expect(lines).toHaveLength(2);
+    expect(lines[0]?.text).toBe("We covered the launch plan");
+    expect(lines[1]?.text).toBe("Next we talked about staffing");
+  });
 });
