@@ -8,10 +8,6 @@ import { auth } from "../auth";
 import { authGuard } from "../middleware/auth-guard";
 import { sendPushToUsers } from "../lib/push";
 import {
-  publishDmMessageCreated,
-  publishUserInboxUpdated,
-} from "../lib/realtime-hub";
-import {
   endInvite,
   getIncomingInviteForUser,
   getInviteForRoom,
@@ -313,7 +309,6 @@ async function ringVideoCallPeers(input: {
   const roomLabel = conversation.isGroup
     ? conversation.name?.trim() || "Group call"
     : displayName;
-  const callBody = "started a video call.";
 
   // Room already live (ringing or in-call) — join quietly, never re-notify.
   const existingLive = getInviteForRoom(roomId);
@@ -330,56 +325,16 @@ async function ringVideoCallPeers(input: {
     callerImage: callerImage ?? null,
     recipientIds: otherIds,
   });
-  // Only the first Join for this room drops a chat line + push.
+  // Only the first Join rings peers — no chat line (avoids looking like a DM).
   if (!started?.created) {
     return { kind: "dm", sent: 0 };
   }
   const invite = started.invite;
 
-  const message = await prisma.directMessage.create({
-    data: {
-      content: callBody,
-      conversationId: conversation.id,
-      senderId: callerId,
-      mentionedUserIds: "[]",
-    },
-    include: {
-      sender: {
-        select: { id: true, name: true, email: true, image: true },
-      },
-      reactions: {
-        include: {
-          user: { select: { id: true, name: true, image: true } },
-        },
-      },
-      replyTo: {
-        select: {
-          id: true,
-          content: true,
-          mediaUrl: true,
-          mediaType: true,
-          sender: { select: { id: true, name: true, image: true } },
-        },
-      },
-    },
-  });
-  await prisma.conversation.update({
-    where: { id: conversation.id },
-    data: { updatedAt: new Date() },
-  });
-  publishDmMessageCreated({
-    conversationId: conversation.id,
-    message,
-  });
-  publishUserInboxUpdated(otherIds, {
-    kind: "dm",
-    conversationId: conversation.id,
-  });
-
   const sent = await sendPushToUsers(
     otherIds,
     displayName,
-    callBody,
+    "started a video call.",
     {
       conversationId: conversation.id,
       type: "video_call",
@@ -387,7 +342,7 @@ async function ringVideoCallPeers(input: {
       roomName: roomLabel,
       inviteId: invite.id,
     },
-    "notifMessages",
+    "notifMeetings",
     undefined,
     callerImage ?? undefined,
   );
