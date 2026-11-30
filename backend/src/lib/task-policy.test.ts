@@ -74,6 +74,38 @@ describe("task creation policy", () => {
       }),
     ).toMatchObject({ ok: false, code: TASK_KIND_INVALID });
   });
+
+  test.each(["owner", "team_leader"])(
+    "%s may create location tasks with no assignees and no Stars",
+    (creatorRole) => {
+      expect(
+        resolveTaskCreationPolicy({
+          requestedKind: "location_task",
+          creatorId: "leader",
+          creatorRole,
+          requestedAssigneeIds: ["a", "b"],
+          requestedIsJoint: true,
+          requestedIncognito: true,
+        }),
+      ).toEqual({
+        ok: true,
+        classification: { kind: "location_task", momentumEligible: false },
+        assigneeIds: [],
+        incognito: false,
+        isJoint: false,
+      });
+    },
+  );
+
+  test("members cannot create location tasks", () => {
+    expect(
+      resolveTaskCreationPolicy({
+        requestedKind: "location_task",
+        creatorId: "member",
+        creatorRole: "member",
+      }),
+    ).toMatchObject({ ok: false, code: TASK_LEADER_REQUIRED });
+  });
 });
 
 describe("reminder privacy policy", () => {
@@ -91,10 +123,13 @@ describe("reminder privacy policy", () => {
     expect(taskVisibilityWhere("creator")).toEqual({
       OR: [
         { kind: "workspace_task" },
+        { kind: "location_task" },
         { kind: "reminder", creatorId: "creator" },
       ],
     });
-    expect(workspaceTaskWhere).toEqual({ kind: "workspace_task" });
+    expect(workspaceTaskWhere).toEqual({
+      kind: { in: ["workspace_task", "location_task"] },
+    });
   });
 
   test("direct workspace task creation requires a leader and snapshots eligibility", () => {

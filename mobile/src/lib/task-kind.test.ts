@@ -40,17 +40,31 @@ describe("task kind presentation", () => {
   test("parses only supported route values", () => {
     expect(parseTaskKind("reminder")).toBe("reminder");
     expect(parseTaskKind(["workspace_task"])).toBe("workspace_task");
+    expect(parseTaskKind("location_task")).toBe("location_task");
     expect(parseTaskKind("task")).toBeUndefined();
+  });
+
+  test("leaders can choose location tasks with Stars excluded", () => {
+    expect(
+      resolveTaskCreationPresentation("owner", "location_task"),
+    ).toMatchObject({
+      kind: "location_task",
+      audienceLabel: "Location",
+      audienceHint: "Anyone can complete · Won’t fill Stars",
+      privacyHint: null,
+    });
   });
 
   test("removes reminders from workspace-wide surfaces", () => {
     const tasks = [
       { id: "workspace", kind: "workspace_task" },
+      { id: "location", kind: "location_task" },
       { id: "private", kind: "reminder" },
       { id: "legacy" },
     ] as Task[];
     expect(workspaceTasksOnly(tasks).map((task) => task.id)).toEqual([
       "workspace",
+      "location",
       "legacy",
     ]);
   });
@@ -96,6 +110,13 @@ describe("task kind presentation", () => {
     expect(
       ownerCompletingUnassignedTask("owner", "owner", {
         kind: "reminder",
+        status: "todo",
+        assignments: [],
+      }),
+    ).toBe(false);
+    expect(
+      ownerCompletingUnassignedTask("owner", "owner", {
+        kind: "location_task",
         status: "todo",
         assignments: [],
       }),

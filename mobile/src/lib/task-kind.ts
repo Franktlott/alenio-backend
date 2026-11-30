@@ -11,7 +11,7 @@ export type TaskCreationPresentation = {
   titlePlaceholder: "Task title...";
   /** Shown when the task is private to the viewer. */
   privacyHint: string | null;
-  audienceLabel: "Team" | "Just for me";
+  audienceLabel: "People" | "Location" | "Just for me";
   audienceHint: string;
 };
 
@@ -19,7 +19,9 @@ export function parseTaskKind(
   value?: string | string[] | null,
 ): TaskKind | undefined {
   const candidate = Array.isArray(value) ? value[0] : value;
-  return candidate === "workspace_task" || candidate === "reminder"
+  return candidate === "workspace_task" ||
+    candidate === "location_task" ||
+    candidate === "reminder"
     ? candidate
     : undefined;
 }
@@ -36,6 +38,7 @@ export function resolveTaskCreationPresentation(
         ? (requestedKind ?? "workspace_task")
         : "reminder";
   const privateTask = kind === "reminder";
+  const locationTask = kind === "location_task";
 
   return {
     kind,
@@ -45,10 +48,16 @@ export function resolveTaskCreationPresentation(
     createLabel: "Create Task",
     titlePlaceholder: "Task title...",
     privacyHint: privateTask ? "Only you can see this" : null,
-    audienceLabel: privateTask ? "Just for me" : "Team",
+    audienceLabel: privateTask
+      ? "Just for me"
+      : locationTask
+        ? "Location"
+        : "People",
     audienceHint: privateTask
       ? "Private to you"
-      : "Assigned, with a due date",
+      : locationTask
+        ? "Anyone can complete · Won’t fill Stars"
+        : "Assign one or more",
   };
 }
 
@@ -56,9 +65,13 @@ export function isReminderTask(task: Pick<Task, "kind">): boolean {
   return task.kind === "reminder";
 }
 
+export function isLocationTask(task: Pick<Task, "kind">): boolean {
+  return task.kind === "location_task";
+}
+
 /**
  * Owners can complete any workspace task. Warn first when it is not theirs,
- * including a task with no assignee. Private tasks and reopening stay quiet.
+ * including a task with no assignee. Private and location tasks stay quiet.
  */
 export function ownerCompletingUnassignedTask(
   role: string | null | undefined,
@@ -71,6 +84,7 @@ export function ownerCompletingUnassignedTask(
 ): boolean {
   if (role !== "owner" || !userId) return false;
   if (task.status === "done" || task.kind === "reminder") return false;
+  if (task.kind === "location_task") return false;
   return !(task.assignments ?? []).some((assignment) => assignment.userId === userId);
 }
 

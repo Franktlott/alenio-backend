@@ -42,6 +42,7 @@ import { useCallback, useContext, useEffect, useMemo } from "react";
 import { BottomTabBarHeightCallbackContext } from "expo-router/js-tabs";
 import type { CalendarEvent, ConnectionsResponse, Conversation, Team, Task } from "@/lib/types";
 import MeetingBanner from "@/components/MeetingBanner";
+import { CheckInRecordingHost } from "@/components/development/CheckInRecordingHost";
 import { ProfileSheet } from "@/components/profile/ProfileSheet";
 import { SenecaAssistantSheet } from "@/components/seneca/SenecaAssistantSheet";
 import { GradientTabIcon } from "@/components/GradientTabIcon";
@@ -1034,6 +1035,7 @@ export default function AppLayout() {
         <Tabs.Screen name="profile" options={{ href: null, title: "Settings" }} />
       </Tabs>
       <MeetingBanner />
+      <CheckInRecordingHost />
       <ProfileSheet />
       <AppReleaseGate enabled={!!session?.user} />
     </View>

@@ -17,6 +17,10 @@ describe("checkTaskNudge", () => {
 
   test("private reminders and finished tasks cannot be nudged", () => {
     expect(checkTaskNudge({ ...base, task: { ...task, kind: "reminder" } })).toMatchObject({ ok: false, status: 400 });
+    expect(checkTaskNudge({ ...base, task: { ...task, kind: "location_task" } })).toMatchObject({
+      ok: false,
+      code: "NUDGE_NOT_ALLOWED",
+    });
     expect(checkTaskNudge({ ...base, task: { ...task, status: "done" } })).toMatchObject({ code: "TASK_COMPLETED" });
     expect(checkTaskNudge({ ...base, task: { ...task, archivedAt: new Date(now) } })).toMatchObject({ code: "TASK_COMPLETED" });
   });

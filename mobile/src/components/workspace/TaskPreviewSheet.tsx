@@ -8,7 +8,7 @@ import {
 import { UserAvatar } from "@/components/UserAvatar";
 import { isFeedbackTaskDescription } from "@/lib/one-on-one-feedback";
 import { isTaskOverdue } from "@/lib/seneca-task-display";
-import { isReminderTask } from "@/lib/task-kind";
+import { isLocationTask, isReminderTask } from "@/lib/task-kind";
 import { formatTaskDueClock, taskDueHasClock } from "@/lib/timezone";
 import type { Task } from "@/lib/types";
 import { colors } from "@/theme";
@@ -102,8 +102,13 @@ export function TaskPreviewSheet({
   if (!task) return null;
 
   const reminder = isReminderTask(task);
+  const location = isLocationTask(task);
   const overdue = isTaskOverdue(task);
-  const kindLabel = reminder ? "Task · Only you" : "Task";
+  const kindLabel = reminder
+    ? "Task · Only you"
+    : location
+      ? "Location · Anyone"
+      : "Task";
   const headerSubtitle = [kindLabel, overdue ? "Overdue" : null].filter(Boolean).join(" · ");
   const description = isFeedbackTaskDescription(task.description)
     ? ""
@@ -112,11 +117,13 @@ export function TaskPreviewSheet({
   const lead = assignees[0]?.user;
   const assigneeLabel = reminder && assignees.length === 0
     ? "Only you"
-    : assignees.length === 0
-      ? null
-      : assignees.length === 1
-        ? lead?.name ?? ""
-        : `${lead?.name ?? "Assigned"} +${assignees.length - 1}`;
+    : location
+      ? "Anyone"
+      : assignees.length === 0
+        ? null
+        : assignees.length === 1
+          ? lead?.name ?? ""
+          : `${lead?.name ?? "Assigned"} +${assignees.length - 1}`;
 
   return (
     <AlenioBottomSheet

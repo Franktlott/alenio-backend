@@ -451,7 +451,8 @@ export function groupTasksBySchedule(tasks: Task[], now = new Date()): TaskWeekG
 
   return SCHEDULE_SECTIONS.flatMap((section) => {
     const sectionTasks = buckets[section.key];
-    if (sectionTasks.length === 0) return [];
+    // Today stays on the list even when empty so the day anchor never disappears.
+    if (sectionTasks.length === 0 && section.key !== "today") return [];
     return [{ key: section.key, label: section.label, sortKey: section.sortKey, tasks: sectionTasks }];
   });
 }

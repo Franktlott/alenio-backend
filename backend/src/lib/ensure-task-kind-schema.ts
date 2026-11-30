@@ -27,13 +27,15 @@ export async function ensureTaskKindSchema(prisma: PrismaClient): Promise<void> 
       ADD COLUMN IF NOT EXISTS "momentumEligible" BOOLEAN NOT NULL DEFAULT false;
   `);
 
+  // Drop-and-recreate so additive kinds (location_task) can roll out on live DBs
+  // that already installed the original two-value check.
   await prisma.$executeRawUnsafe(`
-    DO $$ BEGIN
-      ALTER TABLE "Task"
-        ADD CONSTRAINT "Task_kind_check"
-        CHECK ("kind" IN ('workspace_task', 'reminder'));
-    EXCEPTION WHEN duplicate_object THEN NULL;
-    END $$;
+    ALTER TABLE "Task" DROP CONSTRAINT IF EXISTS "Task_kind_check";
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "Task"
+      ADD CONSTRAINT "Task_kind_check"
+      CHECK ("kind" IN ('workspace_task', 'location_task', 'reminder'));
   `);
 
   await prisma.$executeRawUnsafe(`
@@ -47,11 +49,20 @@ export async function ensureTaskKindSchema(prisma: PrismaClient): Promise<void> 
 
   await prisma.$executeRawUnsafe(`
     DO $$ BEGIN
-      ALTER TABLE "RecurrenceSeries"
-        ADD CONSTRAINT "RecurrenceSeries_kind_check"
-        CHECK ("kind" IN ('workspace_task', 'reminder'));
+      ALTER TABLE "Task"
+        ADD CONSTRAINT "Task_location_momentumEligible_check"
+        CHECK ("kind" <> 'location_task' OR "momentumEligible" = false);
     EXCEPTION WHEN duplicate_object THEN NULL;
     END $$;
+  `);
+
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "RecurrenceSeries" DROP CONSTRAINT IF EXISTS "RecurrenceSeries_kind_check";
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "RecurrenceSeries"
+      ADD CONSTRAINT "RecurrenceSeries_kind_check"
+      CHECK ("kind" IN ('workspace_task', 'location_task', 'reminder'));
   `);
 
   await prisma.$executeRawUnsafe(`
@@ -59,6 +70,15 @@ export async function ensureTaskKindSchema(prisma: PrismaClient): Promise<void> 
       ALTER TABLE "RecurrenceSeries"
         ADD CONSTRAINT "RecurrenceSeries_reminder_momentumEligible_check"
         CHECK ("kind" <> 'reminder' OR "momentumEligible" = false);
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END $$;
+  `);
+
+  await prisma.$executeRawUnsafe(`
+    DO $$ BEGIN
+      ALTER TABLE "RecurrenceSeries"
+        ADD CONSTRAINT "RecurrenceSeries_location_momentumEligible_check"
+        CHECK ("kind" <> 'location_task' OR "momentumEligible" = false);
     EXCEPTION WHEN duplicate_object THEN NULL;
     END $$;
   `);

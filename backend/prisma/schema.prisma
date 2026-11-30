@@ -821,7 +821,7 @@ model Task {
   title            String
   description      String?
   /**
-   * Immutable creation-time classification: workspace_task | reminder.
+   * Immutable creation-time classification: workspace_task | location_task | reminder.
    * Existing rows intentionally remain workspace tasks.
    */
   kind             String    @default("workspace_task")
@@ -835,6 +835,11 @@ model Task {
   completedAt      DateTime?
   archivedAt       DateTime?
   attachmentUrl    String?
+  /**
+   * JSON list of task files: up to 3 images, or one PDF.
+   * `attachmentUrl` stays as the first item for older clients.
+   */
+  attachments      Json?
   incognito        Boolean   @default(false)
   isJoint          Boolean   @default(false)
   createdAt        DateTime  @default(now())

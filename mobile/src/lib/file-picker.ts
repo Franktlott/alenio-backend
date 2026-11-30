@@ -134,19 +134,36 @@ export async function pickMedia(): Promise<PickedFile | null> {
   };
 }
 
+/** iOS throws if getDocumentAsync is called while another pick is open. */
+let documentPickInFlight: Promise<PickedFile | null> | null = null;
+
 export async function pickPdf(): Promise<PickedFile | null> {
-  const result = await DocumentPicker.getDocumentAsync({
-    type: "application/pdf",
-    copyToCacheDirectory: true,
-    multiple: false,
-  });
-  if (result.canceled) return null;
-  const asset = result.assets[0];
-  if (!asset) return null;
-  return {
-    uri: asset.uri,
-    filename: normalizePickedFilename(asset.name, "application/pdf", "document"),
-    mimeType: "application/pdf",
-    sizeBytes: asset.size,
-  };
+  if (documentPickInFlight) {
+    return documentPickInFlight;
+  }
+  documentPickInFlight = (async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "application/pdf",
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled) return null;
+      const asset = result.assets[0];
+      if (!asset) return null;
+      return {
+        uri: asset.uri,
+        filename: normalizePickedFilename(
+          asset.name,
+          "application/pdf",
+          "document",
+        ),
+        mimeType: "application/pdf",
+        sizeBytes: asset.size,
+      };
+    } finally {
+      documentPickInFlight = null;
+    }
+  })();
+  return documentPickInFlight;
 }

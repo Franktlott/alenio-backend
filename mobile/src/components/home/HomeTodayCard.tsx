@@ -462,9 +462,11 @@ function durationLabel(item: HomeTodayItem) {
 }
 
 function metaLine(item: HomeTodayItem, now = Date.now()) {
+  const typeLabel =
+    item.kind === "location_task" ? "Location" : TODAY_ITEM_PRESENTATION[item.type].label;
   const parts = [
     ...(item.workspace?.name ? [item.workspace.name] : []),
-    TODAY_ITEM_PRESENTATION[item.type].label,
+    typeLabel,
   ];
   if (item.overdue || (isTaskLike(item) && taskPastDue(item, now))) {
     return {

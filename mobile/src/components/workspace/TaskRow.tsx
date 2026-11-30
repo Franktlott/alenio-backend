@@ -1,7 +1,7 @@
 import { View, Text, Pressable } from "react-native";
 import { Check, Square } from "lucide-react-native";
 import type { Task } from "@/lib/types";
-import { isReminderTask } from "@/lib/task-kind";
+import { isLocationTask, isReminderTask } from "@/lib/task-kind";
 import { instantHasPassed, scheduleTimeParts } from "@/lib/schedule-time";
 import { CheckBurst } from "@/components/schedule/CheckBurst";
 import { TimelineRow } from "@/components/schedule/TimelineRow";
@@ -68,6 +68,7 @@ export function TaskRow({
 }: Props) {
   const isDone = task.status === "done";
   const isReminder = isReminderTask(task);
+  const isLocation = isLocationTask(task);
   const now = new Date();
   const due = task.dueDate ? new Date(task.dueDate) : null;
   const daysOut = due ? dayDelta(due, now) : null;
@@ -92,10 +93,10 @@ export function TaskRow({
             : due
               ? formatDay(due)
               : null;
-  const showAvatars = !isReminder && assignments.length >= 1;
+  const showAvatars = !isReminder && !isLocation && assignments.length >= 1;
   const showPriority = !isReminder && shouldShowPriority(task.priority);
   const showMeta =
-    task.isJoint || !!statusWord || showPriority || isReminder;
+    task.isJoint || !!statusWord || showPriority || isReminder || isLocation;
 
   const checkbox = (
     <Pressable
@@ -205,7 +206,22 @@ export function TaskRow({
               🤝 Joint task
             </Text>
           ) : null}
-          {task.isJoint && (statusWord || showPriority || isReminder) ? (
+          {isLocation ? (
+            <Text
+              style={{
+                fontSize: 11,
+                lineHeight: 13,
+                fontWeight: "600",
+                color: "#64748B",
+              }}
+              accessibilityLabel="Location task"
+              testID="task-row-location-badge"
+            >
+              Location · Anyone
+            </Text>
+          ) : null}
+          {(task.isJoint || isLocation) &&
+          (statusWord || showPriority || isReminder) ? (
             <Text style={{ fontSize: 11, lineHeight: 13, color: "#C4C9D4" }}>
               ·
             </Text>

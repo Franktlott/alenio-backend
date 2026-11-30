@@ -130,12 +130,18 @@ export function TaskListCard({
   footer,
   raisedSections = false,
 }: Props) {
-  const sectionList = sections?.filter((s) => s.tasks.length > 0) ?? null;
+  // Keep pinned schedule anchors (Today) even when that bucket is empty.
+  const sectionList =
+    sections?.filter(
+      (s) => s.tasks.length > 0 || s.id === "today",
+    ) ?? null;
   const taskCount = sectionList
     ? sectionList.reduce((sum, s) => sum + s.tasks.length, 0)
     : tasks.length;
+  const keepScheduleScaffold =
+    !!sectionList && sectionList.some((s) => s.id === "today");
 
-  if (!loading && !loadError && taskCount === 0) {
+  if (!loading && !loadError && taskCount === 0 && !keepScheduleScaffold) {
     return (
       <View style={{ width: "100%" }}>
         <TasksEmptyState
@@ -262,15 +268,31 @@ export function TaskListCard({
               ) : null}
             </View>
             <View style={raisedSections ? TIMELINE_SECTION : undefined}>
-              {renderTaskRows(
-                section.tasks,
-                onToggle,
-                onPress,
-                onLongPress,
-                onAssigneesPress,
-                currentUserId,
-                selectedTaskId,
-              )}
+              {section.tasks.length > 0 ? (
+                renderTaskRows(
+                  section.tasks,
+                  onToggle,
+                  onPress,
+                  onLongPress,
+                  onAssigneesPress,
+                  currentUserId,
+                  selectedTaskId,
+                )
+              ) : section.id === "today" ? (
+                <Text
+                  style={{
+                    paddingHorizontal: 4,
+                    paddingVertical: 10,
+                    fontSize: 12,
+                    lineHeight: 16,
+                    fontWeight: "500",
+                    color: WS.muted,
+                  }}
+                  testID="task-section-today-empty"
+                >
+                  Nothing due today
+                </Text>
+              ) : null}
             </View>
           </View>
         ))

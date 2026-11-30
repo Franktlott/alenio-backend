@@ -590,6 +590,8 @@ export type HomeTodayItem = {
   workspace: { id: string; name: string } | null;
   /** Tasks and reminders only, for the pill on the Home row. */
   priority?: string;
+  /** Task classification when type is task/reminder (e.g. location_task). */
+  kind?: string;
   /** Finished today. Stays on Today, shown as already done. */
   done?: boolean;
   /** A task carried in from an earlier day, still unfinished. */

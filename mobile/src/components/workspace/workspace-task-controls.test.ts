@@ -162,4 +162,16 @@ describe("groupTasksBySchedule", () => {
       ["upcoming", 1],
     ]);
   });
+
+  test("keeps an empty Today section so the day anchor stays visible", () => {
+    const now = new Date("2026-09-04T12:00:00");
+    const groups = groupTasksBySchedule(
+      [task({ id: "1", title: "Later", dueDate: "2026-09-09T10:00:00" })],
+      now,
+    );
+    expect(groups.map((group) => [group.key, group.tasks.length])).toEqual([
+      ["today", 0],
+      ["upcoming", 1],
+    ]);
+  });
 });

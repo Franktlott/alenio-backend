@@ -19,6 +19,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import {
   AudioLines,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -42,6 +43,7 @@ import {
 import { MODAL_SUPPORTED_ORIENTATIONS } from "@/lib/modal-supported-orientations";
 import { OPEN_CHECK_IN_TITLE } from "@/lib/open-check-in";
 import { SenecaIcon } from "@/components/seneca/SenecaIcon";
+import { useCheckInRecordingStore } from "@/lib/state/check-in-recording-store";
 
 const CONSENT_HERO = require("@/assets/alenio-auth-dusk-mountain.jpg");
 const ALENIO_ICON = require("@/assets/alenio-icon.png");
@@ -173,6 +175,11 @@ function screenFrame(
 
 type SheetProps = {
   visible: boolean;
+  /**
+   * When false, the full-screen UI hides but capture keeps running so the
+   * floating pill can stay live while browsing Alenio.
+   */
+  expanded?: boolean;
   teamId: string;
   memberUserId: string;
   memberName: string;
@@ -182,6 +189,8 @@ type SheetProps = {
   /** Questions on the template, shown while talking so the leader can cover them. */
   questions: string[];
   onClose: () => void;
+  /** Collapse to the in-app recording pill without stopping the mic. */
+  onMinimize?: () => void;
   /** Offered on the consent step so a check-in can still be typed instead of recorded. */
   onWriteManually?: () => void;
   /**
@@ -264,6 +273,7 @@ function RecordingUnavailable({
 
 function RecordingFlow({
   visible,
+  expanded = true,
   teamId,
   memberUserId,
   memberName,
@@ -271,6 +281,7 @@ function RecordingFlow({
   templateTitle,
   questions,
   onClose,
+  onMinimize,
   onWriteManually,
   onProcessingStarted,
   resumeRecording = null,
@@ -285,6 +296,13 @@ function RecordingFlow({
    */
   const leaveAsDialog = windowW >= 500;
   const cluster = useStatusClusterInset({ fullScreen: true });
+  const pendingCommand = useCheckInRecordingStore((s) => s.pendingCommand);
+  const clearCommand = useCheckInRecordingStore((s) => s.clearCommand);
+  const syncLive = useCheckInRecordingStore((s) => s.syncLive);
+  const silenceHint = useCheckInRecordingStore((s) => s.silenceHint);
+  const dismissSilenceNudge = useCheckInRecordingStore(
+    (s) => s.dismissSilenceNudge,
+  );
   const [step, setStep] = useState<Step>(resumeRecording ? "recording" : "consent");
   /** Top band holds the dusk mountain so white hero copy stays readable. */
   const consentHeroHeight = Math.round(Math.min(windowH * 0.48, windowW * 1.05));
@@ -376,6 +394,66 @@ function RecordingFlow({
   useEffect(() => {
     stepRef.current = step;
   }, [step]);
+
+  useEffect(() => {
+    if (!visible) return;
+    syncLive({
+      step:
+        step === "consent" ||
+        step === "recording" ||
+        step === "processing" ||
+        step === "error"
+          ? step
+          : "recording",
+      paused,
+      elapsedSec,
+      level,
+    });
+  }, [visible, step, paused, elapsedSec, level, syncLive]);
+
+  /**
+   * Quiet-mic cues: soft after ~10s, stronger after ~35s (unless dismissed).
+   * Cleared as soon as the meter hears speech again.
+   */
+  const quietSinceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!visible || step !== "recording" || paused) {
+      quietSinceRef.current = null;
+      syncLive({ silenceHint: "none" });
+      return;
+    }
+    const HEARING_LEVEL = 0.06;
+    const SOFT_AFTER_MS = 10_000;
+    const STRONG_AFTER_MS = 35_000;
+    const tick = () => {
+      const hearing = level >= HEARING_LEVEL;
+      const dismissed =
+        useCheckInRecordingStore.getState().silenceNudgeDismissed;
+      if (hearing) {
+        quietSinceRef.current = null;
+        if (dismissed) {
+          useCheckInRecordingStore.setState({ silenceNudgeDismissed: false });
+        }
+        syncLive({ silenceHint: "none" });
+        return;
+      }
+      const now = Date.now();
+      if (quietSinceRef.current == null) quietSinceRef.current = now;
+      const quietFor = now - quietSinceRef.current;
+      if (quietFor >= STRONG_AFTER_MS && !dismissed) {
+        syncLive({ silenceHint: "strong" });
+        return;
+      }
+      if (quietFor >= SOFT_AFTER_MS) {
+        syncLive({ silenceHint: "soft" });
+        return;
+      }
+      syncLive({ silenceHint: "none" });
+    };
+    tick();
+    const timer = setInterval(tick, 500);
+    return () => clearInterval(timer);
+  }, [visible, step, paused, level, syncLive]);
 
   useEffect(() => {
     if (step !== "recording" || paused) return;
@@ -815,18 +893,56 @@ function RecordingFlow({
     );
   }, [stopAndWriteUp, templateId, templateTitle]);
 
+  const browseAlenio = useCallback(() => {
+    if (stepRef.current !== "recording" || !onMinimize) return;
+    setLeavePromptOpen(false);
+    setLeaveConfirmDiscard(false);
+    onMinimize();
+  }, [onMinimize]);
+
+  const togglePauseRef = useRef(togglePause);
+  togglePauseRef.current = togglePause;
+  const confirmFinishRef = useRef(confirmFinish);
+  confirmFinishRef.current = confirmFinish;
+  const leaveWithDraftRef = useRef(leaveWithDraft);
+  leaveWithDraftRef.current = leaveWithDraft;
+
+  useEffect(() => {
+    if (!pendingCommand) return;
+    clearCommand();
+    if (pendingCommand === "pause" && !paused) {
+      togglePauseRef.current();
+      return;
+    }
+    if (pendingCommand === "resume" && paused) {
+      togglePauseRef.current();
+      return;
+    }
+    if (pendingCommand === "end") {
+      confirmFinishRef.current();
+      return;
+    }
+    if (pendingCommand === "saveDraft") {
+      leaveWithDraftRef.current();
+    }
+  }, [pendingCommand, clearCommand, paused]);
+
   const pendingUploads = segments.filter((segment) => segment.status !== "uploaded").length;
   const failedUploads = segments.filter((segment) => segment.status === "failed").length;
 
   return (
     <Modal
-      visible={visible}
+      visible={visible && expanded}
       animationType="slide"
       presentationStyle="fullScreen"
       supportedOrientations={[...MODAL_SUPPORTED_ORIENTATIONS]}
       onRequestClose={() => {
         // Closing mid-processing would cancel a write-up already handed over.
         if (step === "processing") return;
+        if (step === "recording" && onMinimize) {
+          onMinimize();
+          return;
+        }
         requestSafeExit();
       }}
     >
@@ -1095,7 +1211,20 @@ function RecordingFlow({
               <Text style={styles.recordingNavTitle} numberOfLines={1}>
                 Check-In with {firstName}
               </Text>
-              <View style={styles.headerSide} />
+              {onMinimize ? (
+                <Pressable
+                  onPress={browseAlenio}
+                  hitSlop={10}
+                  style={styles.recordingNavBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Browse Alenio while recording"
+                  testID="check-in-minimize"
+                >
+                  <ChevronDown size={18} color="#FFFFFF" strokeWidth={2.3} />
+                </Pressable>
+              ) : (
+                <View style={styles.headerSide} />
+              )}
             </View>
 
             <View style={styles.liveHero}>
@@ -1127,12 +1256,40 @@ function RecordingFlow({
                   ? "Recording stops at 90 minutes. Wrap up, or stop and start a second recording."
                   : paused
                     ? "Tap resume when you are ready to carry on."
-                    : "Keep the phone nearby."}
+                    : silenceHint === "strong"
+                      ? "Mic still on? We haven’t heard anything for a while."
+                      : silenceHint === "soft"
+                        ? "Still listening — we haven’t heard anything."
+                        : "Keep the phone nearby."}
               </Text>
+
+              {silenceHint === "strong" && !paused ? (
+                <View style={styles.silenceNudgeRow}>
+                  <Pressable
+                    onPress={dismissSilenceNudge}
+                    style={styles.silenceKeepBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Keep recording"
+                  >
+                    <Text style={styles.silenceKeepLabel}>Keep recording</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={togglePause}
+                    style={styles.silencePauseBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="Pause recording"
+                  >
+                    <Text style={styles.silencePauseLabel}>Pause</Text>
+                  </Pressable>
+                </View>
+              ) : null}
 
               <View style={styles.liveMicStage}>
                 <View style={styles.liveMicBlock}>
-                  <ConsentWave level={level} active={!paused} />
+                  <ConsentWave
+                    level={level}
+                    active={!paused && silenceHint === "none"}
+                  />
                   <View
                     style={[
                       styles.liveMicButton,
@@ -1141,7 +1298,11 @@ function RecordingFlow({
                   >
                     <Mic size={20} color="#FFFFFF" strokeWidth={2.2} />
                   </View>
-                  <ConsentWave mirror level={level} active={!paused} />
+                  <ConsentWave
+                    mirror
+                    level={level}
+                    active={!paused && silenceHint === "none"}
+                  />
                 </View>
               </View>
 
@@ -1561,6 +1722,18 @@ function RecordingFlow({
                       >
                         <Text style={styles.leavePrimaryLabel}>
                           Save draft & leave
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    {hasCapture() && onMinimize ? (
+                      <Pressable
+                        onPress={browseAlenio}
+                        style={styles.leaveSecondary}
+                        accessibilityRole="button"
+                        accessibilityLabel="Browse Alenio while recording"
+                      >
+                        <Text style={styles.leaveSecondaryLabel}>
+                          Browse Alenio
                         </Text>
                       </Pressable>
                     ) : null}
@@ -2224,6 +2397,39 @@ const styles = StyleSheet.create({
     color: "rgba(255,255,255,0.9)",
     textAlign: "center",
   },
+  silenceNudgeRow: {
+    marginTop: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  silenceKeepBtn: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  silenceKeepLabel: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: "#FFFFFF",
+  },
+  silencePauseBtn: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  silencePauseLabel: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: "#5B3FF0",
+  },
   uploadNote: { fontSize: 11, color: "rgba(255,255,255,0.85)" },
   uploadWarn: {
     maxWidth: 280,
@@ -2376,6 +2582,18 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "800",
     color: "#FFFFFF",
+  },
+  leaveSecondary: {
+    minHeight: 48,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F3F0FF",
+  },
+  leaveSecondaryLabel: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#5B3FF0",
   },
   leaveDestructiveSolid: {
     minHeight: 48,

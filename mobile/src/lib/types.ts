@@ -1,6 +1,6 @@
 export type TaskStatus = "todo" | "done";
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
-export type TaskKind = "workspace_task" | "reminder";
+export type TaskKind = "workspace_task" | "location_task" | "reminder";
 export type RecurrenceType = "daily" | "weekly" | "monthly" | "custom";
 export type TeamRole = "owner" | "admin" | "member" | "team_leader";
 
@@ -102,6 +102,13 @@ export interface Subtask {
   completions?: SubtaskCompletion[];
 }
 
+export type TaskAttachment = {
+  url: string;
+  type: "image" | "pdf";
+  name?: string;
+  mimeType?: string;
+};
+
 export interface Task {
   id: string;
   /** Older cached task payloads may omit kind; treat those as workspace tasks. */
@@ -114,6 +121,8 @@ export interface Task {
   completedAt?: string | null;
   archivedAt?: string | null;
   attachmentUrl?: string | null;
+  /** Up to 3 photos, or one PDF. Older rows may only set attachmentUrl. */
+  attachments?: TaskAttachment[] | null;
   incognito?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -532,6 +541,8 @@ export type HomeTodayItem = {
   workspace: { id: string; name: string } | null;
   /** Tasks and reminders only, for the pill on the Home row. */
   priority?: TaskPriority;
+  /** Task classification when type is task/reminder (e.g. location_task). */
+  kind?: TaskKind | string;
   /** Finished today. Stays on Today, shown as already done. */
   done?: boolean;
   /** A task carried in from an earlier day, still unfinished. */

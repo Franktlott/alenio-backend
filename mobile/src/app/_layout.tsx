@@ -399,6 +399,14 @@ function RootLayoutNav() {
             pathname: "/task-detail",
             params: { taskId: data.taskId, teamId: data.teamId },
           });
+        } else if (data?.type === "video_call" && data?.roomId) {
+          router.push({
+            pathname: "/video-call",
+            params: {
+              roomId: data.roomId,
+              roomName: data.roomName || "Video Call",
+            },
+          });
         } else if (data?.conversationId) {
           // DM notification — go to the conversation
           router.push({

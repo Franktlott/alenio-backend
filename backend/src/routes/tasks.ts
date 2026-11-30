@@ -46,6 +46,9 @@ import {
 import {
   canAccessTask,
   canMutateTask,
+  isLocationTask,
+  isSharedTeamTask,
+  LOCATION_ASSIGNMENT_LOCKED,
   REMINDER_ASSIGNMENT_LOCKED,
   REMINDER_CREATOR_REQUIRED,
   resolveTaskCreationPolicy,
@@ -54,6 +57,10 @@ import {
   taskVisibilityWhere,
   workspaceTaskWhere,
 } from "../lib/task-policy";
+import {
+  resolveTaskAttachments,
+  TASK_ATTACHMENT_INVALID,
+} from "../lib/task-attachments";
 import { isSubtaskSharedComplete } from "../lib/subtask-completion";
 import { checkTaskNudge, getLastTaskNudge, recordTaskNudge, taskNudgeBody } from "../lib/task-nudge";
 
@@ -143,7 +150,7 @@ async function buildRecurrenceTaskFields(
     incognito: boolean;
     isJoint: boolean;
     attachmentUrl?: string | null;
-    kind: "workspace_task" | "reminder";
+    kind: "workspace_task" | "location_task" | "reminder";
     momentumEligible: boolean;
   },
   recurrence: RecurrenceBody | undefined,
@@ -309,13 +316,22 @@ tasksRouter.get("/", async (c) => {
         OR: [
           { assignments: { some: { userId: user.id } } },
           { creatorId: user.id, assignments: { none: {} } },
+          // Open location work belongs to everyone currently on the workspace.
+          { kind: "location_task" },
         ],
       } : {}),
       ...(!recurrenceSeriesId && resolvedAssigneeId
-        ? {
-            assignments: { some: { userId: resolvedAssigneeId } },
-            ...(resolvedAssigneeId !== user.id ? workspaceTaskWhere : {}),
-          }
+        ? resolvedAssigneeId === user.id
+          ? {
+              OR: [
+                { assignments: { some: { userId: resolvedAssigneeId } } },
+                { kind: "location_task" },
+              ],
+            }
+          : {
+              assignments: { some: { userId: resolvedAssigneeId } },
+              ...workspaceTaskWhere,
+            }
         : {}),
       // "me" is a shorthand that resolves to the authenticated user's ID
       ...(!recurrenceSeriesId && creatorId ? { creatorId: creatorId === "me" ? user.id : creatorId } : {}),
@@ -369,7 +385,7 @@ tasksRouter.post("/", async (c) => {
   if (!membership) return c.json({ error: { message: "Not a team member", code: "FORBIDDEN" } }, 403);
 
   const body = await c.req.json();
-  const { title, description, priority, dueDate, status, assigneeIds, recurrence, attachmentUrl, incognito, isJoint, subtasks, timeZone: bodyTimeZone } = body;
+  const { title, description, priority, dueDate, status, assigneeIds, recurrence, attachmentUrl, attachments, incognito, isJoint, subtasks, timeZone: bodyTimeZone } = body;
 
   const creationPolicy = resolveTaskCreationPolicy({
     requestedKind: body.kind,
@@ -387,13 +403,25 @@ tasksRouter.post("/", async (c) => {
   const ids = creationPolicy.assigneeIds;
   const effectiveIncognito = creationPolicy.incognito;
   const effectiveIsJoint = creationPolicy.isJoint;
+  const attachmentPolicy = resolveTaskAttachments({
+    attachments,
+    attachmentUrl,
+  });
+  if (!attachmentPolicy.ok) {
+    return c.json(
+      { error: { message: attachmentPolicy.message, code: TASK_ATTACHMENT_INVALID } },
+      400,
+    );
+  }
+  const resolvedAttachmentUrl = attachmentPolicy.attachmentUrl;
+  const resolvedAttachments = attachmentPolicy.attachments;
 
-  if (classification.kind === "workspace_task") {
+  if (isSharedTeamTask(classification)) {
     const subscription = await getTeamSubscription(teamId);
     if (!teamSubscriptionRowHasTeamFeatures(subscription)) {
       return c.json({ error: { message: "Task manager requires a Pro or Operations plan", code: "SUBSCRIPTION_REQUIRED" } }, 403);
     }
-    if (ids.length > 0) {
+    if (classification.kind === "workspace_task" && ids.length > 0) {
       const activeAssignees = await prisma.teamMember.findMany({
         where: { teamId, userId: { in: ids } },
         select: { userId: true },
@@ -466,7 +494,12 @@ tasksRouter.post("/", async (c) => {
     momentumEligible: classification.momentumEligible,
     teamId,
     creatorId: user.id,
-    ...(attachmentUrl ? { attachmentUrl } : {}),
+    ...(resolvedAttachmentUrl ? { attachmentUrl: resolvedAttachmentUrl } : {}),
+    ...(resolvedAttachments.length > 0
+      ? {
+          attachments: resolvedAttachments as Prisma.InputJsonValue,
+        }
+      : {}),
   };
 
   const taskSeed = {
@@ -477,7 +510,7 @@ tasksRouter.post("/", async (c) => {
     priority: priority || "medium",
     incognito: effectiveIncognito,
     isJoint: effectiveIsJoint,
-    attachmentUrl: attachmentUrl ?? null,
+    attachmentUrl: resolvedAttachmentUrl,
     kind: classification.kind,
     momentumEligible: classification.momentumEligible,
   };
@@ -526,7 +559,7 @@ tasksRouter.post("/", async (c) => {
     );
   }
 
-  if (normalizedStatus === "done" && classification.kind === "workspace_task") {
+  if (normalizedStatus === "done" && isSharedTeamTask(classification)) {
     for (const task of tasks) {
       const completedAt = task.completedAt ?? new Date();
       const momentum = completionMomentumByTaskId.get(task.id);
@@ -1194,19 +1227,32 @@ tasksRouter.patch("/:taskId", async (c) => {
 
   const isCreator = task.creatorId === user.id;
 
-  if (!isCreator) {
-    // Assignees may only change status (complete or recall)
-    const isAssignee = await prisma.taskAssignment.findFirst({ where: { taskId, userId: user.id } });
-    if (!isAssignee) {
-      return c.json({ error: { message: "Only the task creator can edit this task", code: "FORBIDDEN" } }, 403);
-    }
-  }
-
   const body = await c.req.json();
   const { title, description, priority, dueDate, status: rawStatus, attachmentUrl, scope: scopeRaw, timeZone: bodyTimeZone } = body;
   const status = rawStatus !== undefined ? normalizeTaskStatus(rawStatus) : undefined;
   const recurrenceScope = parseRecurrenceScope(scopeRaw);
   const userTimeZone = await getUserTimeZone(user.id, bodyTimeZone);
+  const statusOnlyUpdate =
+    status !== undefined &&
+    title === undefined &&
+    description === undefined &&
+    priority === undefined &&
+    dueDate === undefined &&
+    attachmentUrl === undefined;
+
+  if (!isCreator) {
+    const isAssignee = await prisma.taskAssignment.findFirst({
+      where: { taskId, userId: user.id },
+    });
+    // Location tasks belong to the workplace — any member may complete or recall.
+    const canCompleteLocation =
+      isLocationTask(task) &&
+      statusOnlyUpdate &&
+      (status === "done" || status === "todo");
+    if (!isAssignee && !canCompleteLocation) {
+      return c.json({ error: { message: "Only the task creator can edit this task", code: "FORBIDDEN" } }, 403);
+    }
+  }
 
   const descriptionChanged =
     description !== undefined &&
@@ -1348,7 +1394,7 @@ tasksRouter.patch("/:taskId", async (c) => {
   const milestoneCount = momentum?.milestoneCount ?? null;
   const personalBestCount = momentum?.personalBestCount ?? null;
 
-  if (completed && updated.kind === "workspace_task") {
+  if (completed && isSharedTeamTask(updated)) {
     const completedAt = updated.completedAt ?? transitionAt;
     // Log activity for task completion
     await logActivity({
@@ -1464,6 +1510,17 @@ tasksRouter.post("/:taskId/assign", async (c) => {
   if (task.kind === "reminder") {
     return c.json({ error: { message: "Reminder assignment is fixed to its creator", code: REMINDER_ASSIGNMENT_LOCKED } }, 400);
   }
+  if (isLocationTask(task)) {
+    return c.json(
+      {
+        error: {
+          message: "Location tasks stay open to anyone at this workplace",
+          code: LOCATION_ASSIGNMENT_LOCKED,
+        },
+      },
+      400,
+    );
+  }
   if (task.status === "done") return c.json({ error: { message: "Task is completed. Recall it before making edits.", code: "TASK_COMPLETED" } }, 400);
 
   const body = await c.req.json();
@@ -1543,6 +1600,17 @@ tasksRouter.delete("/:taskId/assign/:userId", async (c) => {
   }
   if (task.kind === "reminder") {
     return c.json({ error: { message: "Reminder assignment is fixed to its creator", code: REMINDER_ASSIGNMENT_LOCKED } }, 400);
+  }
+  if (isLocationTask(task)) {
+    return c.json(
+      {
+        error: {
+          message: "Location tasks stay open to anyone at this workplace",
+          code: LOCATION_ASSIGNMENT_LOCKED,
+        },
+      },
+      400,
+    );
   }
   if (task.status === "done") return c.json({ error: { message: "Task is completed. Recall it before making edits.", code: "TASK_COMPLETED" } }, 400);
 

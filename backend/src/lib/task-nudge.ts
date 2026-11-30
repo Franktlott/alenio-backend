@@ -26,6 +26,14 @@ export function checkTaskNudge(input: {
   if (!canManageWorkspaceTasks(actorRole)) {
     return { ok: false, status: 403, code: "FORBIDDEN", message: "Only owners and team leaders can send nudges." };
   }
+  if (task.kind === "location_task") {
+    return {
+      ok: false,
+      status: 400,
+      code: "NUDGE_NOT_ALLOWED",
+      message: "Location tasks are open to anyone — there’s no one to nudge.",
+    };
+  }
   if (task.kind !== "workspace_task") {
     return { ok: false, status: 400, code: "NUDGE_NOT_ALLOWED", message: "Private reminders can't be nudged." };
   }

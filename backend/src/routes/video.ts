@@ -34,6 +34,24 @@ function sanitizeRoomName(id: string): string {
   return `room-${id}`.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 40);
 }
 
+/** Avoid spamming peers when the same room is joined/rejoined within a short window. */
+const recentVideoCallNotifies = new Map<string, number>();
+const VIDEO_CALL_NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
+
+function claimVideoCallNotify(roomId: string): boolean {
+  const now = Date.now();
+  const last = recentVideoCallNotifies.get(roomId) ?? 0;
+  if (now - last < VIDEO_CALL_NOTIFY_COOLDOWN_MS) return false;
+  recentVideoCallNotifies.set(roomId, now);
+  // Bound memory for long-lived processes.
+  if (recentVideoCallNotifies.size > 500) {
+    for (const [key, at] of recentVideoCallNotifies) {
+      if (now - at >= VIDEO_CALL_NOTIFY_COOLDOWN_MS) recentVideoCallNotifies.delete(key);
+    }
+  }
+  return true;
+}
+
 function isAllowedDailyRoomUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -217,32 +235,75 @@ videoRouter.post(
       );
     }
 
-    // Notify team only for calendar meetings the caller is allowed to join.
+    // Notify peers when someone starts a call (calendar meeting or DM/group chat).
     void (async () => {
       const event = await prisma.calendarEvent.findUnique({
         where: { id: roomId },
-        select: { teamId: true },
+        select: { teamId: true, title: true },
       });
-      if (!event) return;
-
-      const members = await prisma.teamMember.findMany({
-        where: {
-          teamId: event.teamId,
-          userId: { not: user.id },
-        },
-        select: { userId: true },
-      });
-      const memberIds = members.map((m) => m.userId);
-      if (memberIds.length > 0) {
-        await sendPushToUsers(
-          memberIds,
-          displayName,
-          "📹 Started a video call — join now!",
-          { teamId: event.teamId, type: "video_call" },
-          "notifMeetings",
-          event.teamId,
-        );
+      if (event) {
+        const members = await prisma.teamMember.findMany({
+          where: {
+            teamId: event.teamId,
+            userId: { not: user.id },
+          },
+          select: { userId: true },
+        });
+        const memberIds = members.map((m) => m.userId);
+        if (memberIds.length > 0 && claimVideoCallNotify(roomId)) {
+          await sendPushToUsers(
+            memberIds,
+            displayName,
+            "📹 Started a video call — join now!",
+            {
+              teamId: event.teamId,
+              type: "video_call",
+              roomId,
+              roomName: event.title || "Video Call",
+            },
+            "notifMeetings",
+            event.teamId,
+          );
+        }
+        return;
       }
+
+      const conversation = await prisma.conversation.findUnique({
+        where: { id: roomId },
+        select: {
+          id: true,
+          name: true,
+          isGroup: true,
+          participants: { select: { userId: true } },
+        },
+      });
+      if (!conversation) return;
+
+      const isParticipant = conversation.participants.some((p) => p.userId === user.id);
+      if (!isParticipant) return;
+
+      const otherIds = conversation.participants
+        .map((p) => p.userId)
+        .filter((id) => id !== user.id);
+      if (otherIds.length === 0 || !claimVideoCallNotify(roomId)) return;
+
+      const roomLabel = conversation.isGroup
+        ? conversation.name?.trim() || "Group call"
+        : displayName;
+      await sendPushToUsers(
+        otherIds,
+        displayName,
+        "started a video call.",
+        {
+          conversationId: conversation.id,
+          type: "video_call",
+          roomId,
+          roomName: roomLabel,
+        },
+        "notifMeetings",
+        undefined,
+        user.image ?? undefined,
+      );
     })();
 
     return c.json({ data: { url: roomResult.url, token, isHost } });

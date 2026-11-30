@@ -1,5 +1,11 @@
 import { canManageWorkspaceTasks, type WorkspaceRole } from "./workspace-role-policy";
-import { isTaskKind, type TaskClassification, type TaskKind } from "./task-kind";
+import {
+  isLocationTaskKind,
+  isSharedTaskKind,
+  isTaskKind,
+  type TaskClassification,
+  type TaskKind,
+} from "./task-kind";
 
 export const TASK_LEADER_REQUIRED = "TASK_LEADER_REQUIRED";
 export const TASK_KIND_INVALID = "TASK_KIND_INVALID";
@@ -7,6 +13,7 @@ export const TASK_ASSIGNEE_INVALID = "TASK_ASSIGNEE_INVALID";
 export const REMINDER_CREATOR_REQUIRED = "REMINDER_CREATOR_REQUIRED";
 export const REMINDER_PRIVATE = "REMINDER_PRIVATE";
 export const REMINDER_ASSIGNMENT_LOCKED = "REMINDER_ASSIGNMENT_LOCKED";
+export const LOCATION_ASSIGNMENT_LOCKED = "LOCATION_ASSIGNMENT_LOCKED";
 
 export type TaskPolicyErrorCode =
   | typeof TASK_LEADER_REQUIRED
@@ -54,6 +61,16 @@ export function resolveTaskCreationPolicy(input: {
     };
   }
 
+  if (kind === "location_task") {
+    return {
+      ok: true,
+      classification: { kind, momentumEligible: false },
+      assigneeIds: [],
+      incognito: false,
+      isJoint: false,
+    };
+  }
+
   return {
     ok: true,
     classification: { kind, momentumEligible: true },
@@ -87,14 +104,18 @@ export function taskVisibilityWhere(viewerUserId: string) {
   return {
     OR: [
       { kind: "workspace_task" as TaskKind },
+      { kind: "location_task" as TaskKind },
       { kind: "reminder" as TaskKind, creatorId: viewerUserId },
     ],
   };
 }
 
-/** Shared workspace/member reporting must never include private reminders. */
+/**
+ * Shared workspace/member reporting must never include private reminders.
+ * Includes location tasks (open to anyone at the workplace).
+ */
 export const workspaceTaskWhere = Object.freeze({
-  kind: "workspace_task" as TaskKind,
+  kind: { in: ["workspace_task", "location_task"] as TaskKind[] },
 });
 
 export function workspaceTaskClassificationForRole(role: WorkspaceRole): TaskClassification {
@@ -105,4 +126,12 @@ export function workspaceTaskClassificationForRole(role: WorkspaceRole): TaskCla
     kind: "workspace_task",
     momentumEligible: true,
   };
+}
+
+export function isLocationTask(task: { kind?: string | null }): boolean {
+  return isLocationTaskKind(task.kind);
+}
+
+export function isSharedTeamTask(task: { kind?: string | null }): boolean {
+  return isSharedTaskKind(task.kind);
 }

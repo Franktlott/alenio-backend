@@ -157,7 +157,6 @@ import { inviteMemberByEmail } from "@/lib/team-invites-api";
 import { teamInviteErrorMessage } from "@/lib/team-invite-errors";
 import type { WorkspaceInviteRole } from "@/lib/workspace-members";
 import { WorkspaceMemberDevelopment } from "@/components/development/WorkspaceMemberDevelopment";
-import { MemberTasksEmptyState } from "@/components/workspace/MemberTasksEmptyState";
 import { TaskDetail } from "@/app/task-detail";
 import { UserAvatar } from "@/components/UserAvatar";
 import {
@@ -2596,21 +2595,6 @@ export default function TasksScreen() {
           ? activeLoadError.message
           : "Could not load tasks."
         : null;
-
-  const showMemberTasksEmpty =
-    !isOwnerOrLeader &&
-    !showTasksLoading &&
-    !tasksLoadError &&
-    filters.statusTab === "active" &&
-    tasks.length === 0;
-  const showTasksListEmpty =
-    !showTasksLoading && !tasksLoadError && tasks.length === 0;
-  const showTasksWelcome =
-    showTasksListEmpty &&
-    !taskSearchQuery.trim() &&
-    filters.statusTab === "active" &&
-    filters.assignedTo === "me" &&
-    filters.dueDate === "all";
 
   if (!teamsLoading && (!teams || teams.length === 0)) {
     return (
@@ -5480,39 +5464,6 @@ export default function TasksScreen() {
                 ) : null}
               </View>
             </View>
-          ) : showMemberTasksEmpty ? (
-            <View
-              style={{
-                flex: 1,
-                minHeight: 0,
-                paddingBottom: workspacePageBottom,
-                paddingHorizontal: WS.pageGutter,
-                backgroundColor: WS.surface,
-                borderTopLeftRadius: 24,
-                borderTopRightRadius: 24,
-              }}
-            >
-              <ScrollView
-                style={{ flex: 1 }}
-                showsVerticalScrollIndicator={false}
-                refreshControl={
-                  <RefreshControl
-                    refreshing={refreshing}
-                    onRefresh={onRefresh}
-                    tintColor="#6d28d9"
-                    colors={["#6d28d9"]}
-                  />
-                }
-                contentContainerStyle={{
-                  flexGrow: 1,
-                  justifyContent: "center",
-                  paddingTop: 4,
-                  paddingBottom: 8,
-                }}
-              >
-                <MemberTasksEmptyState />
-              </ScrollView>
-            </View>
           ) : (
             <View
               style={{
@@ -5601,10 +5552,7 @@ export default function TasksScreen() {
                     }
                     contentContainerStyle={{
                       flexGrow: 1,
-                      justifyContent:
-                        showTasksListEmpty && !showTasksWelcome
-                          ? "center"
-                          : "flex-start",
+                      justifyContent: "flex-start",
                       paddingBottom: 8,
                     }}
                   >
@@ -5627,7 +5575,7 @@ export default function TasksScreen() {
                         if (!canManageTaskMenu(task)) return;
                         openTaskDetails(task, { startEdit: true });
                       }}
-                      emptyWelcome={showTasksWelcome}
+                      emptyWelcome={false}
                       emptyTitle={
                         taskSearchQuery.trim()
                           ? "No tasks"

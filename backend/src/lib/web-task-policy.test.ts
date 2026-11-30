@@ -41,10 +41,13 @@ describe("web task policy parity", () => {
     expect(taskVisibilityWhere("member-1")).toEqual({
       OR: [
         { kind: "workspace_task" },
+        { kind: "location_task" },
         { kind: "reminder", creatorId: "member-1" },
       ],
     });
-    expect(workspaceTaskWhere).toEqual({ kind: "workspace_task" });
+    expect(workspaceTaskWhere).toEqual({
+      kind: { in: ["workspace_task", "location_task"] },
+    });
     expect(canAccessTask({ kind: "reminder", creatorId: "member-1" }, "member-1")).toBe(true);
     expect(canAccessTask({ kind: "reminder", creatorId: "member-1" }, "member-2")).toBe(false);
   });

@@ -166,6 +166,7 @@ import { ensurePinnedMessageSchema } from "./lib/ensure-pinned-message-schema";
 import { ensureConversationImageSchema } from "./lib/ensure-conversation-image-schema";
 import { ensureTaskArchiveSchema } from "./lib/ensure-task-archive-schema";
 import { ensureTaskKindSchema } from "./lib/ensure-task-kind-schema";
+import { ensureTaskAttachmentsSchema } from "./lib/ensure-task-attachments-schema";
 import { ensureTaskNotesSchema } from "./lib/ensure-task-notes-schema";
 import { ensureActivityCommentsSchema } from "./lib/ensure-activity-comments-schema";
 import { ensureNetworkUpdateHidesSchema } from "./lib/ensure-network-update-hides-schema";
@@ -253,7 +254,9 @@ const startupSchemaReady = Promise.all([
   // Momentum lifecycle is used in every environment and must be additive.
   ensureMomentumSchema(prisma),
   // Task kinds and immutable eligibility snapshots must exist in every environment.
-  ensureRecurrenceSeriesSchema(prisma).then(() => ensureTaskKindSchema(prisma)),
+  ensureRecurrenceSeriesSchema(prisma)
+    .then(() => ensureTaskKindSchema(prisma))
+    .then(() => ensureTaskAttachmentsSchema(prisma)),
   ensurePublicProfileSchema(prisma),
   // Profile galleries are read on every public profile view.
   ensureProfilePhotosSchema(prisma),

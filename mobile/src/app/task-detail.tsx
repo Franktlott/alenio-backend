@@ -13,6 +13,7 @@ import {
   Pressable,
   StyleSheet,
   Animated,
+  Linking,
 } from "react-native";
 import {
   SafeAreaView,
@@ -39,6 +40,8 @@ import {
   CheckCircle2,
   ChevronRight,
   Lock,
+  MapPin,
+  FileText,
   Sparkles,
   Handshake,
 } from "lucide-react-native";
@@ -47,6 +50,8 @@ import { api } from "@/lib/api/api";
 import { useSession } from "@/lib/auth/use-session";
 import { toast } from "burnt";
 import type { Task, Team, Subtask, SubtaskCompletion } from "@/lib/types";
+import { taskAttachments } from "@/lib/task-attachments";
+import { MediaViewer } from "@/components/MediaViewer";
 import { OneOnOneAssociateFeedbackForm } from "@/components/OneOnOneAssociateFeedbackForm";
 import type { OneOnOneAssociateFeedbackContext } from "@/lib/one-on-one-feedback-api";
 import { fetchOneOnOneAssociateFeedbackContext } from "@/lib/one-on-one-feedback-api";
@@ -92,7 +97,11 @@ import { CONTENT_MAX_WIDTH } from "@/lib/adaptive-layout";
 import { HEADER_BRAND_COLOR } from "@/lib/header-brand";
 import { MODAL_SUPPORTED_ORIENTATIONS } from "@/lib/modal-supported-orientations";
 import { useWorkspaceAccess } from "@/lib/workspace-access";
-import { isReminderTask, ownerCompletingUnassignedTask } from "@/lib/task-kind";
+import {
+  isLocationTask,
+  isReminderTask,
+  ownerCompletingUnassignedTask,
+} from "@/lib/task-kind";
 import {
   incompleteSubtasks,
   isSubtaskSharedComplete,
@@ -200,6 +209,7 @@ export function TaskDetail({
   >(null);
   const [showAssignModal, setShowAssignModal] = useState(false);
   const [showAssigneesSheet, setShowAssigneesSheet] = useState(false);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [showRecallConfirm, setShowRecallConfirm] = useState(false);
   const [showDoneConfirm, setShowDoneConfirm] = useState(false);
   const [doneConfirmReady, setDoneConfirmReady] = useState(false);
@@ -474,6 +484,11 @@ export function TaskDetail({
   );
   const isFeedbackTask = isFeedbackTaskDescription(task?.description);
   const isReminder = task ? isReminderTask(task) : false;
+  const isLocation = task ? isLocationTask(task) : false;
+  const attachmentFiles = useMemo(
+    () => (task ? taskAttachments(task) : []),
+    [task],
+  );
   const isFeedbackAssignee = !!feedbackMeta && isSelfAssigned;
   const isCompleted = task?.status === "done";
   const openSubtasks = incompleteSubtasks(task?.subtasks);
@@ -512,7 +527,9 @@ export function TaskDetail({
   const canEdit =
     access.canWrite && (isCreator || isOwnerOrLeader) && !isCompleted;
   const canComplete =
-    !isCompleted && !isFeedbackTask && (isSelfAssigned || canEdit || isCreator);
+    !isCompleted &&
+    !isFeedbackTask &&
+    (isLocation || isSelfAssigned || canEdit || isCreator);
   const isEditable = canEdit && isEditMode;
 
   const requestToggleSubtask = (subtask: Subtask) => {
@@ -1109,7 +1126,8 @@ export function TaskDetail({
                   letterSpacing: 0.75,
                 }}
               >
-                WORKSPACE TASK · {task.priority.toUpperCase()} PRIORITY
+                {isLocation ? "LOCATION TASK" : "WORKSPACE TASK"} ·{" "}
+                {task.priority.toUpperCase()} PRIORITY
                 {task.recurrenceRule ? " · RECURRING" : ""}
               </Text>
             ) : null}
@@ -1333,6 +1351,33 @@ export function TaskDetail({
             <Text style={{ fontSize: 10, color: "#CBD2DE" }}>•</Text>
             <Text style={{ fontSize: 11, color: "#718096" }}>
               Only you can see this
+            </Text>
+            <Text style={{ fontSize: 10, color: "#CBD2DE" }}>•</Text>
+            <Text style={{ fontSize: 11, color: "#718096" }}>
+              Not included in Stars
+            </Text>
+          </View>
+        ) : null}
+
+        {!showFocusedFeedbackTask && isLocation ? (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 7,
+              marginBottom: 18,
+              paddingHorizontal: 2,
+            }}
+            testID="location-task-status"
+          >
+            <MapPin size={12} color="#6958E8" strokeWidth={2.1} />
+            <Text style={{ fontSize: 11, fontWeight: "600", color: "#718096" }}>
+              Location
+            </Text>
+            <Text style={{ fontSize: 10, color: "#CBD2DE" }}>•</Text>
+            <Text style={{ fontSize: 11, color: "#718096" }}>
+              Anyone can complete
             </Text>
             <Text style={{ fontSize: 10, color: "#CBD2DE" }}>•</Text>
             <Text style={{ fontSize: 11, color: "#718096" }}>
@@ -2025,18 +2070,146 @@ export function TaskDetail({
           </Text>
         ) : null}
 
-        {/* Attachment photo */}
-        {task.attachmentUrl ? (
-          <Image
-            source={{ uri: task.attachmentUrl }}
-            style={{
-              width: "100%",
-              height: 200,
-              borderRadius: 12,
-              marginBottom: 16,
-            }}
-            resizeMode="cover"
-          />
+        {/* Attachments: up to 3 photos, or one PDF */}
+        {attachmentFiles.length > 0 ? (
+          <View style={{ marginBottom: 18 }} testID="task-attachments">
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: "700",
+                color: palette.inkSecondary,
+                letterSpacing: 0.5,
+                textTransform: "uppercase",
+                marginBottom: 8,
+                paddingHorizontal: 2,
+              }}
+            >
+              {attachmentFiles.some((file) => file.type === "pdf")
+                ? "Attached document"
+                : attachmentFiles.length === 1
+                  ? "Attached photo"
+                  : "Attached photos"}
+            </Text>
+            {attachmentFiles.some((file) => file.type === "pdf")
+              ? attachmentFiles.map((file, index) =>
+                  file.type === "pdf" ? (
+                    <Pressable
+                      key={`${file.url}-${index}`}
+                      onPress={() => {
+                        void Linking.openURL(file.url);
+                      }}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 14,
+                        paddingVertical: 14,
+                        paddingHorizontal: 14,
+                        borderRadius: 16,
+                        borderWidth: 1.5,
+                        borderColor: "#C4B5FD",
+                        backgroundColor: "#F5F3FF",
+                      }}
+                      accessibilityRole="link"
+                      accessibilityLabel={`Open document ${file.name ?? "PDF"}`}
+                      testID="task-attachment-pdf"
+                    >
+                      <View
+                        style={{
+                          width: 52,
+                          height: 52,
+                          borderRadius: 14,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          backgroundColor: "#FFFFFF",
+                          borderWidth: 1,
+                          borderColor: "#DDD6FE",
+                        }}
+                      >
+                        <FileText size={24} color="#5B3FF0" strokeWidth={2.2} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <View
+                          style={{
+                            alignSelf: "flex-start",
+                            paddingHorizontal: 7,
+                            paddingVertical: 2,
+                            borderRadius: 999,
+                            backgroundColor: "#5B3FF0",
+                            marginBottom: 5,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontWeight: "800",
+                              color: "#FFFFFF",
+                              letterSpacing: 0.4,
+                            }}
+                          >
+                            PDF
+                          </Text>
+                        </View>
+                        <Text
+                          style={{
+                            fontSize: 15,
+                            fontWeight: "700",
+                            color: palette.ink,
+                          }}
+                          numberOfLines={2}
+                        >
+                          {file.name?.trim() || "Document"}
+                        </Text>
+                        <Text
+                          style={{
+                            marginTop: 3,
+                            fontSize: 12,
+                            fontWeight: "600",
+                            color: "#5B3FF0",
+                          }}
+                        >
+                          Tap to open
+                        </Text>
+                      </View>
+                      <ChevronRight size={18} color="#5B3FF0" strokeWidth={2.4} />
+                    </Pressable>
+                  ) : null,
+                )
+              : (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      flexWrap: "wrap",
+                      gap: 8,
+                    }}
+                  >
+                    {attachmentFiles.map((file, index) => {
+                      const count = attachmentFiles.length;
+                      return (
+                        <Pressable
+                          key={`${file.url}-${index}`}
+                          onPress={() => setPreviewImageUrl(file.url)}
+                          style={{
+                            width: count === 1 ? "100%" : "31.5%",
+                            aspectRatio: count === 1 ? 4 / 3 : 1,
+                            borderRadius: 12,
+                            overflow: "hidden",
+                            backgroundColor: "#F1F5F9",
+                          }}
+                          accessibilityRole="imagebutton"
+                          accessibilityLabel="View photo larger"
+                          testID={`task-attachment-image-${index}`}
+                        >
+                          <Image
+                            source={{ uri: file.url }}
+                            style={{ width: "100%", height: "100%" }}
+                            resizeMode="cover"
+                          />
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+          </View>
         ) : null}
 
         {/* Completed state */}
@@ -2424,7 +2597,64 @@ export function TaskDetail({
           : null}
 
         {/* Assignees — compact stack; full list opens in a sheet */}
-        {!showFocusedFeedbackTask && !isReminder ? (
+        {!showFocusedFeedbackTask && !isReminder && isLocation ? (
+          <View style={{ marginBottom: 14 }} testID="location-assigned-block">
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: "700",
+                color: palette.inkSecondary,
+                letterSpacing: 0.5,
+                textTransform: "uppercase",
+                marginBottom: 8,
+                paddingHorizontal: 2,
+              }}
+            >
+              Assigned to
+            </Text>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                minHeight: 48,
+                paddingVertical: 5,
+              }}
+            >
+              <View
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 12,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: "#F0EFFF",
+                }}
+              >
+                <MapPin size={16} color="#635BDB" strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={{ fontSize: 14, fontWeight: "700", color: palette.ink }}
+                  numberOfLines={1}
+                >
+                  {team?.name?.trim() || "This location"} · Anyone
+                </Text>
+                <Text
+                  style={{
+                    marginTop: 2,
+                    fontSize: 12,
+                    color: palette.inkMuted,
+                  }}
+                >
+                  Open for the whole team
+                </Text>
+              </View>
+            </View>
+          </View>
+        ) : null}
+
+        {!showFocusedFeedbackTask && !isReminder && !isLocation ? (
           <View style={{ marginBottom: 14 }}>
             <View
               style={{
@@ -2702,6 +2932,13 @@ export function TaskDetail({
           setShowAssigneesSheet(false);
           setTimeout(() => setShowAssignModal(true), 220);
         }}
+      />
+
+      <MediaViewer
+        visible={!!previewImageUrl}
+        mediaUrl={previewImageUrl ?? ""}
+        mediaType="image"
+        onClose={() => setPreviewImageUrl(null)}
       />
 
       {/* Assign members modal */}

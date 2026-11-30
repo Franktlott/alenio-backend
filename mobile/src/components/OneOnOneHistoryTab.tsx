@@ -59,10 +59,10 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { EmbeddedVideoCall } from "@/components/video/EmbeddedVideoCall";
 import { AlenioHeaderBrand } from "@/components/AlenioHeaderBrand";
 import { CheckInEmptyState } from "@/components/development/CheckInEmptyState";
-import { CheckInRecordingSheet } from "@/components/development/CheckInRecordingSheet";
 import { CheckInTranscriptPanel } from "@/components/development/CheckInTranscriptPanel";
 import { SenecaIcon } from "@/components/seneca/SenecaIcon";
 import { isAudioRecordingSupported } from "@/lib/expo-audio-module";
+import { useCheckInRecordingStore } from "@/lib/state/check-in-recording-store";
 import {
   cancelCheckInRecording,
   fetchActiveCheckInRecordings,
@@ -1081,6 +1081,49 @@ export function OneOnOneHistoryTab({
     setView("fill");
   };
 
+  const openCheckInRecording = (
+    resume?: Pick<
+      ActiveCheckInRecording,
+      "id" | "durationSec" | "transcript"
+    > | null,
+  ) => {
+    const live = useCheckInRecordingStore.getState();
+    if (live.active) {
+      live.expand();
+      return;
+    }
+    live.open({
+      teamId,
+      memberUserId,
+      memberName,
+      resumeRecording: resume
+        ? {
+            id: resume.id,
+            durationSec: resume.durationSec,
+            transcript: resume.transcript,
+          }
+        : null,
+      onClose: () => {
+        setOpenRecording(false);
+        setResumeRecording(null);
+        void refetchActiveRecordings();
+      },
+      onWriteManually: () => {
+        setOpenRecording(false);
+        setResumeRecording(null);
+        openNewCheckInForm();
+      },
+      onProcessingStarted: (recordingId) => {
+        setOpenRecording(false);
+        setResumeRecording(null);
+        setProcessingRecordingId(recordingId);
+        setView("list");
+        void refetchActiveRecordings();
+      },
+    });
+    setOpenRecording(true);
+  };
+
   /** Hands the conversation to Seneca: call write-up, live notes, or the recording sheet. */
   const startSenecaCapture = () => {
     if (callWriteUpAvailable) {
@@ -1091,7 +1134,7 @@ export function OneOnOneHistoryTab({
       if (!callTranscriptActive) requestLiveNotes();
       return;
     }
-    setOpenRecording(true);
+    openCheckInRecording(null);
   };
 
   const startCreate = () => {
@@ -3684,48 +3727,6 @@ export function OneOnOneHistoryTab({
     );
   };
 
-  const renderRecordingSheet = () => {
-    if (!openRecording && !resumeRecording) return null;
-    return (
-      <CheckInRecordingSheet
-        visible
-        teamId={teamId}
-        memberUserId={memberUserId}
-        memberName={memberName}
-        templateId={null}
-        templateTitle={OPEN_CHECK_IN_TITLE}
-        questions={[]}
-        resumeRecording={
-          resumeRecording
-            ? {
-                id: resumeRecording.id,
-                durationSec: resumeRecording.durationSec,
-                transcript: resumeRecording.transcript,
-              }
-            : null
-        }
-        onClose={() => {
-          setOpenRecording(false);
-          setResumeRecording(null);
-          void refetchActiveRecordings();
-        }}
-        onWriteManually={() => {
-          setOpenRecording(false);
-          setResumeRecording(null);
-          openNewCheckInForm();
-        }}
-        onProcessingStarted={(recordingId) => {
-          setOpenRecording(false);
-          setResumeRecording(null);
-          setProcessingRecordingId(recordingId);
-          // Back to the list, where the locked row shows the write-up landing.
-          setView("list");
-          void refetchActiveRecordings();
-        }}
-      />
-    );
-  };
-
   const renderDraftActionSheet = () => {
     const recording = draftActionRecording;
     const durationLabel =
@@ -3752,7 +3753,7 @@ export function OneOnOneHistoryTab({
               onPress={() => {
                 const target = recording;
                 setDraftActionRecording(null);
-                requestAnimationFrame(() => setResumeRecording(target));
+                requestAnimationFrame(() => openCheckInRecording(target));
               }}
               style={bottomSheetMenu.row}
               accessibilityRole="button"
@@ -3796,6 +3797,15 @@ export function OneOnOneHistoryTab({
   };
 
   const closeCheckInFlow = () => {
+    const live = useCheckInRecordingStore.getState();
+    if (
+      live.active &&
+      live.session?.memberUserId === memberUserId &&
+      live.session?.teamId === teamId
+    ) {
+      // Keep an in-progress capture alive if they only leave the check-ins UI.
+      live.minimize();
+    }
     setView("list");
     setOpenRecording(false);
     setResumeRecording(null);
@@ -3990,7 +4000,6 @@ export function OneOnOneHistoryTab({
       }}
     >
       {renderCheckInFlowModal()}
-      {renderRecordingSheet()}
       {renderDraftActionSheet()}
       <AlenioBottomSheet
         visible={upcomingListOpen}

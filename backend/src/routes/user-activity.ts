@@ -308,10 +308,106 @@ const upcomingQuerySchema = z.object({
   days: z.coerce.number().int().min(1).max(30).optional(),
 });
 
+const scheduleTaskSelect = {
+  id: true,
+  title: true,
+  kind: true,
+  priority: true,
+  status: true,
+  dueDate: true,
+  team: { select: { id: true, name: true } },
+  assignments: {
+    select: {
+      id: true,
+      userId: true,
+      user: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          image: true,
+        },
+      },
+    },
+  },
+} as const;
+
+function scheduleTaskDueFilter(start: Date, end: Date, includeOverdueTasks: boolean) {
+  return includeOverdueTasks
+    ? {
+        OR: [
+          { status: "todo" as const, dueDate: { lt: end } },
+          {
+            status: "done" as const,
+            OR: [
+              { completedAt: { gte: start, lt: end } },
+              { dueDate: { gte: start, lt: end } },
+            ],
+          },
+        ],
+      }
+    : {
+        status: "todo" as const,
+        dueDate: { gte: start, lt: end },
+      };
+}
+
+function toScheduleTaskItem(
+  task: {
+    id: string;
+    title: string;
+    kind: string;
+    priority: string;
+    status: string;
+    dueDate: Date | null;
+    team: { id: string; name: string };
+    assignments: Array<{
+      id: string;
+      userId: string;
+      user: {
+        id: string;
+        name: string | null;
+        email: string;
+        image: string | null;
+      };
+    }>;
+  },
+  start: Date,
+): HomeTodayItem | null {
+  if (!task.dueDate) return null;
+  return {
+    id: task.id,
+    type: task.kind === "reminder" ? "reminder" : "task",
+    title: task.title,
+    startAt: task.dueDate.toISOString(),
+    endAt: null,
+    allDay: false,
+    workspace: task.team,
+    priority: task.priority,
+    kind: task.kind,
+    done: task.status === "done",
+    overdue: task.status !== "done" && task.dueDate < start,
+    assignees: task.assignments.map((assignment) => ({
+      id: assignment.id,
+      userId: assignment.userId,
+      user: {
+        id: assignment.user.id,
+        name: assignment.user.name ?? "",
+        email: assignment.user.email,
+        image: assignment.user.image,
+      },
+    })),
+  };
+}
+
 /**
  * Everything on one person's calendar in a window: assigned tasks and
- * reminders, workspace events they may see, and their own external events.
+ * reminders, open location tasks for their current workspaces, workspace
+ * events they may see, and their own external events.
  * Both the day view and the days ahead read from here.
+ *
+ * Location tasks follow current membership: new teammates see existing ones;
+ * after someone leaves, the tasks stay for everyone still on the workspace.
  */
 async function collectScheduleItems(
   userId: string,
@@ -331,8 +427,9 @@ async function collectScheduleItems(
   const roleByTeamId = new Map(
     memberships.map((membership) => [membership.teamId, membership.role]),
   );
+  const dueFilter = scheduleTaskDueFilter(start, end, includeOverdueTasks);
 
-  const [assignments, events, externalEvents] = await Promise.all([
+  const [assignments, locationTasks, events, externalEvents] = await Promise.all([
     prisma.taskAssignment.findMany({
       where: {
         userId,
@@ -340,54 +437,27 @@ async function collectScheduleItems(
           AND: [
             taskVisibilityWhere(userId),
             { archivedAt: null },
-            includeOverdueTasks
-              ? {
-                  OR: [
-                    { status: "todo", dueDate: { lt: end } },
-                    {
-                      status: "done",
-                      OR: [
-                        { completedAt: { gte: start, lt: end } },
-                        { dueDate: { gte: start, lt: end } },
-                      ],
-                    },
-                  ],
-                }
-              : {
-                  status: "todo",
-                  dueDate: { gte: start, lt: end },
-                },
+            dueFilter,
           ],
         },
       },
       select: {
         task: {
-          select: {
-            id: true,
-            title: true,
-            kind: true,
-            priority: true,
-            status: true,
-            dueDate: true,
-            team: { select: { id: true, name: true } },
-            assignments: {
-              select: {
-                id: true,
-                userId: true,
-                user: {
-                  select: {
-                    id: true,
-                    name: true,
-                    email: true,
-                    image: true,
-                  },
-                },
-              },
-            },
-          },
+          select: scheduleTaskSelect,
         },
       },
     }),
+    teamIds.length > 0
+      ? prisma.task.findMany({
+          where: {
+            teamId: { in: teamIds },
+            kind: "location_task",
+            archivedAt: null,
+            ...dueFilter,
+          },
+          select: scheduleTaskSelect,
+        })
+      : Promise.resolve([]),
     teamIds.length > 0
       ? prisma.calendarEvent.findMany({
           where: {
@@ -409,25 +479,17 @@ async function collectScheduleItems(
     }),
   ]);
 
-  const taskItems: HomeTodayItem[] = assignments
-    .filter(({ task }) => task.dueDate)
-    .map(({ task }) => ({
-      id: task.id,
-      type: task.kind === "reminder" ? "reminder" : "task",
-      title: task.title,
-      startAt: task.dueDate!.toISOString(),
-      endAt: null,
-      allDay: false,
-      workspace: task.team,
-      priority: task.priority,
-      done: task.status === "done",
-      overdue: task.status !== "done" && task.dueDate! < start,
-      assignees: task.assignments.map((assignment) => ({
-        id: assignment.id,
-        userId: assignment.userId,
-        user: assignment.user,
-      })),
-    }));
+  const taskById = new Map<string, HomeTodayItem>();
+  for (const { task } of assignments) {
+    const item = toScheduleTaskItem(task, start);
+    if (item) taskById.set(item.id, item);
+  }
+  for (const task of locationTasks) {
+    if (taskById.has(task.id)) continue;
+    const item = toScheduleTaskItem(task, start);
+    if (item) taskById.set(item.id, item);
+  }
+  const taskItems = [...taskById.values()];
 
   const eventItems: HomeTodayItem[] = events.flatMap((event) => {
     let assigneeIds: string[] = [];

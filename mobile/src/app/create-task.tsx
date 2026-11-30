@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -21,9 +21,15 @@ import {
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { X, Bookmark, Plus, Square, Camera, ImageIcon, Check, CheckSquare, ChevronRight, Lock, Search, Calendar, Clock, Users, FileText, ListChecks, ArrowLeft, ArrowRight, Pencil, Trash2 } from "lucide-react-native";
+import { X, Bookmark, Plus, Square, Camera, ImageIcon, Check, CheckSquare, ChevronRight, Lock, MapPin, Search, Calendar, Clock, Users, FileText, ListChecks, ArrowLeft, ArrowRight, Pencil, Trash2 } from "lucide-react-native";
+import {
+  pickAttachmentImage,
+  pickPdf,
+  takeAttachmentPhoto,
+} from "@/lib/file-picker";
+import { MAX_TASK_IMAGES } from "@/lib/task-attachments";
+import { MediaViewer } from "@/components/MediaViewer";
 import { colors } from "@/theme";
-import * as ImagePicker from "expo-image-picker";
 import { api } from "@/lib/api/api";
 import { uploadFile } from "@/lib/upload";
 import { useSession } from "@/lib/auth/use-session";
@@ -204,12 +210,13 @@ const builderStyles = StyleSheet.create({
   },
   kindCard: {
     flex: 1,
-    minHeight: 58,
-    paddingHorizontal: 12,
+    minWidth: 0,
+    minHeight: 84,
+    paddingHorizontal: 8,
     paddingVertical: 10,
-    flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    justifyContent: "center",
+    gap: 5,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: "#E6E8F0",
@@ -220,14 +227,17 @@ const builderStyles = StyleSheet.create({
     backgroundColor: "#F4F2FF",
   },
   kindTitle: {
-    fontSize: 14,
+    fontSize: 12.5,
     fontWeight: "700",
     color: "#1E293B",
+    textAlign: "center",
   },
   kindSub: {
     marginTop: 1,
-    fontSize: 11.5,
+    fontSize: 10,
+    lineHeight: 13,
     color: "#64748B",
+    textAlign: "center",
   },
   priority: {
     flex: 1,
@@ -519,9 +529,29 @@ export default function CreateTaskScreen() {
   const [error, setError] = useState<string | null>(null);
   const [subtaskTitles, setSubtaskTitles] = useState<string[]>([]);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState("");
-  const [attachmentUri, setAttachmentUri] = useState<string | null>(null);
+  type DraftAttachment = {
+    id: string;
+    uri: string;
+    type: "image" | "pdf";
+    filename: string;
+    mimeType: string;
+  };
+  const [draftAttachments, setDraftAttachments] = useState<DraftAttachment[]>(
+    [],
+  );
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [showPhotoOptions, setShowPhotoOptions] = useState(false);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const attachmentPickLockRef = useRef(false);
+  const attachmentPickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const draftHasPdf = draftAttachments.some((item) => item.type === "pdf");
+  const draftImageCount = draftAttachments.filter(
+    (item) => item.type === "image",
+  ).length;
+  const canAddMorePhotos = !draftHasPdf && draftImageCount < MAX_TASK_IMAGES;
+  const canAddPdf = draftAttachments.length === 0;
   const [showAssigneePicker, setShowAssigneePicker] = useState(false);
   const [assigneeSearch, setAssigneeSearch] = useState("");
   const [step, setStep] = useState(0);
@@ -548,6 +578,7 @@ export default function CreateTaskScreen() {
   });
   const presentation = resolveTaskCreationPresentation(myRole, selectedKind);
   const isReminder = presentation.kind === "reminder";
+  const isLocation = presentation.kind === "location_task";
   const steps: BuilderStep[] = isReminder
     ? ["details", "when", "review"]
     : ["details", "who", "when", "review"];
@@ -620,8 +651,19 @@ export default function CreateTaskScreen() {
     setTitle(t.title);
     setDescription(t.description ?? "");
     setPriority(t.priority);
-    if (t.attachmentUrl) setAttachmentUri(t.attachmentUrl);
-    else setAttachmentUri(null);
+    if (t.attachmentUrl) {
+      setDraftAttachments([
+        {
+          id: `template-${t.id}`,
+          uri: t.attachmentUrl,
+          type: "image",
+          filename: "photo.jpg",
+          mimeType: "image/jpeg",
+        },
+      ]);
+    } else {
+      setDraftAttachments([]);
+    }
     if (t.subtasks && t.subtasks.length > 0) {
       setSubtaskTitles(t.subtasks.map((s) => s.title));
     } else {
@@ -672,12 +714,53 @@ export default function CreateTaskScreen() {
   const createMutation = useMutation({
     mutationFn: async (input: Record<string, unknown>) => {
       let attachmentUrl: string | undefined;
-      if (!isReminder && attachmentUri) {
-        const filename = attachmentUri.split("/").pop() ?? "photo.jpg";
-        const uploaded = await uploadFile(attachmentUri, filename, "image/jpeg");
-        attachmentUrl = uploaded.url;
+      let attachments:
+        | {
+            url: string;
+            type: "image" | "pdf";
+            name?: string;
+            mimeType?: string;
+          }[]
+        | undefined;
+      if (!isReminder && draftAttachments.length > 0) {
+        setUploadingPhoto(true);
+        try {
+          const uploaded = [];
+          for (const draft of draftAttachments) {
+            const alreadyRemote =
+              draft.uri.startsWith("http://") || draft.uri.startsWith("https://");
+            if (alreadyRemote) {
+              uploaded.push({
+                url: draft.uri,
+                type: draft.type,
+                name: draft.filename,
+                mimeType: draft.mimeType,
+              });
+              continue;
+            }
+            const file = await uploadFile(
+              draft.uri,
+              draft.filename,
+              draft.mimeType,
+            );
+            uploaded.push({
+              url: file.url,
+              type: draft.type,
+              name: draft.filename,
+              mimeType: draft.mimeType,
+            });
+          }
+          attachments = uploaded;
+          attachmentUrl = uploaded[0]?.url;
+        } finally {
+          setUploadingPhoto(false);
+        }
       }
-      const tasks = await api.post<Task[]>(`/api/teams/${teamId}/tasks`, { ...input, attachmentUrl });
+      const tasks = await api.post<Task[]>(`/api/teams/${teamId}/tasks`, {
+        ...input,
+        attachmentUrl,
+        attachments,
+      });
       // Attach subtasks to each created task
       if (!isReminder) {
         for (const task of tasks) {
@@ -740,9 +823,11 @@ export default function CreateTaskScreen() {
         title: result.templateSaved ? "Task created & saved" : "Task created",
         message: isReminder
           ? "Only you can see it. It won’t fill Stars."
-          : result.templateSaved
-            ? "Added to Saved templates for next time."
-            : "Your workspace task is ready.",
+          : isLocation
+            ? "Open to anyone here. It won’t fill Stars."
+            : result.templateSaved
+              ? "Added to Saved templates for next time."
+              : "Your workspace task is ready.",
         preset: "done",
       });
       router.back();
@@ -763,8 +848,14 @@ export default function CreateTaskScreen() {
         ? taskDuePayload(dueDate, dueHasTime, resolveTimeZone(meProfile?.timezone))
         : undefined,
       timeZone: resolveTimeZone(meProfile?.timezone),
-      assigneeIds: isReminder ? (myId ? [myId] : undefined) : assigneeIds,
-      isJoint: isReminder ? undefined : isJoint || undefined,
+      assigneeIds: isReminder
+        ? myId
+          ? [myId]
+          : undefined
+        : isLocation
+          ? []
+          : assigneeIds,
+      isJoint: isReminder || isLocation ? undefined : isJoint || undefined,
       recurrence: isRecurring
         ? {
             type: recurrenceType,
@@ -791,13 +882,13 @@ export default function CreateTaskScreen() {
       return;
     }
     const assigneeIds = selectedAssignees;
-    if (!isReminder && assigneeIds.length === 0) {
+    if (!isReminder && !isLocation && assigneeIds.length === 0) {
       setError("Please assign this task to at least one person");
       setStep(whoStepIndex >= 0 ? whoStepIndex : 0);
       return;
     }
     setError(null);
-    if (!isReminder && assigneeIds.length >= 2 && !isJoint) {
+    if (!isReminder && !isLocation && assigneeIds.length >= 2 && !isJoint) {
       setShowSplitConfirm(true);
       return;
     }
@@ -811,6 +902,7 @@ export default function CreateTaskScreen() {
     }
     if (
       !isReminder &&
+      !isLocation &&
       whoStepIndex >= 0 &&
       index > whoStepIndex &&
       selectedAssignees.length === 0
@@ -884,47 +976,122 @@ export default function CreateTaskScreen() {
     );
   };
 
-  const pickPhotoFromLibrary = async () => {
-    setShowPhotoOptions(false);
-    setError(null);
-    const existing = await ImagePicker.getMediaLibraryPermissionsAsync();
-    const permission =
-      existing.status === "granted"
-        ? existing
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (permission.status !== "granted") {
-      promptOpenSettings("photos");
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"] as ImagePicker.MediaType[],
-      quality: 0.8,
-      allowsEditing: true,
+  const addDraftImage = (file: {
+    uri: string;
+    filename: string;
+    mimeType: string;
+  }) => {
+    setDraftAttachments((current) => {
+      const images = current.filter((item) => item.type === "image");
+      if (images.length >= MAX_TASK_IMAGES) return current;
+      return [
+        ...images,
+        {
+          id: `img-${Date.now()}-${images.length}`,
+          uri: file.uri,
+          type: "image" as const,
+          filename: file.filename,
+          mimeType: file.mimeType,
+        },
+      ];
     });
-    if (!result.canceled && result.assets[0]) {
-      setAttachmentUri(result.assets[0].uri);
-    }
   };
 
-  const takePhotoWithCamera = async () => {
+  /** Let the options sheet finish closing before opening a system picker. */
+  const afterAttachmentSheetCloses = (run: () => Promise<void>) => {
+    if (attachmentPickLockRef.current) return;
+    attachmentPickLockRef.current = true;
     setShowPhotoOptions(false);
+    if (attachmentPickTimerRef.current) {
+      clearTimeout(attachmentPickTimerRef.current);
+    }
+    attachmentPickTimerRef.current = setTimeout(() => {
+      void (async () => {
+        try {
+          await run();
+        } finally {
+          attachmentPickLockRef.current = false;
+          attachmentPickTimerRef.current = null;
+        }
+      })();
+    }, 450);
+  };
+
+  const pickPhotoFromLibrary = () => {
     setError(null);
-    const existing = await ImagePicker.getCameraPermissionsAsync();
-    const permission =
-      existing.status === "granted"
-        ? existing
-        : await ImagePicker.requestCameraPermissionsAsync();
-    if (permission.status !== "granted") {
-      promptOpenSettings("camera");
+    if (!canAddMorePhotos) {
+      setError(
+        draftHasPdf
+          ? "Remove the PDF before adding photos"
+          : `You can attach up to ${MAX_TASK_IMAGES} photos`,
+      );
       return;
     }
-    const result = await ImagePicker.launchCameraAsync({
-      quality: 0.8,
-      allowsEditing: true,
+    afterAttachmentSheetCloses(async () => {
+      try {
+        const file = await pickAttachmentImage();
+        if (!file) return;
+        addDraftImage(file);
+      } catch {
+        promptOpenSettings("photos");
+      }
     });
-    if (!result.canceled && result.assets[0]) {
-      setAttachmentUri(result.assets[0].uri);
+  };
+
+  const takePhotoWithCamera = () => {
+    setError(null);
+    if (!canAddMorePhotos) {
+      setError(
+        draftHasPdf
+          ? "Remove the PDF before adding photos"
+          : `You can attach up to ${MAX_TASK_IMAGES} photos`,
+      );
+      return;
     }
+    afterAttachmentSheetCloses(async () => {
+      try {
+        const file = await takeAttachmentPhoto();
+        if (!file) return;
+        addDraftImage(file);
+      } catch {
+        promptOpenSettings("camera");
+      }
+    });
+  };
+
+  const pickPdfAttachment = () => {
+    setError(null);
+    if (!canAddPdf) {
+      setError("Remove photos before attaching a PDF");
+      return;
+    }
+    afterAttachmentSheetCloses(async () => {
+      try {
+        const file = await pickPdf();
+        if (!file) return;
+        setDraftAttachments([
+          {
+            id: `pdf-${Date.now()}`,
+            uri: file.uri,
+            type: "pdf",
+            filename: file.filename,
+            mimeType: file.mimeType,
+          },
+        ]);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : String(error ?? "");
+        if (/PickingInProgress|document picking in progress/i.test(message)) {
+          setError("File picker is still open. Close it, then try again.");
+          return;
+        }
+        setError("Could not attach that PDF. Try again.");
+      }
+    });
+  };
+
+  const removeDraftAttachment = (id: string) => {
+    setDraftAttachments((current) => current.filter((item) => item.id !== id));
   };
 
   const primaryLabel = isLastStep
@@ -1038,19 +1205,43 @@ export default function CreateTaskScreen() {
           {presentation.canChooseKind ? (
             <>
               <Text style={[formStyles.label, { marginTop: 4 }]}>Who is this for?</Text>
-              <View style={{ flexDirection: "row", gap: 10 }} testID="task-kind-selector">
-                {(["workspace_task", "reminder"] as TaskKind[]).map((option) => {
+              <View
+                style={{ flexDirection: "row", gap: 8 }}
+                testID="task-kind-selector"
+              >
+                {(
+                  [
+                    {
+                      option: "workspace_task" as TaskKind,
+                      Icon: CheckSquare,
+                      label: "People",
+                      hint: "Assign one or more",
+                    },
+                    {
+                      option: "location_task" as TaskKind,
+                      Icon: MapPin,
+                      label: "Location",
+                      hint: "Anyone here",
+                    },
+                    {
+                      option: "reminder" as TaskKind,
+                      Icon: Lock,
+                      label: "Just me",
+                      hint: "Only you",
+                    },
+                  ] as const
+                ).map(({ option, Icon, label, hint }) => {
                   const selected = presentation.kind === option;
-                  const Icon = option === "workspace_task" ? CheckSquare : Lock;
-                  const label = option === "workspace_task" ? "Team" : "Just for me";
-                  const hint =
-                    option === "workspace_task"
-                      ? "Assigned, with a due date"
-                      : "Only you can see this";
                   return (
                     <Pressable
                       key={option}
-                      onPress={() => setSelectedKind(option)}
+                      onPress={() => {
+                        setSelectedKind(option);
+                        if (option === "location_task") {
+                          setSelectedAssignees([]);
+                          setIsJoint(false);
+                        }
+                      }}
                       style={[builderStyles.kindCard, selected ? builderStyles.kindCardSelected : null]}
                       accessibilityRole="tab"
                       accessibilityState={{ selected }}
@@ -1058,14 +1249,18 @@ export default function CreateTaskScreen() {
                       testID={`task-kind-${option}`}
                     >
                       <Icon size={18} color={selected ? ACCENT : "#64748B"} strokeWidth={2.2} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={[builderStyles.kindTitle, selected ? { color: ACCENT_INK } : null]}>
-                          {label}
-                        </Text>
-                        <Text style={builderStyles.kindSub} numberOfLines={1}>
-                          {hint}
-                        </Text>
-                      </View>
+                      <Text
+                        style={[
+                          builderStyles.kindTitle,
+                          selected ? { color: ACCENT_INK } : null,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {label}
+                      </Text>
+                      <Text style={builderStyles.kindSub} numberOfLines={2}>
+                        {hint}
+                      </Text>
                     </Pressable>
                   );
                 })}
@@ -1103,6 +1298,41 @@ export default function CreateTaskScreen() {
                 </Text>
                 <Text style={{ marginTop: 2, fontSize: 12, lineHeight: 17, color: "#64748B" }}>
                   Hidden from your team · Excluded from Stars
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          {isLocation ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 11,
+                marginTop: 6,
+                paddingHorizontal: 4,
+                paddingVertical: 10,
+              }}
+              testID="location-task-note"
+            >
+              <View
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 12,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: "#F0EFFF",
+                }}
+              >
+                <MapPin size={15} color="#635BDB" strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: "700", color: "#1E293B" }}>
+                  Open at this location
+                </Text>
+                <Text style={{ marginTop: 2, fontSize: 12, lineHeight: 17, color: "#64748B" }}>
+                  Anyone on the team can complete it · Won’t fill Stars
                 </Text>
               </View>
             </View>
@@ -1256,24 +1486,136 @@ export default function CreateTaskScreen() {
           ) : null}
 
           {!isReminder ? (
-            <View className="py-4 border-b border-slate-100 dark:border-slate-800" style={{ marginTop: 8 }}>
-              <Text className="text-sm font-semibold text-slate-500 mb-3">Photo</Text>
-              {attachmentUri ? (
-                <View className="relative">
-                  <Image
-                    source={{ uri: attachmentUri }}
-                    style={{ width: "100%", height: 180, borderRadius: 12 }}
-                    resizeMode="cover"
-                  />
-                  <TouchableOpacity
-                    onPress={() => setAttachmentUri(null)}
-                    className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/50 items-center justify-center"
-                    testID="remove-photo-button"
-                  >
-                    <X size={14} color="white" />
-                  </TouchableOpacity>
+            <View
+              className="py-4 border-b border-slate-100 dark:border-slate-800"
+              style={{ marginTop: 8 }}
+              testID="task-attachments-section"
+            >
+              <Text className="text-sm font-semibold text-slate-500 mb-3">
+                Attachments
+              </Text>
+              <Text
+                style={{
+                  marginTop: -6,
+                  marginBottom: 10,
+                  fontSize: 12,
+                  lineHeight: 16,
+                  color: "#94A3B8",
+                }}
+              >
+                Up to {MAX_TASK_IMAGES} photos, or one PDF
+              </Text>
+
+              {draftAttachments.length > 0 ? (
+                <View style={{ gap: 10, marginBottom: 10 }}>
+                  {draftHasPdf
+                    ? draftAttachments.map((item) => (
+                        <View
+                          key={item.id}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 10,
+                            padding: 12,
+                            borderRadius: 12,
+                            borderWidth: 1,
+                            borderColor: "#E6E8F0",
+                            backgroundColor: "#FFFFFF",
+                          }}
+                          testID="draft-pdf-attachment"
+                        >
+                          <View
+                            style={{
+                              width: 40,
+                              height: 40,
+                              borderRadius: 12,
+                              alignItems: "center",
+                              justifyContent: "center",
+                              backgroundColor: "#F0EFFF",
+                            }}
+                          >
+                            <FileText
+                              size={18}
+                              color="#635BDB"
+                              strokeWidth={2.2}
+                            />
+                          </View>
+                          <Text
+                            style={{
+                              flex: 1,
+                              fontSize: 13,
+                              fontWeight: "600",
+                              color: "#1E293B",
+                            }}
+                            numberOfLines={1}
+                          >
+                            {item.filename}
+                          </Text>
+                          <TouchableOpacity
+                            onPress={() => removeDraftAttachment(item.id)}
+                            testID="remove-pdf-button"
+                            hitSlop={8}
+                          >
+                            <X size={16} color="#94A3B8" />
+                          </TouchableOpacity>
+                        </View>
+                      ))
+                    : (
+                        <View
+                          style={{
+                            flexDirection: "row",
+                            flexWrap: "wrap",
+                            gap: 8,
+                          }}
+                        >
+                          {draftAttachments.map((item) => (
+                            <Pressable
+                              key={item.id}
+                              onPress={() => setPreviewImageUrl(item.uri)}
+                              style={{
+                                width:
+                                  draftImageCount === 1 ? "100%" : "31.5%",
+                                maxWidth:
+                                  draftImageCount === 1 ? "100%" : undefined,
+                                aspectRatio: draftImageCount === 1 ? 4 / 3 : 1,
+                                borderRadius: 12,
+                                overflow: "hidden",
+                                backgroundColor: "#F1F5F9",
+                                position: "relative",
+                              }}
+                              accessibilityRole="imagebutton"
+                              accessibilityLabel="View photo larger"
+                            >
+                              <Image
+                                source={{ uri: item.uri }}
+                                style={{ width: "100%", height: "100%" }}
+                                resizeMode="cover"
+                              />
+                              <TouchableOpacity
+                                onPress={() => removeDraftAttachment(item.id)}
+                                style={{
+                                  position: "absolute",
+                                  top: 6,
+                                  right: 6,
+                                  width: 26,
+                                  height: 26,
+                                  borderRadius: 13,
+                                  backgroundColor: "rgba(0,0,0,0.5)",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                }}
+                                testID={`remove-photo-button-${item.id}`}
+                              >
+                                <X size={13} color="white" />
+                              </TouchableOpacity>
+                            </Pressable>
+                          ))}
+                        </View>
+                      )}
                 </View>
-              ) : (
+              ) : null}
+
+              {canAddMorePhotos || canAddPdf ? (
                 <TouchableOpacity
                   onPress={() => setShowPhotoOptions(true)}
                   disabled={uploadingPhoto}
@@ -1282,9 +1624,15 @@ export default function CreateTaskScreen() {
                   testID="pick-photo-button"
                 >
                   <Camera size={20} color="#94A3B8" />
-                  <Text className="text-sm text-slate-400">Add a photo</Text>
+                  <Text className="text-sm text-slate-400">
+                    {draftAttachments.length === 0
+                      ? "Add photos or a PDF"
+                      : canAddMorePhotos
+                        ? `Add another photo (${draftImageCount}/${MAX_TASK_IMAGES})`
+                        : "Add attachment"}
+                  </Text>
                 </TouchableOpacity>
-              )}
+              ) : null}
             </View>
           ) : null}
 
@@ -1662,7 +2010,30 @@ export default function CreateTaskScreen() {
 
           {currentStep === "who" ? (
           <>
-          {!isReminder && members.length > 0 ? (
+          {isLocation ? (
+            <View style={{ marginTop: 4 }} testID="location-assignee-locked">
+              <Text style={formStyles.label}>Assigned to</Text>
+              <View style={[formStyles.choice, { opacity: 1 }]}>
+                <MapPin size={16} color="#6366F1" strokeWidth={2} />
+                <Text style={formStyles.choiceText} numberOfLines={1}>
+                  {team?.name?.trim() || "This location"} · Anyone
+                </Text>
+              </View>
+              <Text
+                style={{
+                  marginTop: 10,
+                  fontSize: 12,
+                  lineHeight: 17,
+                  color: "#64748B",
+                  paddingHorizontal: 2,
+                }}
+              >
+                No person is assigned. The first teammate who finishes it marks it done for the location.
+              </Text>
+            </View>
+          ) : null}
+
+          {!isReminder && !isLocation && members.length > 0 ? (
             <View style={{ marginTop: 4 }}>
               <Text style={formStyles.label}>
                 Assign to <Text style={formStyles.required}>*</Text>
@@ -1724,7 +2095,7 @@ export default function CreateTaskScreen() {
             </View>
           ) : null}
 
-          {!isReminder && selectedAssignees.length >= 2 ? (
+          {!isReminder && !isLocation && selectedAssignees.length >= 2 ? (
             <View style={[builderStyles.card, { marginTop: 14 }]}>
               <View className="flex-row items-center justify-between">
                 <View style={{ flex: 1, marginRight: 12 }}>
@@ -1776,22 +2147,29 @@ export default function CreateTaskScreen() {
                 isRecurring ? "Repeats" : null,
                 isReminder
                   ? "Private to you"
-                  : allAssigneesSelected
-                    ? "All associates"
-                    : selectedMembers.length > 0
-                      ? selectedMembers
-                          .map((member) =>
-                            myId && member.userId === myId
-                              ? "You"
-                              : (member.user.name?.trim() || member.user.email || "Unknown").split(/\s+/)[0],
-                          )
-                          .join(", ")
-                      : "Unassigned",
-                !isReminder && isJoint ? "Joint task" : null,
+                  : isLocation
+                    ? `${team?.name?.trim() || "Location"} · Anyone`
+                    : allAssigneesSelected
+                      ? "All associates"
+                      : selectedMembers.length > 0
+                        ? selectedMembers
+                            .map((member) =>
+                              myId && member.userId === myId
+                                ? "You"
+                                : (member.user.name?.trim() || member.user.email || "Unknown").split(/\s+/)[0],
+                            )
+                            .join(", ")
+                        : "Unassigned",
+                !isReminder && !isLocation && isJoint ? "Joint task" : null,
+                isLocation ? "Won’t fill Stars" : null,
                 !isReminder && subtaskTitles.length > 0
                   ? `${subtaskTitles.length} subtask${subtaskTitles.length === 1 ? "" : "s"}`
                   : null,
-                !isReminder && attachmentUri ? "Photo attached" : null,
+                !isReminder && draftHasPdf
+                  ? "PDF attached"
+                  : !isReminder && draftImageCount > 0
+                    ? `${draftImageCount} photo${draftImageCount === 1 ? "" : "s"} attached`
+                    : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -2010,48 +2388,103 @@ export default function CreateTaskScreen() {
         </ScrollView>
       </AlenioBottomSheet>
 
-      {/* Photo options modal */}
-      <Modal visible={showPhotoOptions} transparent animationType="slide" onRequestClose={() => setShowPhotoOptions(false)}>
-        <TouchableOpacity className="flex-1 bg-black/40 justify-end" activeOpacity={1} onPress={() => setShowPhotoOptions(false)}>
-          <TouchableOpacity activeOpacity={1} className="bg-white dark:bg-slate-800 rounded-t-3xl px-4 pt-4 pb-10">
+      <MediaViewer
+        visible={!!previewImageUrl}
+        mediaUrl={previewImageUrl ?? ""}
+        mediaType="image"
+        onClose={() => setPreviewImageUrl(null)}
+      />
+
+      {/* Attachment options — close fully before system pickers (PDF needs this). */}
+      <Modal
+        visible={showPhotoOptions}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowPhotoOptions(false)}
+      >
+        <View style={{ flex: 1, justifyContent: "flex-end" }}>
+          <Pressable
+            style={{
+              ...StyleSheet.absoluteFillObject,
+              backgroundColor: "rgba(0,0,0,0.4)",
+            }}
+            onPress={() => setShowPhotoOptions(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss attachment options"
+          />
+          <View className="bg-white dark:bg-slate-800 rounded-t-3xl px-4 pt-4 pb-10">
             <View className="flex-row items-center justify-between mb-4">
-              <Text className="text-base font-bold text-slate-900 dark:text-white">Add Photo</Text>
+              <Text className="text-base font-bold text-slate-900 dark:text-white">
+                Add attachment
+              </Text>
               <TouchableOpacity onPress={() => setShowPhotoOptions(false)}>
                 <X size={20} color="#94A3B8" />
               </TouchableOpacity>
             </View>
             <View style={{ gap: 12 }}>
-              <TouchableOpacity
-                onPress={takePhotoWithCamera}
-                className="flex-row items-center p-4 rounded-xl border border-slate-200 dark:border-slate-700"
-                style={{ gap: 12 }}
-                testID="take-photo-button"
-              >
-                <View className="w-10 h-10 rounded-full bg-indigo-100 items-center justify-center">
-                  <Camera size={20} color="#4361EE" />
-                </View>
-                <View className="flex-1">
-                  <Text className="font-semibold text-slate-900 dark:text-white">Take Photo</Text>
-                  <Text className="text-xs text-slate-400 mt-0.5">Use your camera</Text>
-                </View>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={pickPhotoFromLibrary}
-                className="flex-row items-center p-4 rounded-xl border border-slate-200 dark:border-slate-700"
-                style={{ gap: 12 }}
-                testID="choose-from-library-button"
-              >
-                <View className="w-10 h-10 rounded-full bg-purple-100 items-center justify-center">
-                  <ImageIcon size={20} color="#7C3AED" />
-                </View>
-                <View className="flex-1">
-                  <Text className="font-semibold text-slate-900 dark:text-white">Choose from Library</Text>
-                  <Text className="text-xs text-slate-400 mt-0.5">Select from your photos</Text>
-                </View>
-              </TouchableOpacity>
+              {canAddMorePhotos ? (
+                <>
+                  <TouchableOpacity
+                    onPress={takePhotoWithCamera}
+                    className="flex-row items-center p-4 rounded-xl border border-slate-200 dark:border-slate-700"
+                    style={{ gap: 12 }}
+                    testID="take-photo-button"
+                  >
+                    <View className="w-10 h-10 rounded-full bg-indigo-100 items-center justify-center">
+                      <Camera size={20} color="#4361EE" />
+                    </View>
+                    <View className="flex-1">
+                      <Text className="font-semibold text-slate-900 dark:text-white">
+                        Take Photo
+                      </Text>
+                      <Text className="text-xs text-slate-400 mt-0.5">
+                        Use your camera
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={pickPhotoFromLibrary}
+                    className="flex-row items-center p-4 rounded-xl border border-slate-200 dark:border-slate-700"
+                    style={{ gap: 12 }}
+                    testID="choose-from-library-button"
+                  >
+                    <View className="w-10 h-10 rounded-full bg-purple-100 items-center justify-center">
+                      <ImageIcon size={20} color="#7C3AED" />
+                    </View>
+                    <View className="flex-1">
+                      <Text className="font-semibold text-slate-900 dark:text-white">
+                        Choose from Library
+                      </Text>
+                      <Text className="text-xs text-slate-400 mt-0.5">
+                        Up to {MAX_TASK_IMAGES} photos
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                </>
+              ) : null}
+              {canAddPdf ? (
+                <TouchableOpacity
+                  onPress={pickPdfAttachment}
+                  className="flex-row items-center p-4 rounded-xl border border-slate-200 dark:border-slate-700"
+                  style={{ gap: 12 }}
+                  testID="choose-pdf-button"
+                >
+                  <View className="w-10 h-10 rounded-full bg-violet-100 items-center justify-center">
+                    <FileText size={20} color="#7C3AED" />
+                  </View>
+                  <View className="flex-1">
+                    <Text className="font-semibold text-slate-900 dark:text-white">
+                      Attach PDF
+                    </Text>
+                    <Text className="text-xs text-slate-400 mt-0.5">
+                      One document instead of photos
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              ) : null}
             </View>
-          </TouchableOpacity>
-        </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
 
       <AlenioBottomSheet
