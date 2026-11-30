@@ -8,6 +8,10 @@ import { auth } from "../auth";
 import { authGuard } from "../middleware/auth-guard";
 import { sendPushToUsers } from "../lib/push";
 import {
+  publishDmMessageCreated,
+  publishUserInboxUpdated,
+} from "../lib/realtime-hub";
+import {
   parseVideoMeetingParticipantIds,
   resolveVideoCheckInContext,
   VideoRoomAccessError,
@@ -36,7 +40,7 @@ function sanitizeRoomName(id: string): string {
 
 /** Avoid spamming peers when the same room is joined/rejoined within a short window. */
 const recentVideoCallNotifies = new Map<string, number>();
-const VIDEO_CALL_NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
+const VIDEO_CALL_NOTIFY_COOLDOWN_MS = 2 * 60 * 1000;
 
 function claimVideoCallNotify(roomId: string): boolean {
   const now = Date.now();
@@ -237,21 +241,31 @@ videoRouter.post(
 
     // Notify peers when someone starts a call (calendar meeting or DM/group chat).
     void (async () => {
-      const event = await prisma.calendarEvent.findUnique({
-        where: { id: roomId },
-        select: { teamId: true, title: true },
-      });
-      if (event) {
-        const members = await prisma.teamMember.findMany({
-          where: {
-            teamId: event.teamId,
-            userId: { not: user.id },
-          },
-          select: { userId: true },
+      try {
+        console.log(`[video] notify start roomId=${roomId} caller=${user.id}`);
+
+        const event = await prisma.calendarEvent.findUnique({
+          where: { id: roomId },
+          select: { teamId: true, title: true },
         });
-        const memberIds = members.map((m) => m.userId);
-        if (memberIds.length > 0 && claimVideoCallNotify(roomId)) {
-          await sendPushToUsers(
+        if (event) {
+          const members = await prisma.teamMember.findMany({
+            where: {
+              teamId: event.teamId,
+              userId: { not: user.id },
+            },
+            select: { userId: true },
+          });
+          const memberIds = members.map((m) => m.userId);
+          if (memberIds.length === 0) {
+            console.log(`[video] calendar notify skipped — no members roomId=${roomId}`);
+            return;
+          }
+          if (!claimVideoCallNotify(roomId)) {
+            console.log(`[video] calendar notify skipped — cooldown roomId=${roomId}`);
+            return;
+          }
+          const sent = await sendPushToUsers(
             memberIds,
             displayName,
             "📹 Started a video call — join now!",
@@ -264,46 +278,109 @@ videoRouter.post(
             "notifMeetings",
             event.teamId,
           );
+          console.log(`[video] calendar notify sent=${sent} roomId=${roomId}`);
+          return;
         }
-        return;
-      }
 
-      const conversation = await prisma.conversation.findUnique({
-        where: { id: roomId },
-        select: {
-          id: true,
-          name: true,
-          isGroup: true,
-          participants: { select: { userId: true } },
-        },
-      });
-      if (!conversation) return;
+        const conversation = await prisma.conversation.findUnique({
+          where: { id: roomId },
+          select: {
+            id: true,
+            name: true,
+            isGroup: true,
+            participants: { select: { userId: true } },
+          },
+        });
+        if (!conversation) {
+          console.log(`[video] dm notify skipped — no conversation roomId=${roomId}`);
+          return;
+        }
 
-      const isParticipant = conversation.participants.some((p) => p.userId === user.id);
-      if (!isParticipant) return;
+        const isParticipant = conversation.participants.some((p) => p.userId === user.id);
+        if (!isParticipant) {
+          console.log(`[video] dm notify skipped — not a participant roomId=${roomId}`);
+          return;
+        }
 
-      const otherIds = conversation.participants
-        .map((p) => p.userId)
-        .filter((id) => id !== user.id);
-      if (otherIds.length === 0 || !claimVideoCallNotify(roomId)) return;
+        const otherIds = conversation.participants
+          .map((p) => p.userId)
+          .filter((id) => id !== user.id);
+        if (otherIds.length === 0) {
+          console.log(`[video] dm notify skipped — no peers roomId=${roomId}`);
+          return;
+        }
+        if (!claimVideoCallNotify(roomId)) {
+          console.log(`[video] dm notify skipped — cooldown roomId=${roomId}`);
+          return;
+        }
 
-      const roomLabel = conversation.isGroup
-        ? conversation.name?.trim() || "Group call"
-        : displayName;
-      await sendPushToUsers(
-        otherIds,
-        displayName,
-        "started a video call.",
-        {
+        const roomLabel = conversation.isGroup
+          ? conversation.name?.trim() || "Group call"
+          : displayName;
+        const callBody = "started a video call.";
+
+        // Drop a chat line so the other person sees the call even without a push.
+        const message = await prisma.directMessage.create({
+          data: {
+            content: callBody,
+            conversationId: conversation.id,
+            senderId: user.id,
+            mentionedUserIds: "[]",
+          },
+          include: {
+            sender: {
+              select: { id: true, name: true, email: true, image: true },
+            },
+            reactions: {
+              include: {
+                user: { select: { id: true, name: true, image: true } },
+              },
+            },
+            replyTo: {
+              select: {
+                id: true,
+                content: true,
+                mediaUrl: true,
+                mediaType: true,
+                sender: { select: { id: true, name: true, image: true } },
+              },
+            },
+          },
+        });
+        await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { updatedAt: new Date() },
+        });
+        publishDmMessageCreated({
           conversationId: conversation.id,
-          type: "video_call",
-          roomId,
-          roomName: roomLabel,
-        },
-        "notifMeetings",
-        undefined,
-        user.image ?? undefined,
-      );
+          message,
+        });
+        publishUserInboxUpdated(otherIds, {
+          kind: "dm",
+          conversationId: conversation.id,
+        });
+
+        // DM calls follow message prefs — meetings can be off and still ring here.
+        const sent = await sendPushToUsers(
+          otherIds,
+          displayName,
+          callBody,
+          {
+            conversationId: conversation.id,
+            type: "video_call",
+            roomId,
+            roomName: roomLabel,
+          },
+          "notifMessages",
+          undefined,
+          user.image ?? undefined,
+        );
+        console.log(
+          `[video] dm notify sent=${sent} peers=${otherIds.length} roomId=${roomId} messageId=${message.id}`,
+        );
+      } catch (err) {
+        console.error(`[video] notify failed roomId=${roomId}:`, err);
+      }
     })();
 
     return c.json({ data: { url: roomResult.url, token, isHost } });
