@@ -625,6 +625,15 @@ export default function VideoCallScreen() {
     if (!mic?.granted) { setPermissionDenied(true); return; }
     setPhase("connecting");
     try {
+      // Only notify peers once Join is pressed — not when the prejoin screen opens.
+      if (roomId) {
+        await api
+          .post(`/api/video/room/${encodeURIComponent(roomId)}/signal`, {
+            action: "ring",
+            userName,
+          })
+          .catch(() => {});
+      }
       await call.join({
         url: roomUrl,
         token: roomToken,

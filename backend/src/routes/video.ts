@@ -246,173 +246,146 @@ videoRouter.post(
       );
     }
 
-    // Ring peers for DM/group invites; calendar meetings keep push-only fanout.
-    void (async () => {
-      try {
-        console.log(`[video] notify start roomId=${roomId} caller=${user.id}`);
-
-        // If a recipient is answering an existing ring, stop the invite for everyone.
-        const answered = markInviteJoined(roomId, user.id);
-        if (answered) {
-          console.log(`[video] invite answered roomId=${roomId} by=${user.id}`);
-          return;
-        }
-
-        const event = await prisma.calendarEvent.findUnique({
-          where: { id: roomId },
-          select: { teamId: true, title: true },
-        });
-        if (event) {
-          const members = await prisma.teamMember.findMany({
-            where: {
-              teamId: event.teamId,
-              userId: { not: user.id },
-            },
-            select: { userId: true },
-          });
-          const memberIds = members.map((m) => m.userId);
-          if (memberIds.length === 0) {
-            console.log(`[video] calendar notify skipped — no members roomId=${roomId}`);
-            return;
-          }
-          if (!claimCalendarCallNotify(roomId)) {
-            console.log(`[video] calendar notify skipped — cooldown roomId=${roomId}`);
-            return;
-          }
-          const sent = await sendPushToUsers(
-            memberIds,
-            displayName,
-            "📹 Started a video call — join now!",
-            {
-              teamId: event.teamId,
-              type: "video_call",
-              roomId,
-              roomName: event.title || "Video Call",
-            },
-            "notifMeetings",
-            event.teamId,
-          );
-          console.log(`[video] calendar notify sent=${sent} roomId=${roomId}`);
-          return;
-        }
-
-        const conversation = await prisma.conversation.findUnique({
-          where: { id: roomId },
-          select: {
-            id: true,
-            name: true,
-            isGroup: true,
-            participants: { select: { userId: true } },
-          },
-        });
-        if (!conversation) {
-          console.log(`[video] dm notify skipped — no conversation roomId=${roomId}`);
-          return;
-        }
-
-        const isParticipant = conversation.participants.some((p) => p.userId === user.id);
-        if (!isParticipant) {
-          console.log(`[video] dm notify skipped — not a participant roomId=${roomId}`);
-          return;
-        }
-
-        const otherIds = conversation.participants
-          .map((p) => p.userId)
-          .filter((id) => id !== user.id);
-        if (otherIds.length === 0) {
-          console.log(`[video] dm notify skipped — no peers roomId=${roomId}`);
-          return;
-        }
-
-        const roomLabel = conversation.isGroup
-          ? conversation.name?.trim() || "Group call"
-          : displayName;
-        const callBody = "started a video call.";
-
-        const started = startVideoCallInvite({
-          roomId,
-          roomName: roomLabel,
-          conversationId: conversation.id,
-          callerId: user.id,
-          callerName: displayName,
-          callerImage: user.image ?? null,
-          recipientIds: otherIds,
-        });
-        // Only the first ring for this room drops a chat line + push.
-        if (!started?.created) {
-          console.log(
-            `[video] dm invite reused roomId=${roomId} inviteId=${started?.invite.id ?? "none"}`,
-          );
-          return;
-        }
-        const invite = started.invite;
-
-        const message = await prisma.directMessage.create({
-          data: {
-            content: callBody,
-            conversationId: conversation.id,
-            senderId: user.id,
-            mentionedUserIds: "[]",
-          },
-          include: {
-            sender: {
-              select: { id: true, name: true, email: true, image: true },
-            },
-            reactions: {
-              include: {
-                user: { select: { id: true, name: true, image: true } },
-              },
-            },
-            replyTo: {
-              select: {
-                id: true,
-                content: true,
-                mediaUrl: true,
-                mediaType: true,
-                sender: { select: { id: true, name: true, image: true } },
-              },
-            },
-          },
-        });
-        await prisma.conversation.update({
-          where: { id: conversation.id },
-          data: { updatedAt: new Date() },
-        });
-        publishDmMessageCreated({
-          conversationId: conversation.id,
-          message,
-        });
-        publishUserInboxUpdated(otherIds, {
-          kind: "dm",
-          conversationId: conversation.id,
-        });
-
-        const sent = await sendPushToUsers(
-          otherIds,
-          displayName,
-          callBody,
-          {
-            conversationId: conversation.id,
-            type: "video_call",
-            roomId,
-            roomName: roomLabel,
-            inviteId: invite.id,
-          },
-          "notifMessages",
-          undefined,
-          user.image ?? undefined,
-        );
-        console.log(
-          `[video] dm invite+notify sent=${sent} peers=${otherIds.length} roomId=${roomId} inviteId=${invite.id}`,
-        );
-      } catch (err) {
-        console.error(`[video] notify failed roomId=${roomId}:`, err);
-      }
-    })();
-
+    // Preparing the room must not ring anyone — that happens on Join via /signal.
     return c.json({ data: { url: roomResult.url, token, isHost } });
   },
 );
+
+async function ringVideoCallPeers(input: {
+  roomId: string;
+  callerId: string;
+  displayName: string;
+  callerImage?: string | null;
+}): Promise<{ kind: "calendar" | "dm" | "none"; sent: number }> {
+  const { roomId, callerId, displayName, callerImage } = input;
+
+  const event = await prisma.calendarEvent.findUnique({
+    where: { id: roomId },
+    select: { teamId: true, title: true },
+  });
+  if (event) {
+    const members = await prisma.teamMember.findMany({
+      where: {
+        teamId: event.teamId,
+        userId: { not: callerId },
+      },
+      select: { userId: true },
+    });
+    const memberIds = members.map((m) => m.userId);
+    if (memberIds.length === 0) return { kind: "calendar", sent: 0 };
+    if (!claimCalendarCallNotify(roomId)) return { kind: "calendar", sent: 0 };
+    const sent = await sendPushToUsers(
+      memberIds,
+      displayName,
+      "📹 Started a video call — join now!",
+      {
+        teamId: event.teamId,
+        type: "video_call",
+        roomId,
+        roomName: event.title || "Video Call",
+      },
+      "notifMeetings",
+      event.teamId,
+    );
+    return { kind: "calendar", sent };
+  }
+
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: roomId },
+    select: {
+      id: true,
+      name: true,
+      isGroup: true,
+      participants: { select: { userId: true } },
+    },
+  });
+  if (!conversation) return { kind: "none", sent: 0 };
+
+  const isParticipant = conversation.participants.some((p) => p.userId === callerId);
+  if (!isParticipant) return { kind: "none", sent: 0 };
+
+  const otherIds = conversation.participants
+    .map((p) => p.userId)
+    .filter((id) => id !== callerId);
+  if (otherIds.length === 0) return { kind: "dm", sent: 0 };
+
+  const roomLabel = conversation.isGroup
+    ? conversation.name?.trim() || "Group call"
+    : displayName;
+  const callBody = "started a video call.";
+
+  const started = startVideoCallInvite({
+    roomId,
+    roomName: roomLabel,
+    conversationId: conversation.id,
+    callerId,
+    callerName: displayName,
+    callerImage: callerImage ?? null,
+    recipientIds: otherIds,
+  });
+  // Only the first Join for this room drops a chat line + push.
+  if (!started?.created) {
+    return { kind: "dm", sent: 0 };
+  }
+  const invite = started.invite;
+
+  const message = await prisma.directMessage.create({
+    data: {
+      content: callBody,
+      conversationId: conversation.id,
+      senderId: callerId,
+      mentionedUserIds: "[]",
+    },
+    include: {
+      sender: {
+        select: { id: true, name: true, email: true, image: true },
+      },
+      reactions: {
+        include: {
+          user: { select: { id: true, name: true, image: true } },
+        },
+      },
+      replyTo: {
+        select: {
+          id: true,
+          content: true,
+          mediaUrl: true,
+          mediaType: true,
+          sender: { select: { id: true, name: true, image: true } },
+        },
+      },
+    },
+  });
+  await prisma.conversation.update({
+    where: { id: conversation.id },
+    data: { updatedAt: new Date() },
+  });
+  publishDmMessageCreated({
+    conversationId: conversation.id,
+    message,
+  });
+  publishUserInboxUpdated(otherIds, {
+    kind: "dm",
+    conversationId: conversation.id,
+  });
+
+  const sent = await sendPushToUsers(
+    otherIds,
+    displayName,
+    callBody,
+    {
+      conversationId: conversation.id,
+      type: "video_call",
+      roomId,
+      roomName: roomLabel,
+      inviteId: invite.id,
+    },
+    "notifMessages",
+    undefined,
+    callerImage ?? undefined,
+  );
+  return { kind: "dm", sent };
+}
 
 /** Active incoming ring for the signed-in user (app resume / cold start). */
 videoRouter.get("/calls/incoming", async (c) => {
@@ -436,25 +409,55 @@ videoRouter.get("/calls/incoming", async (c) => {
 });
 
 /**
- * End or cancel a ringing/active DM call invite.
- * Caller hang-up → cancelled/ended clears the peer banner over realtime.
+ * Call lifecycle signals:
+ * - ring: Join was pressed — notify peers (not on prejoin open)
+ * - end/cancel: hang-up clears the peer banner over realtime
  */
 videoRouter.post(
   "/room/:roomId/signal",
   zValidator(
     "json",
     z.object({
-      action: z.enum(["end", "cancel"]),
+      action: z.enum(["ring", "end", "cancel"]),
+      userName: z.string().optional(),
     }),
   ),
   async (c) => {
     const user = c.get("user")!;
     const roomId = c.req.param("roomId");
-    const { action } = c.req.valid("json");
+    const { action, userName } = c.req.valid("json");
 
     const access = await assertUserCanAccessVideoRoom(user.id, roomId);
     if (!access.ok) {
       return c.json({ error: { message: access.message, code: "FORBIDDEN" } }, access.status);
+    }
+
+    if (action === "ring") {
+      const displayName = userName?.trim() || user.name || "Guest";
+      try {
+        // Answering an existing invite clears the ring; starting one notifies peers.
+        const answered = markInviteJoined(roomId, user.id);
+        if (answered) {
+          console.log(`[video] signal ring answered roomId=${roomId} by=${user.id}`);
+          return c.json({ data: { ok: true, rung: false, answered: true } });
+        }
+        const result = await ringVideoCallPeers({
+          roomId,
+          callerId: user.id,
+          displayName,
+          callerImage: user.image ?? null,
+        });
+        console.log(
+          `[video] signal ring roomId=${roomId} actor=${user.id} kind=${result.kind} sent=${result.sent}`,
+        );
+        return c.json({ data: { ok: true, rung: true, answered: false, ...result } });
+      } catch (err) {
+        console.error(`[video] signal ring failed roomId=${roomId}:`, err);
+        return c.json(
+          { error: { message: "Could not notify peers", code: "RING_FAILED" } },
+          500,
+        );
+      }
     }
 
     const reason = action === "cancel" ? "cancelled" : "ended";

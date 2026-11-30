@@ -213,6 +213,13 @@ export function EmbeddedVideoCallView({
       return;
     }
     try {
+      // Ring peers only after Join — preparing the room must stay silent.
+      await api
+        .post(`/api/video/room/${encodeURIComponent(roomId)}/signal`, {
+          action: "ring",
+          userName,
+        })
+        .catch(() => {});
       await call.join({
         url: roomUrl,
         token: roomToken,
