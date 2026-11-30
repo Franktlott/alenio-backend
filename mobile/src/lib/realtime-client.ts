@@ -57,6 +57,31 @@ export type RealtimeDmPinEvent = {
   pinnedMessages: unknown[];
 };
 
+export type RealtimeCallInviteEvent = {
+  type: "call.invite";
+  channel: "call";
+  invite: {
+    id: string;
+    roomId: string;
+    roomName: string;
+    conversationId?: string;
+    callerId: string;
+    callerName: string;
+    callerImage?: string | null;
+    status: "ringing";
+    createdAt: number;
+    expiresAt: number;
+  };
+};
+
+export type RealtimeCallEndedEvent = {
+  type: "call.ended";
+  channel: "call";
+  roomId: string;
+  inviteId: string;
+  reason: "cancelled" | "ended" | "joined" | "expired";
+};
+
 export type RealtimeServerEvent =
   | { type: "ready"; userId: string }
   | { type: "pong" }
@@ -67,12 +92,17 @@ export type RealtimeServerEvent =
   | RealtimeInboxUpdatedEvent
   | RealtimeTeamPinEvent
   | RealtimeDmPinEvent
-  | RealtimeTaskUpdatedEvent;
+  | RealtimeTaskUpdatedEvent
+  | RealtimeCallInviteEvent
+  | RealtimeCallEndedEvent;
 
 type MessageHandler = (event: RealtimeTeamMessageEvent | RealtimeDmMessageEvent) => void;
 type InboxHandler = (event: RealtimeInboxUpdatedEvent) => void;
 type PinHandler = (event: RealtimeTeamPinEvent | RealtimeDmPinEvent) => void;
 type TaskHandler = (event: RealtimeTaskUpdatedEvent) => void;
+type CallHandler = (
+  event: RealtimeCallInviteEvent | RealtimeCallEndedEvent,
+) => void;
 type StatusHandler = (connected: boolean) => void;
 
 function toWsUrl(token: string): string {
@@ -111,6 +141,7 @@ class RealtimeClient {
   private inboxHandlers = new Set<InboxHandler>();
   private pinHandlers = new Set<PinHandler>();
   private taskHandlers = new Set<TaskHandler>();
+  private callHandlers = new Set<CallHandler>();
   private statusHandlers = new Set<StatusHandler>();
 
   isConnected() {
@@ -135,6 +166,11 @@ class RealtimeClient {
   onTaskUpdated(handler: TaskHandler) {
     this.taskHandlers.add(handler);
     return () => this.taskHandlers.delete(handler);
+  }
+
+  onCallEvent(handler: CallHandler) {
+    this.callHandlers.add(handler);
+    return () => this.callHandlers.delete(handler);
   }
 
   onStatus(handler: StatusHandler) {
@@ -226,6 +262,8 @@ class RealtimeClient {
             for (const handler of this.pinHandlers) handler(data);
           } else if (data.type === "task.updated") {
             for (const handler of this.taskHandlers) handler(data);
+          } else if (data.type === "call.invite" || data.type === "call.ended") {
+            for (const handler of this.callHandlers) handler(data);
           }
         } catch {
           // ignore malformed frames

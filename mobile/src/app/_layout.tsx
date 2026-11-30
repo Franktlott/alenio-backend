@@ -24,6 +24,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as Notifications from "expo-notifications";
 import * as Haptics from "expo-haptics";
 import { registerForPushNotificationsAsync } from "@/lib/notifications";
+import { IncomingVideoCallBanner } from "@/components/video/IncomingVideoCallBanner";
+import { useIncomingVideoCallStore } from "@/lib/state/incoming-video-call-store";
+import {
+  realtimeClient,
+  userRealtimeChannel,
+} from "@/lib/realtime-client";
 import { invalidateTaskCaches } from "@/lib/invalidate-task-caches";
 import {
   ensureSessionFreshOnForeground,
@@ -301,6 +307,61 @@ function RootLayoutNav() {
     return navigateToMobileHomeWithRetry(isAdmin, queryClient);
   }, [hasBackendSession, isAdmin, authReady?.me?.id, pathname]);
 
+  // Server-backed call invites: realtime ring + clear, with resume fetch.
+  useEffect(() => {
+    if (!hasBackendSession || !currentUserId) return;
+    const channel = userRealtimeChannel(currentUserId);
+    realtimeClient.subscribe([channel]);
+
+    const applyIncoming = (invite: {
+      id?: string;
+      roomId: string;
+      roomName: string;
+      callerName: string;
+      conversationId?: string | null;
+      createdAt?: number;
+      expiresAt?: number;
+    }) => {
+      useIncomingVideoCallStore.getState().showInvite({
+        inviteId: invite.id,
+        roomId: invite.roomId,
+        roomName: invite.roomName,
+        callerName: invite.callerName,
+        conversationId: invite.conversationId ?? undefined,
+        receivedAt: invite.createdAt,
+        expiresAt: invite.expiresAt,
+      });
+    };
+
+    const offCall = realtimeClient.onCallEvent((event) => {
+      if (event.type === "call.invite") {
+        applyIncoming(event.invite);
+        return;
+      }
+      useIncomingVideoCallStore.getState().clearInvite(event.roomId);
+    });
+
+    void api
+      .get<{
+        id: string;
+        roomId: string;
+        roomName: string;
+        callerName: string;
+        conversationId: string | null;
+        createdAt: number;
+        expiresAt: number;
+      } | null>("/api/video/calls/incoming")
+      .then((invite) => {
+        if (invite?.roomId) applyIncoming(invite);
+      })
+      .catch(() => {});
+
+    return () => {
+      offCall();
+      realtimeClient.unsubscribe([channel]);
+    };
+  }, [hasBackendSession, currentUserId]);
+
   useEffect(() => {
     if (!hasBackendSession) return;
     // Delay push registration so auth cookies are fully set before the API call
@@ -324,6 +385,18 @@ function RootLayoutNav() {
           string,
           string
         >;
+        if (data?.type === "video_call" && data?.roomId) {
+          const title =
+            notification.request.content.title?.trim() ||
+            data.roomName ||
+            "Someone";
+          useIncomingVideoCallStore.getState().showInvite({
+            roomId: data.roomId,
+            roomName: data.roomName || title,
+            callerName: title,
+            conversationId: data.conversationId,
+          });
+        }
         // Refresh the relevant data so the app updates automatically in the foreground
         if (data?.conversationId) {
           queryClient.invalidateQueries({ queryKey: ["dms"] });
@@ -400,6 +473,7 @@ function RootLayoutNav() {
             params: { taskId: data.taskId, teamId: data.teamId },
           });
         } else if (data?.type === "video_call" && data?.roomId) {
+          useIncomingVideoCallStore.getState().clearInvite(data.roomId);
           router.push({
             pathname: "/video-call",
             params: {
@@ -773,6 +847,7 @@ export default function RootLayout() {
         <SafeKeyboardProvider>
           <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
           <RootLayoutNav />
+          <IncomingVideoCallBanner />
           <Toaster />
         </SafeKeyboardProvider>
       </GestureHandlerRootView>

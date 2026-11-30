@@ -83,9 +83,9 @@ const PREVIEW_DATA_KEY = "alenioSoundPreview";
 
 /**
  * Foreground push policy (intentional product behavior):
- * - While the app is open, remote pushes do not show a banner/list/sound.
- * - Badge still updates; root layout may haptic + invalidate queries on receive.
- * - Local tone previews from Notification settings are the only foreground banners.
+ * - Most remote pushes stay quiet while the app is open (badge + haptic only).
+ * - Video calls and campaigns still show a banner + sound so they are not missed.
+ * - Local tone previews from Notification settings also show a banner.
  * Requires a real device + EAS projectId (dev client / production build, not Expo Go alone).
  */
 Notifications.setNotificationHandler({
@@ -100,7 +100,7 @@ Notifications.setNotificationHandler({
         shouldShowList: true,
       };
     }
-    if (data?.type === "campaign") {
+    if (data?.type === "campaign" || data?.type === "video_call") {
       return {
         shouldPlaySound: true,
         shouldSetBadge: false,

@@ -20,6 +20,7 @@ import { canOpenWorkspaceTitleMenu } from "@/lib/workspace-management";
 import { useWorkspaceAccess } from "@/lib/workspace-access";
 import type { Team } from "@/lib/types";
 import { useMeetingBannerStore } from "@/lib/state/meeting-banner-store";
+import { useIncomingVideoCallStore } from "@/lib/state/incoming-video-call-store";
 import { HEADER_BRAND_COLOR } from "@/lib/header-brand";
 import {
   useAdaptiveLayout,
@@ -125,6 +126,14 @@ export function AppTabHeader({
   const restoreAllDismissed = useMeetingBannerStore(
     (state) => state.restoreAllDismissed,
   );
+  const incomingInvite = useIncomingVideoCallStore((state) => state.invite);
+  const incomingBannerVisible = useIncomingVideoCallStore(
+    (state) => state.bannerVisible,
+  );
+  const restoreIncomingBanner = useIncomingVideoCallStore(
+    (state) => state.restoreBanner,
+  );
+  const showIncomingCallChip = !!incomingInvite && !incomingBannerVisible;
   const { data: teams = [] } = useQuery({
     queryKey: ["teams"],
     queryFn: () => api.get<Team[]>("/api/teams"),
@@ -352,7 +361,25 @@ export function AppTabHeader({
           )}
 
           <View style={[styles.sideSlot, styles.sideSlotEnd]}>
-            {dismissedActiveMeeting ? (
+            {showIncomingCallChip ? (
+              <Pressable
+                onPress={() => restoreIncomingBanner()}
+                style={styles.meetingRecallButton}
+                accessibilityRole="button"
+                accessibilityLabel={`Show incoming call from ${incomingInvite?.callerName ?? "someone"}`}
+                testID="header-incoming-video-call-button"
+              >
+                <LinearGradient
+                  colors={["#0F172A", "#064E3B"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.meetingRecallGradient}
+                >
+                  <Video size={14} color="#FFFFFF" strokeWidth={2.2} />
+                  <View style={styles.meetingLiveDot} />
+                </LinearGradient>
+              </Pressable>
+            ) : dismissedActiveMeeting ? (
               <Pressable
                 onPress={() => restoreAllDismissed()}
                 style={styles.meetingRecallButton}

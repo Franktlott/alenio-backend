@@ -68,13 +68,40 @@ export type DmPinUpdatedEvent = {
   pinnedMessages: unknown[];
 };
 
+export type CallInviteEvent = {
+  type: "call.invite";
+  channel: "call";
+  invite: {
+    id: string;
+    roomId: string;
+    roomName: string;
+    conversationId?: string;
+    callerId: string;
+    callerName: string;
+    callerImage?: string | null;
+    status: "ringing";
+    createdAt: number;
+    expiresAt: number;
+  };
+};
+
+export type CallEndedEvent = {
+  type: "call.ended";
+  channel: "call";
+  roomId: string;
+  inviteId: string;
+  reason: "cancelled" | "ended" | "joined" | "expired";
+};
+
 export type RealtimeEvent =
   | TeamMessageCreatedEvent
   | DmMessageCreatedEvent
   | InboxUpdatedEvent
   | TeamPinUpdatedEvent
   | DmPinUpdatedEvent
-  | TeamTaskUpdatedEvent;
+  | TeamTaskUpdatedEvent
+  | CallInviteEvent
+  | CallEndedEvent;
 
 const rooms = new Map<string, Set<RealtimeSocket>>();
 

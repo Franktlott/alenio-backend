@@ -12,6 +12,12 @@ import {
   publishUserInboxUpdated,
 } from "../lib/realtime-hub";
 import {
+  endInvite,
+  getIncomingInviteForUser,
+  markInviteJoined,
+  startVideoCallInvite,
+} from "../lib/video-call-invites";
+import {
   parseVideoMeetingParticipantIds,
   resolveVideoCheckInContext,
   VideoRoomAccessError,
@@ -38,19 +44,20 @@ function sanitizeRoomName(id: string): string {
   return `room-${id}`.replace(/[^a-zA-Z0-9-]/g, "-").slice(0, 40);
 }
 
-/** Avoid spamming peers when the same room is joined/rejoined within a short window. */
-const recentVideoCallNotifies = new Map<string, number>();
-const VIDEO_CALL_NOTIFY_COOLDOWN_MS = 2 * 60 * 1000;
+/** Avoid spamming calendar peers when the same meeting room is rejoined. */
+const recentCalendarCallNotifies = new Map<string, number>();
+const CALENDAR_CALL_NOTIFY_COOLDOWN_MS = 2 * 60 * 1000;
 
-function claimVideoCallNotify(roomId: string): boolean {
+function claimCalendarCallNotify(roomId: string): boolean {
   const now = Date.now();
-  const last = recentVideoCallNotifies.get(roomId) ?? 0;
-  if (now - last < VIDEO_CALL_NOTIFY_COOLDOWN_MS) return false;
-  recentVideoCallNotifies.set(roomId, now);
-  // Bound memory for long-lived processes.
-  if (recentVideoCallNotifies.size > 500) {
-    for (const [key, at] of recentVideoCallNotifies) {
-      if (now - at >= VIDEO_CALL_NOTIFY_COOLDOWN_MS) recentVideoCallNotifies.delete(key);
+  const last = recentCalendarCallNotifies.get(roomId) ?? 0;
+  if (now - last < CALENDAR_CALL_NOTIFY_COOLDOWN_MS) return false;
+  recentCalendarCallNotifies.set(roomId, now);
+  if (recentCalendarCallNotifies.size > 500) {
+    for (const [key, at] of recentCalendarCallNotifies) {
+      if (now - at >= CALENDAR_CALL_NOTIFY_COOLDOWN_MS) {
+        recentCalendarCallNotifies.delete(key);
+      }
     }
   }
   return true;
@@ -239,10 +246,17 @@ videoRouter.post(
       );
     }
 
-    // Notify peers when someone starts a call (calendar meeting or DM/group chat).
+    // Ring peers for DM/group invites; calendar meetings keep push-only fanout.
     void (async () => {
       try {
         console.log(`[video] notify start roomId=${roomId} caller=${user.id}`);
+
+        // If a recipient is answering an existing ring, stop the invite for everyone.
+        const answered = markInviteJoined(roomId, user.id);
+        if (answered) {
+          console.log(`[video] invite answered roomId=${roomId} by=${user.id}`);
+          return;
+        }
 
         const event = await prisma.calendarEvent.findUnique({
           where: { id: roomId },
@@ -261,7 +275,7 @@ videoRouter.post(
             console.log(`[video] calendar notify skipped — no members roomId=${roomId}`);
             return;
           }
-          if (!claimVideoCallNotify(roomId)) {
+          if (!claimCalendarCallNotify(roomId)) {
             console.log(`[video] calendar notify skipped — cooldown roomId=${roomId}`);
             return;
           }
@@ -309,17 +323,30 @@ videoRouter.post(
           console.log(`[video] dm notify skipped — no peers roomId=${roomId}`);
           return;
         }
-        if (!claimVideoCallNotify(roomId)) {
-          console.log(`[video] dm notify skipped — cooldown roomId=${roomId}`);
-          return;
-        }
 
         const roomLabel = conversation.isGroup
           ? conversation.name?.trim() || "Group call"
           : displayName;
         const callBody = "started a video call.";
 
-        // Drop a chat line so the other person sees the call even without a push.
+        const started = startVideoCallInvite({
+          roomId,
+          roomName: roomLabel,
+          conversationId: conversation.id,
+          callerId: user.id,
+          callerName: displayName,
+          callerImage: user.image ?? null,
+          recipientIds: otherIds,
+        });
+        // Only the first ring for this room drops a chat line + push.
+        if (!started?.created) {
+          console.log(
+            `[video] dm invite reused roomId=${roomId} inviteId=${started?.invite.id ?? "none"}`,
+          );
+          return;
+        }
+        const invite = started.invite;
+
         const message = await prisma.directMessage.create({
           data: {
             content: callBody,
@@ -360,7 +387,6 @@ videoRouter.post(
           conversationId: conversation.id,
         });
 
-        // DM calls follow message prefs — meetings can be off and still ring here.
         const sent = await sendPushToUsers(
           otherIds,
           displayName,
@@ -370,13 +396,14 @@ videoRouter.post(
             type: "video_call",
             roomId,
             roomName: roomLabel,
+            inviteId: invite.id,
           },
           "notifMessages",
           undefined,
           user.image ?? undefined,
         );
         console.log(
-          `[video] dm notify sent=${sent} peers=${otherIds.length} roomId=${roomId} messageId=${message.id}`,
+          `[video] dm invite+notify sent=${sent} peers=${otherIds.length} roomId=${roomId} inviteId=${invite.id}`,
         );
       } catch (err) {
         console.error(`[video] notify failed roomId=${roomId}:`, err);
@@ -384,6 +411,58 @@ videoRouter.post(
     })();
 
     return c.json({ data: { url: roomResult.url, token, isHost } });
+  },
+);
+
+/** Active incoming ring for the signed-in user (app resume / cold start). */
+videoRouter.get("/calls/incoming", async (c) => {
+  const user = c.get("user")!;
+  const invite = getIncomingInviteForUser(user.id);
+  if (!invite) return c.json({ data: null });
+  return c.json({
+    data: {
+      id: invite.id,
+      roomId: invite.roomId,
+      roomName: invite.roomName,
+      conversationId: invite.conversationId,
+      callerId: invite.callerId,
+      callerName: invite.callerName,
+      callerImage: invite.callerImage,
+      status: invite.status,
+      createdAt: invite.createdAt,
+      expiresAt: invite.expiresAt,
+    },
+  });
+});
+
+/**
+ * End or cancel a ringing/active DM call invite.
+ * Caller hang-up → cancelled/ended clears the peer banner over realtime.
+ */
+videoRouter.post(
+  "/room/:roomId/signal",
+  zValidator(
+    "json",
+    z.object({
+      action: z.enum(["end", "cancel"]),
+    }),
+  ),
+  async (c) => {
+    const user = c.get("user")!;
+    const roomId = c.req.param("roomId");
+    const { action } = c.req.valid("json");
+
+    const access = await assertUserCanAccessVideoRoom(user.id, roomId);
+    if (!access.ok) {
+      return c.json({ error: { message: access.message, code: "FORBIDDEN" } }, access.status);
+    }
+
+    const reason = action === "cancel" ? "cancelled" : "ended";
+    const invite = endInvite(roomId, reason, { actorUserId: user.id });
+    console.log(
+      `[video] signal action=${action} roomId=${roomId} actor=${user.id} invite=${invite?.id ?? "none"}`,
+    );
+    return c.json({ data: { ok: true, ended: !!invite, reason } });
   },
 );
 

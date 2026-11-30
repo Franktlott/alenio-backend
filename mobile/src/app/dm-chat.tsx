@@ -98,6 +98,7 @@ import Reanimated, {
 import * as FileSystem from "expo-file-system/legacy";
 import * as MediaLibrary from "expo-media-library";
 import { useUnreadStore } from "@/lib/state/unread-store";
+import { useIncomingVideoCallStore } from "@/lib/state/incoming-video-call-store";
 import * as Haptics from "expo-haptics";
 import { useMention } from "@/lib/useMention";
 import {
@@ -444,6 +445,17 @@ export function DmThread({
     if (next) setActiveConversationId(next);
   }, [conversationIdProp]);
   const conversationId = activeConversationId;
+  const incomingInvite = useIncomingVideoCallStore((s) => s.invite);
+  const incomingBannerVisible = useIncomingVideoCallStore((s) => s.bannerVisible);
+  const clearIncomingInvite = useIncomingVideoCallStore((s) => s.clearInvite);
+  const restoreIncomingBanner = useIncomingVideoCallStore((s) => s.restoreBanner);
+  const hasIncomingCallForThread =
+    !!incomingInvite &&
+    !!conversationId &&
+    (incomingInvite.roomId === conversationId ||
+      incomingInvite.conversationId === conversationId);
+  const showIncomingCallChip =
+    hasIncomingCallForThread && !incomingBannerVisible;
   const draftRecipientId = recipientId.trim();
   const isDraftThread = !conversationId && draftRecipientId.length > 0;
   const [input, setInput] = useState("");
@@ -1418,26 +1430,71 @@ export function DmThread({
             </View>
           </Pressable>
           <TouchableOpacity
-            testID="start-video-call-button"
-            disabled={messagingDisabled}
-            onPress={() =>
+            testID={
+              showIncomingCallChip
+                ? "incoming-video-call-header-button"
+                : "start-video-call-button"
+            }
+            disabled={messagingDisabled && !showIncomingCallChip}
+            onPress={() => {
+              if (showIncomingCallChip && incomingInvite) {
+                restoreIncomingBanner();
+                return;
+              }
+              if (hasIncomingCallForThread && incomingInvite) {
+                clearIncomingInvite(incomingInvite.roomId);
+                router.push({
+                  pathname: "/video-call",
+                  params: {
+                    roomId: incomingInvite.roomId,
+                    roomName:
+                      incomingInvite.roomName ||
+                      `${headerUser.name ?? "Call"}`,
+                  },
+                });
+                return;
+              }
               router.push({
                 pathname: "/video-call",
                 params: {
                   roomId: conversationId,
                   roomName: `${headerUser.name ?? "Call"}`,
                 },
-              })
-            }
+              });
+            }}
             style={{
               width: 34,
               height: 34,
+              borderRadius: 10,
               alignItems: "center",
               justifyContent: "center",
-              opacity: messagingDisabled ? 0.42 : 1,
+              opacity: messagingDisabled && !showIncomingCallChip ? 0.42 : 1,
+              backgroundColor: showIncomingCallChip ? "#064E3B" : "transparent",
             }}
+            accessibilityLabel={
+              showIncomingCallChip
+                ? `Show incoming call from ${incomingInvite?.callerName ?? "someone"}`
+                : "Start video call"
+            }
           >
-            <Video size={21} color="#344054" strokeWidth={2.1} />
+            <Video
+              size={showIncomingCallChip ? 18 : 21}
+              color={showIncomingCallChip ? "#FFFFFF" : "#344054"}
+              strokeWidth={2.1}
+            />
+            {showIncomingCallChip ? (
+              <View
+                style={{
+                  position: "absolute",
+                  top: 5,
+                  right: 5,
+                  width: 6,
+                  height: 6,
+                  borderRadius: 3,
+                  backgroundColor: "#4ADE80",
+                }}
+              />
+            ) : null}
           </TouchableOpacity>
           <TouchableOpacity
             testID="conversation-options-button"

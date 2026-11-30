@@ -386,9 +386,19 @@ export default function VideoCallScreen() {
     shadowOpacity: glowOpacity.value,
   }));
 
+  const signalCallEnded = useCallback(() => {
+    if (!roomId) return;
+    void api
+      .post(`/api/video/room/${encodeURIComponent(roomId)}/signal`, {
+        action: "end",
+      })
+      .catch(() => {});
+  }, [roomId]);
+
   const goBack = useCallback(() => {
+    signalCallEnded();
     router.back();
-  }, []);
+  }, [signalCallEnded]);
 
   const handleDraftSaveReady = useCallback(
     (saveDraft: (() => Promise<void>) | null) => {
@@ -784,11 +794,14 @@ export default function VideoCallScreen() {
     } catch {
       // Leaving the call remains available if a background draft save fails.
     }
+    // Clear the peer's ringing banner when this call ends (DM/group invites).
+    signalCallEnded();
     try {
       await callRef.current?.leave();
     } finally {
       setParticipants(null);
-      goBack();
+      // Don't signal again — goBack would double-hit; navigate directly.
+      router.back();
     }
   };
 
