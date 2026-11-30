@@ -3,8 +3,11 @@ import {
   clearVideoCallInvitesForTests,
   endInvite,
   getIncomingInviteForUser,
+  getInviteForRoom,
   getRingingInviteForRoom,
+  listLiveInvitesForTests,
   listRingingInvitesForTests,
+  markInviteActive,
   markInviteJoined,
   startVideoCallInvite,
 } from "./video-call-invites";
@@ -30,7 +33,7 @@ describe("video-call-invites", () => {
     expect(listRingingInvitesForTests()).toHaveLength(1);
   });
 
-  test("does not duplicate while already ringing", () => {
+  test("does not duplicate while already ringing or active", () => {
     const first = startVideoCallInvite({
       roomId: "room-1",
       roomName: "Alex",
@@ -47,7 +50,18 @@ describe("video-call-invites", () => {
     });
     expect(second?.created).toBe(false);
     expect(second?.invite.id).toBe(first?.invite.id);
-    expect(listRingingInvitesForTests()).toHaveLength(1);
+
+    markInviteJoined("room-1", "frank");
+    const third = startVideoCallInvite({
+      roomId: "room-1",
+      roomName: "Alex",
+      callerId: "other",
+      callerName: "Other",
+      recipientIds: ["frank"],
+    });
+    expect(third?.created).toBe(false);
+    expect(listLiveInvitesForTests()).toHaveLength(1);
+    expect(getInviteForRoom("room-1")?.status).toBe("active");
   });
 
   test("ending clears the invite for recipients", () => {
@@ -63,7 +77,22 @@ describe("video-call-invites", () => {
     expect(getIncomingInviteForUser("frank")).toBeNull();
   });
 
-  test("recipient join ends the ring", () => {
+  test("recipient join marks active without dropping joinability", () => {
+    startVideoCallInvite({
+      roomId: "room-1",
+      roomName: "Alex",
+      callerId: "caller",
+      callerName: "Alex",
+      recipientIds: ["frank", "sam"],
+    });
+    markInviteJoined("room-1", "frank");
+    expect(getInviteForRoom("room-1")?.status).toBe("active");
+    // Other peers can still see the live call to join quietly.
+    expect(getIncomingInviteForUser("sam")?.status).toBe("active");
+    expect(getIncomingInviteForUser("frank")?.status).toBe("active");
+  });
+
+  test("quiet re-join while active does not create a new ring", () => {
     startVideoCallInvite({
       roomId: "room-1",
       roomName: "Alex",
@@ -71,7 +100,14 @@ describe("video-call-invites", () => {
       callerName: "Alex",
       recipientIds: ["frank"],
     });
-    markInviteJoined("room-1", "frank");
-    expect(getIncomingInviteForUser("frank")).toBeNull();
+    markInviteActive("room-1");
+    const again = startVideoCallInvite({
+      roomId: "room-1",
+      roomName: "Alex",
+      callerId: "frank",
+      callerName: "Frank",
+      recipientIds: ["caller"],
+    });
+    expect(again?.created).toBe(false);
   });
 });

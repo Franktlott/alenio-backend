@@ -447,15 +447,14 @@ export function DmThread({
   const conversationId = activeConversationId;
   const incomingInvite = useIncomingVideoCallStore((s) => s.invite);
   const incomingBannerVisible = useIncomingVideoCallStore((s) => s.bannerVisible);
-  const clearIncomingInvite = useIncomingVideoCallStore((s) => s.clearInvite);
   const restoreIncomingBanner = useIncomingVideoCallStore((s) => s.restoreBanner);
   const hasIncomingCallForThread =
     !!incomingInvite &&
     !!conversationId &&
     (incomingInvite.roomId === conversationId ||
       incomingInvite.conversationId === conversationId);
-  const showIncomingCallChip =
-    hasIncomingCallForThread && !incomingBannerVisible;
+  // Live/incoming calls replace the plain camcorder with a join chip.
+  const showIncomingCallChip = hasIncomingCallForThread;
   const draftRecipientId = recipientId.trim();
   const isDraftThread = !conversationId && draftRecipientId.length > 0;
   const [input, setInput] = useState("");
@@ -1438,11 +1437,14 @@ export function DmThread({
             disabled={messagingDisabled && !showIncomingCallChip}
             onPress={() => {
               if (showIncomingCallChip && incomingInvite) {
-                restoreIncomingBanner();
-                return;
-              }
-              if (hasIncomingCallForThread && incomingInvite) {
-                clearIncomingInvite(incomingInvite.roomId);
+                // Join the live/incoming call directly (no second ring notify).
+                if (
+                  incomingInvite.status !== "active" &&
+                  incomingBannerVisible
+                ) {
+                  restoreIncomingBanner();
+                  return;
+                }
                 router.push({
                   pathname: "/video-call",
                   params: {
@@ -1473,7 +1475,7 @@ export function DmThread({
             }}
             accessibilityLabel={
               showIncomingCallChip
-                ? `Show incoming call from ${incomingInvite?.callerName ?? "someone"}`
+                ? `Join call with ${incomingInvite?.callerName ?? "someone"}`
                 : "Start video call"
             }
           >

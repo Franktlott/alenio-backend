@@ -14,6 +14,7 @@ import {
 import {
   endInvite,
   getIncomingInviteForUser,
+  getInviteForRoom,
   markInviteJoined,
   startVideoCallInvite,
 } from "../lib/video-call-invites";
@@ -314,6 +315,12 @@ async function ringVideoCallPeers(input: {
     : displayName;
   const callBody = "started a video call.";
 
+  // Room already live (ringing or in-call) — join quietly, never re-notify.
+  const existingLive = getInviteForRoom(roomId);
+  if (existingLive) {
+    return { kind: "dm", sent: 0 };
+  }
+
   const started = startVideoCallInvite({
     roomId,
     roomName: roomLabel,
@@ -435,11 +442,22 @@ videoRouter.post(
     if (action === "ring") {
       const displayName = userName?.trim() || user.name || "Guest";
       try {
-        // Answering an existing invite clears the ring; starting one notifies peers.
-        const answered = markInviteJoined(roomId, user.id);
-        if (answered) {
-          console.log(`[video] signal ring answered roomId=${roomId} by=${user.id}`);
-          return c.json({ data: { ok: true, rung: false, answered: true } });
+        // Join an existing ring/active call quietly — never send another notify.
+        const existing = getInviteForRoom(roomId);
+        if (existing) {
+          const answered = markInviteJoined(roomId, user.id);
+          console.log(
+            `[video] signal ring quiet roomId=${roomId} by=${user.id} status=${answered?.status ?? existing.status}`,
+          );
+          return c.json({
+            data: {
+              ok: true,
+              rung: false,
+              answered: !!answered,
+              quiet: true,
+              status: answered?.status ?? existing.status,
+            },
+          });
         }
         const result = await ringVideoCallPeers({
           roomId,
@@ -450,7 +468,7 @@ videoRouter.post(
         console.log(
           `[video] signal ring roomId=${roomId} actor=${user.id} kind=${result.kind} sent=${result.sent}`,
         );
-        return c.json({ data: { ok: true, rung: true, answered: false, ...result } });
+        return c.json({ data: { ok: true, rung: result.sent > 0, answered: false, quiet: false, ...result } });
       } catch (err) {
         console.error(`[video] signal ring failed roomId=${roomId}:`, err);
         return c.json(

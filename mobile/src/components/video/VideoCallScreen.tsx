@@ -396,9 +396,12 @@ export default function VideoCallScreen() {
   }, [roomId]);
 
   const goBack = useCallback(() => {
-    signalCallEnded();
+    // Leaving prejoin before Join must not cancel a live call for everyone.
+    if (phase === "incall" || phase === "connecting") {
+      signalCallEnded();
+    }
     router.back();
-  }, [signalCallEnded]);
+  }, [phase, signalCallEnded]);
 
   const handleDraftSaveReady = useCallback(
     (saveDraft: (() => Promise<void>) | null) => {

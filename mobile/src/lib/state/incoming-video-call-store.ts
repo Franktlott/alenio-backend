@@ -6,6 +6,7 @@ export type IncomingVideoCallInvite = {
   roomName: string;
   callerName: string;
   conversationId?: string;
+  status?: "ringing" | "active";
   receivedAt: number;
   expiresAt?: number;
 };
@@ -17,8 +18,10 @@ type IncomingVideoCallState = {
   showInvite: (invite: Omit<IncomingVideoCallInvite, "receivedAt"> & { receivedAt?: number }) => void;
   /** Hide the banner but keep the header icon so the call is still reachable. */
   minimizeInvite: (roomId?: string) => void;
+  /** Keep a live join chip after someone answers (no more banner). */
+  markActive: (roomId?: string) => void;
   restoreBanner: () => void;
-  /** Clear entirely (joined, left, cancelled, or expired). */
+  /** Clear entirely (call ended / cancelled / expired). */
   clearInvite: (roomId?: string) => void;
 };
 
@@ -29,7 +32,6 @@ export const useIncomingVideoCallStore = create<IncomingVideoCallState>(
     showInvite: (invite) => {
       const current = get().invite;
       const receivedAt = invite.receivedAt ?? Date.now();
-      // Newer server invite for another room wins only if current banner is idle.
       if (
         current &&
         current.roomId !== invite.roomId &&
@@ -41,9 +43,10 @@ export const useIncomingVideoCallStore = create<IncomingVideoCallState>(
       set({
         invite: {
           ...invite,
+          status: invite.status ?? "ringing",
           receivedAt,
         },
-        bannerVisible: true,
+        bannerVisible: invite.status !== "active",
       });
     },
     minimizeInvite: (roomId) => {
@@ -52,8 +55,18 @@ export const useIncomingVideoCallStore = create<IncomingVideoCallState>(
       if (roomId && current.roomId !== roomId) return;
       set({ bannerVisible: false });
     },
+    markActive: (roomId) => {
+      const current = get().invite;
+      if (!current) return;
+      if (roomId && current.roomId !== roomId) return;
+      set({
+        invite: { ...current, status: "active" },
+        bannerVisible: false,
+      });
+    },
     restoreBanner: () => {
-      if (!get().invite) return;
+      const current = get().invite;
+      if (!current || current.status === "active") return;
       set({ bannerVisible: true });
     },
     clearInvite: (roomId) => {

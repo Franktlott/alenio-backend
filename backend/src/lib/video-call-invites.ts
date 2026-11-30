@@ -5,7 +5,7 @@ import {
   type CallInviteEvent,
 } from "./realtime-hub";
 
-export type VideoCallInviteStatus = "ringing" | "ended";
+export type VideoCallInviteStatus = "ringing" | "active" | "ended";
 
 export type VideoCallInvite = {
   id: string;
@@ -53,7 +53,7 @@ function toInvitePayload(invite: VideoCallInvite): CallInviteEvent["invite"] {
     callerId: invite.callerId,
     callerName: invite.callerName,
     callerImage: invite.callerImage,
-    status: "ringing",
+    status: invite.status === "active" ? "active" : "ringing",
     createdAt: invite.createdAt,
     expiresAt: invite.expiresAt,
   };
@@ -87,10 +87,10 @@ function publishEnded(
   }
 }
 
-export function getRingingInviteForRoom(roomId: string): VideoCallInvite | null {
+export function getInviteForRoom(roomId: string): VideoCallInvite | null {
   pruneExpired();
   const invite = invitesByRoom.get(roomId);
-  if (!invite || invite.status !== "ringing") return null;
+  if (!invite || invite.status === "ended") return null;
   if (invite.expiresAt <= Date.now()) {
     endInvite(roomId, "expired");
     return null;
@@ -98,11 +98,17 @@ export function getRingingInviteForRoom(roomId: string): VideoCallInvite | null 
   return invite;
 }
 
+export function getRingingInviteForRoom(roomId: string): VideoCallInvite | null {
+  const invite = getInviteForRoom(roomId);
+  return invite?.status === "ringing" ? invite : null;
+}
+
+/** Ringing or in-progress call the user can still join. */
 export function getIncomingInviteForUser(userId: string): VideoCallInvite | null {
   pruneExpired();
   const now = Date.now();
   for (const invite of invitesByRoom.values()) {
-    if (invite.status !== "ringing") continue;
+    if (invite.status === "ended") continue;
     if (invite.expiresAt <= now) continue;
     if (invite.callerId === userId) continue;
     if (!invite.recipientIds.includes(userId)) continue;
@@ -125,8 +131,12 @@ export function startVideoCallInvite(input: {
   if (recipientIds.length === 0) return null;
 
   const existing = invitesByRoom.get(input.roomId);
-  if (existing?.status === "ringing" && existing.expiresAt > Date.now()) {
-    // Keep one live ring per room (re-join / token refresh).
+  if (
+    existing &&
+    existing.status !== "ended" &&
+    existing.expiresAt > Date.now()
+  ) {
+    // Already ringing or in progress — never re-notify.
     return { invite: existing, created: false };
   }
 
@@ -169,18 +179,52 @@ export function endInvite(
   return invite;
 }
 
-/** Recipient answered — stop ringing for everyone on this room. */
+/**
+ * Someone joined an existing ring:
+ * - Clears peer banners (reason joined)
+ * - Keeps room as `active` so later joiners do not re-notify
+ */
 export function markInviteJoined(roomId: string, joinerUserId: string): VideoCallInvite | null {
-  const invite = getRingingInviteForRoom(roomId);
+  const invite = getInviteForRoom(roomId);
   if (!invite) return null;
+
+  if (invite.status === "active") {
+    // Call already in progress — quiet join.
+    return invite;
+  }
+
+  if (invite.status !== "ringing") return null;
   if (joinerUserId === invite.callerId) return null;
   if (!invite.recipientIds.includes(joinerUserId)) return null;
-  return endInvite(roomId, "joined");
+
+  invite.status = "active";
+  // Extend TTL while the call is live.
+  invite.expiresAt = Date.now() + INVITE_TTL_MS;
+  publishEnded(invite, "joined");
+  return invite;
+}
+
+/** Caller pressed Join — room is live even before anyone answers. */
+export function markInviteActive(roomId: string): VideoCallInvite | null {
+  const invite = getInviteForRoom(roomId);
+  if (!invite) return null;
+  if (invite.status === "active") return invite;
+  if (invite.status !== "ringing") return null;
+  invite.status = "active";
+  invite.expiresAt = Date.now() + INVITE_TTL_MS;
+  return invite;
 }
 
 export function listRingingInvitesForTests(): VideoCallInvite[] {
   pruneExpired();
   return [...invitesByRoom.values()].filter((i) => i.status === "ringing");
+}
+
+export function listLiveInvitesForTests(): VideoCallInvite[] {
+  pruneExpired();
+  return [...invitesByRoom.values()].filter(
+    (i) => i.status === "ringing" || i.status === "active",
+  );
 }
 
 export function clearVideoCallInvitesForTests() {

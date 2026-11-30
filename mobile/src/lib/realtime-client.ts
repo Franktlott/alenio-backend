@@ -68,7 +68,7 @@ export type RealtimeCallInviteEvent = {
     callerId: string;
     callerName: string;
     callerImage?: string | null;
-    status: "ringing";
+    status: "ringing" | "active";
     createdAt: number;
     expiresAt: number;
   };

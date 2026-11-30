@@ -319,6 +319,7 @@ function RootLayoutNav() {
       roomName: string;
       callerName: string;
       conversationId?: string | null;
+      status?: "ringing" | "active";
       createdAt?: number;
       expiresAt?: number;
     }) => {
@@ -328,6 +329,7 @@ function RootLayoutNav() {
         roomName: invite.roomName,
         callerName: invite.callerName,
         conversationId: invite.conversationId ?? undefined,
+        status: invite.status,
         receivedAt: invite.createdAt,
         expiresAt: invite.expiresAt,
       });
@@ -336,6 +338,11 @@ function RootLayoutNav() {
     const offCall = realtimeClient.onCallEvent((event) => {
       if (event.type === "call.invite") {
         applyIncoming(event.invite);
+        return;
+      }
+      // Someone answered — keep a join chip, drop the banner. True hang-up clears.
+      if (event.reason === "joined") {
+        useIncomingVideoCallStore.getState().markActive(event.roomId);
         return;
       }
       useIncomingVideoCallStore.getState().clearInvite(event.roomId);
@@ -348,6 +355,7 @@ function RootLayoutNav() {
         roomName: string;
         callerName: string;
         conversationId: string | null;
+        status: "ringing" | "active";
         createdAt: number;
         expiresAt: number;
       } | null>("/api/video/calls/incoming")
