@@ -435,6 +435,10 @@ export async function getIncomingChatCallForUser(
   return loadSessionView(db, session.id);
 }
 
+/**
+ * Inserts per-recipient notify claims. Unique hits mean already notified (skip).
+ * Soft-fails other DB errors so a bad FK cannot abort the whole ring/push.
+ */
 async function claimNotifyRecipients(
   db: Db,
   sessionId: string,
@@ -453,8 +457,49 @@ async function claimNotifyRecipients(
       claimed.push(recipientId);
     } catch (err) {
       if (isUniqueViolation(err)) continue;
-      throw err;
+      // Still notify this recipient once for this create/recovery attempt.
+      console.error(
+        `[chat-call] notify claim failed session=${sessionId} recipient=${recipientId}`,
+        err,
+      );
+      claimed.push(recipientId);
     }
+  }
+  return claimed;
+}
+
+async function notifyChatCallPeers(input: {
+  db: Db;
+  session: ChatCallSessionView;
+  recipientIds: string[];
+  displayName: string;
+  callerImage?: string | null;
+}): Promise<string[]> {
+  const { db, session, recipientIds, displayName, callerImage } = input;
+  if (recipientIds.length === 0) return [];
+
+  const claimed = await claimNotifyRecipients(db, session.id, recipientIds);
+  if (claimed.length === 0) return [];
+
+  try {
+    await sendPushToUsers(
+      claimed,
+      displayName,
+      "started a video call.",
+      {
+        conversationId: session.conversationId,
+        type: "video_call",
+        roomId: session.roomId,
+        roomName: session.roomName,
+        inviteId: session.id,
+        sessionId: session.id,
+      },
+      "notifMeetings",
+      undefined,
+      callerImage ?? undefined,
+    );
+  } catch (err) {
+    console.error(`[chat-call] push failed session=${session.id}`, err);
   }
   return claimed;
 }
@@ -534,7 +579,33 @@ export async function joinOrCreateChatCallSession(input: {
     if (existing.status === "ringing" && input.userId !== existing.initiatorId) {
       publishEnded(view, "joined");
     }
-    return { session: view, created: false, notifiedUserIds: [] };
+
+    // Recovery: create path crashed after insert before notify — initiator re-ring
+    // should still deliver the one call-started push.
+    let recoveredNotify: string[] = [];
+    if (input.userId === existing.initiatorId) {
+      const claimCount = await db.chatCallNotifyClaim.count({
+        where: { sessionId: existing.id },
+      });
+      if (claimCount === 0) {
+        recoveredNotify = await notifyChatCallPeers({
+          db,
+          session: view,
+          recipientIds,
+          displayName: input.displayName,
+          callerImage: input.callerImage,
+        });
+        if (recoveredNotify.length > 0) {
+          publishInvite(view);
+        }
+      }
+    }
+
+    return {
+      session: view,
+      created: false,
+      notifiedUserIds: recoveredNotify,
+    };
   }
 
   let createdId: string | null = null;
@@ -593,25 +664,13 @@ export async function joinOrCreateChatCallSession(input: {
     ? { ...ringingView, historyMessageId: historyId }
     : ringingView;
 
-  const claimed = await claimNotifyRecipients(db, withHistory.id, recipientIds);
-  if (claimed.length > 0) {
-    await sendPushToUsers(
-      claimed,
-      input.displayName,
-      "started a video call.",
-      {
-        conversationId: conversation.id,
-        type: "video_call",
-        roomId: withHistory.roomId,
-        roomName: withHistory.roomName,
-        inviteId: withHistory.id,
-        sessionId: withHistory.id,
-      },
-      "notifMeetings",
-      undefined,
-      input.callerImage ?? undefined,
-    );
-  }
+  const claimed = await notifyChatCallPeers({
+    db,
+    session: withHistory,
+    recipientIds,
+    displayName: input.displayName,
+    callerImage: input.callerImage,
+  });
 
   // First (and only) ring to peers — must be status ringing for the banner.
   publishInvite(withHistory);

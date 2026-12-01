@@ -130,12 +130,10 @@ export async function ensureChatCallSchema(prisma: PrismaClient): Promise<void> 
     EXCEPTION WHEN duplicate_object THEN NULL;
     END $$;
   `);
+  // Drop recipient FK if present — orphaned/mismatched user ids must not block
+  // call-started push (idempotency still uses the unique session+recipient index).
   await prisma.$executeRawUnsafe(`
-    DO $$ BEGIN
-      ALTER TABLE "ChatCallNotifyClaim"
-        ADD CONSTRAINT "ChatCallNotifyClaim_recipientId_fkey"
-        FOREIGN KEY ("recipientId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-    EXCEPTION WHEN duplicate_object THEN NULL;
-    END $$;
+    ALTER TABLE "ChatCallNotifyClaim"
+      DROP CONSTRAINT IF EXISTS "ChatCallNotifyClaim_recipientId_fkey";
   `);
 }
