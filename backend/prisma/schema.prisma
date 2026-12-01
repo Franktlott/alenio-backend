@@ -73,6 +73,9 @@ model User {
   messagesSent                      Message[]
   conversations                     ConversationParticipant[]
   directMessages                    DirectMessage[]
+  chatCallSessionsInitiated         ChatCallSession[]               @relation("ChatCallSessionInitiator")
+  chatCallParticipations            ChatCallParticipant[]
+  chatCallNotifyClaims              ChatCallNotifyClaim[]
   messageReactions                  MessageReaction[]
   directMessageReactions            DirectMessageReaction[]
   teamChatPins                      TeamChatPin[]                   @relation("TeamChatPinPinner")
@@ -1340,8 +1343,67 @@ model Conversation {
   participants ConversationParticipant[]
   messages     DirectMessage[]
   pins         ConversationPin[]
+  callSessions ChatCallSession[]
 
   @@index([teamId])
+}
+
+/**
+ * One live chat video call per conversation (DM or group).
+ * Partial unique index on conversationId for non-ended statuses is created in ensure-chat-call-schema.
+ */
+model ChatCallSession {
+  id               String                @id @default(cuid())
+  conversationId   String
+  conversation     Conversation          @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  roomId           String
+  roomName         String
+  initiatorId      String
+  initiator        User                  @relation("ChatCallSessionInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
+  /**
+   * ringing | active | pending_end | ended
+   */
+  status           String                @default("ringing")
+  startedAt        DateTime              @default(now())
+  endedAt          DateTime?
+  pendingEndAt     DateTime?
+  durationSec      Int?
+  historyMessageId String?               @unique
+  historyMessage   DirectMessage?        @relation(fields: [historyMessageId], references: [id], onDelete: SetNull)
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  participants     ChatCallParticipant[]
+  notifyClaims     ChatCallNotifyClaim[]
+
+  @@index([conversationId, status])
+  @@index([roomId, status])
+  @@index([pendingEndAt])
+}
+
+model ChatCallParticipant {
+  id         String          @id @default(cuid())
+  sessionId  String
+  session    ChatCallSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt   DateTime        @default(now())
+  leftAt     DateTime?
+  lastSeenAt DateTime        @default(now())
+
+  @@unique([sessionId, userId])
+  @@index([userId])
+}
+
+model ChatCallNotifyClaim {
+  id          String          @id @default(cuid())
+  sessionId   String
+  session     ChatCallSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  recipientId String
+  recipient   User            @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  createdAt   DateTime        @default(now())
+
+  @@unique([sessionId, recipientId])
+  @@index([recipientId])
 }
 
 model ConversationParticipant {
@@ -1388,6 +1450,7 @@ model DirectMessage {
   reactions        DirectMessageReaction[]
   mentionedUserIds String                  @default("[]")
   pins             ConversationPin[]
+  callSession      ChatCallSession?
 
   @@index([conversationId, createdAt])
   @@index([senderId])

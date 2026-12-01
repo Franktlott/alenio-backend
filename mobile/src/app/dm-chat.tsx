@@ -88,7 +88,10 @@ import type {
 import * as Clipboard from "expo-clipboard";
 import type { InfiniteData } from "@tanstack/react-query";
 import type { MessagePage } from "@/lib/chat-message-pagination";
-import { realtimeClient } from "@/lib/realtime-client";
+import {
+  dmRealtimeChannel,
+  realtimeClient,
+} from "@/lib/realtime-client";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import Reanimated, {
   useAnimatedStyle,
@@ -99,6 +102,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as MediaLibrary from "expo-media-library";
 import { useUnreadStore } from "@/lib/state/unread-store";
 import { useIncomingVideoCallStore } from "@/lib/state/incoming-video-call-store";
+import { ActiveCallBanner } from "@/components/video/ActiveCallBanner";
 import * as Haptics from "expo-haptics";
 import { useMention } from "@/lib/useMention";
 import {
@@ -453,8 +457,60 @@ export function DmThread({
     !!conversationId &&
     (incomingInvite.roomId === conversationId ||
       incomingInvite.conversationId === conversationId);
+
+  type ActiveChatCall = {
+    sessionId: string;
+    roomId: string;
+    roomName: string;
+    status: string;
+    participantCount: number;
+    startedAt: string;
+  };
+  const activeCallQueryKey = ["chat-call-active", conversationId] as const;
+  const { data: activeChatCall } = useQuery<ActiveChatCall | null>({
+    queryKey: [...activeCallQueryKey],
+    queryFn: async () => {
+      const data = await api.get<ActiveChatCall | null>(
+        `/api/video/calls/active?conversationId=${encodeURIComponent(conversationId)}`,
+      );
+      return data ?? null;
+    },
+    enabled: !!conversationId,
+    refetchInterval: 15_000,
+  });
+
+  useEffect(() => {
+    if (!conversationId) return;
+    const channel = dmRealtimeChannel(conversationId);
+    realtimeClient.subscribe([channel]);
+    const off = realtimeClient.onCallEvent((event) => {
+      if (event.type !== "call.updated") return;
+      if (event.conversationId !== conversationId) return;
+      if (event.status === "ended") {
+        queryClient.setQueryData([...activeCallQueryKey], null);
+        queryClient.invalidateQueries({
+          queryKey: ["dm-messages", conversationId],
+        });
+        return;
+      }
+      queryClient.setQueryData([...activeCallQueryKey], {
+        sessionId: event.sessionId,
+        roomId: event.roomId,
+        roomName: incomingInvite?.roomName || "Video call",
+        status: event.status,
+        participantCount: event.participantCount,
+        startedAt: new Date(event.startedAt).toISOString(),
+      } satisfies ActiveChatCall);
+    });
+    return () => {
+      off();
+      realtimeClient.unsubscribe([channel]);
+    };
+  }, [conversationId, incomingInvite?.roomName, queryClient]);
+
   // Live/incoming calls replace the plain camcorder with a join chip.
-  const showIncomingCallChip = hasIncomingCallForThread;
+  const showIncomingCallChip =
+    hasIncomingCallForThread || !!activeChatCall;
   const draftRecipientId = recipientId.trim();
   const isDraftThread = !conversationId && draftRecipientId.length > 0;
   const [input, setInput] = useState("");
@@ -1437,7 +1493,7 @@ export function DmThread({
             }
             disabled={messagingDisabled && !showIncomingCallChip}
             onPress={() => {
-              if (showIncomingCallChip && incomingInvite) {
+              if (showIncomingCallChip && incomingInvite && !activeChatCall) {
                 // Join the live/incoming call directly (no second ring notify).
                 if (
                   incomingInvite.status !== "active" &&
@@ -1446,22 +1502,19 @@ export function DmThread({
                   restoreIncomingBanner();
                   return;
                 }
-                router.push({
-                  pathname: "/video-call",
-                  params: {
-                    roomId: incomingInvite.roomId,
-                    roomName:
-                      incomingInvite.roomName ||
-                      `${headerUser.name ?? "Call"}`,
-                  },
-                });
-                return;
               }
+              // Active session or new start — same room id; join-or-create on Join.
               router.push({
                 pathname: "/video-call",
                 params: {
-                  roomId: conversationId,
-                  roomName: `${headerUser.name ?? "Call"}`,
+                  roomId:
+                    activeChatCall?.roomId ||
+                    incomingInvite?.roomId ||
+                    conversationId,
+                  roomName:
+                    activeChatCall?.roomName ||
+                    incomingInvite?.roomName ||
+                    `${headerUser.name ?? "Call"}`,
                 },
               });
             }}
@@ -1523,6 +1576,22 @@ export function DmThread({
           onLongPressPin={(pin) => {
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
             unpinMutation.mutate(pin.messageId);
+          }}
+        />
+      ) : null}
+
+      {activeChatCall ? (
+        <ActiveCallBanner
+          participantCount={activeChatCall.participantCount}
+          startedAt={activeChatCall.startedAt}
+          onJoin={() => {
+            router.push({
+              pathname: "/video-call",
+              params: {
+                roomId: activeChatCall.roomId,
+                roomName: activeChatCall.roomName || `${headerUser.name ?? "Call"}`,
+              },
+            });
           }}
         />
       ) : null}
@@ -1883,7 +1952,6 @@ export function DmThread({
             icon={<Trash2 size={16} color="white" />}
             destructive
             title="Delete conversation"
-            subtitle="Permanently erase this chat for both of you"
             onPress={() => {
               setShowOptions(false);
               setTimeout(() => setShowConvDeleteConfirm(true), 300);
@@ -1962,7 +2030,7 @@ export function DmThread({
         </Pressable>
       </Modal>
 
-      {/* Delete conversation confirmation */}
+      {/* Settings sheet picks the action; this dialog confirms the destructive step. */}
       <Modal
         visible={showConvDeleteConfirm}
         transparent
@@ -1978,12 +2046,12 @@ export function DmThread({
             style={dmConfirmStyles.card}
           >
             <Text style={dmConfirmStyles.title}>
-              {isGroup ? "Delete Group?" : "Delete Conversation?"}
+              {isGroup ? "Delete group?" : "Delete conversation?"}
             </Text>
             <Text style={dmConfirmStyles.copy}>
               {isGroup
-                ? "This will permanently delete the group and all messages for everyone."
-                : "This removes the conversation from your inbox only. If it comes back, you’ll only see new messages — not the old ones. The other person keeps their full history."}
+                ? "Are you sure? This permanently deletes the group and all messages for everyone."
+                : "Are you sure?"}
             </Text>
             <View style={dmConfirmStyles.actions}>
               <TouchableOpacity
@@ -1994,6 +2062,7 @@ export function DmThread({
                 <Text style={dmConfirmStyles.cancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                testID="confirm-delete-conversation"
                 onPress={() => deleteConversationMutation.mutate()}
                 disabled={deleteConversationMutation.isPending}
                 style={dmConfirmStyles.deleteBtn}
@@ -2113,6 +2182,24 @@ export function DmThread({
                   );
                 }
                 const msg = item as DirectMessage;
+                if (msg.mediaType === "call") {
+                  return (
+                    <ChatMessage
+                      id={msg.id}
+                      content={msg.content}
+                      mediaUrl={msg.mediaUrl}
+                      mediaType="call"
+                      reactions={[]}
+                      senderName={msg.sender.name ?? "Member"}
+                      senderInitial={userInitials(msg.sender)}
+                      createdAt={msg.createdAt}
+                      isOwn={false}
+                      currentUserId={currentUserId}
+                      interactive={false}
+                      onReactionTap={() => {}}
+                    />
+                  );
+                }
                 const isOwn = msg.senderId === currentUserId;
                 // listData is newest-first + inverted, so index-1 is the newer neighbor.
                 const newer = index > 0 ? listData[index - 1] : null;

@@ -179,7 +179,7 @@ export interface DirectMessage {
   id: string;
   content?: string | null;
   mediaUrl?: string | null;
-  mediaType?: "image" | "video" | null;
+  mediaType?: "image" | "video" | "call" | null;
   replyToId?: string | null;
   replyTo?: {
     id: string;

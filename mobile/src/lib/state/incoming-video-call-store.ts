@@ -2,11 +2,14 @@ import { create } from "zustand";
 
 export type IncomingVideoCallInvite = {
   inviteId?: string;
+  sessionId?: string;
   roomId: string;
   roomName: string;
   callerName: string;
   conversationId?: string;
   status?: "ringing" | "active";
+  participantCount?: number;
+  startedAt?: number;
   receivedAt: number;
   expiresAt?: number;
 };

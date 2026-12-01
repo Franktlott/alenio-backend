@@ -142,6 +142,7 @@ import { ensureOwnershipTransferSchema } from "./lib/ensure-ownership-transfer-s
 import { ensureConversationTeamSchema } from "./lib/ensure-conversation-team-schema";
 import { ensureDmPairKeySchema } from "./lib/ensure-dm-pair-key-schema";
 import { ensureConversationHiddenSchema } from "./lib/ensure-conversation-hidden-schema";
+import { ensureChatCallSchema } from "./lib/ensure-chat-call-schema";
 import { ensureUsernameSchema } from "./lib/ensure-username-schema";
 import { ensureGetStartedSchema } from "./lib/ensure-get-started-schema";
 import { ensureConnectionsSchema } from "./lib/ensure-connections-schema";
@@ -302,6 +303,7 @@ const startupSchemaReady = Promise.all([
         ensureConversationTeamSchema(prisma),
         ensureDmPairKeySchema(prisma),
         ensureConversationHiddenSchema(prisma),
+        ensureChatCallSchema(prisma),
         ensureGroupParticipantRolesSchema(prisma),
         ensureCalendarOneOnOneSchema(prisma),
         ensureTopicImageSchema(prisma),
@@ -329,6 +331,7 @@ const startupSchemaReady = Promise.all([
         ensureConversationTeamSchema(prisma),
         ensureDmPairKeySchema(prisma),
         ensureConversationHiddenSchema(prisma),
+        ensureChatCallSchema(prisma),
         ensureGroupParticipantRolesSchema(prisma),
         ensureTopicImageSchema(prisma),
         ensureNotificationPreferencesSchema(prisma),

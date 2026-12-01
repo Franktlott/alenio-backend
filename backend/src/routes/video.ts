@@ -8,12 +8,14 @@ import { auth } from "../auth";
 import { authGuard } from "../middleware/auth-guard";
 import { sendPushToUsers } from "../lib/push";
 import {
-  endInvite,
-  getIncomingInviteForUser,
-  getInviteForRoom,
-  markInviteJoined,
-  startVideoCallInvite,
-} from "../lib/video-call-invites";
+  forceEndChatCallSession,
+  getChatCallSessionById,
+  getIncomingChatCallForUser,
+  getLiveChatCallForConversation,
+  joinOrCreateChatCallSession,
+  leaveChatCallSession,
+  touchChatCallParticipant,
+} from "../lib/chat-call-sessions";
 import {
   parseVideoMeetingParticipantIds,
   resolveVideoCheckInContext,
@@ -35,6 +37,111 @@ type Variables = {
 };
 
 const videoRouter = new Hono<{ Variables: Variables }>();
+
+/**
+ * Daily presence webhooks (no session cookie). Optionally gated by
+ * DAILY_WEBHOOK_SECRET when set on the deployment.
+ */
+videoRouter.post("/daily-webhook", async (c) => {
+  const secret = process.env.DAILY_WEBHOOK_SECRET;
+  if (secret) {
+    const header =
+      c.req.header("x-webhook-secret") ||
+      c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
+    if (header !== secret) {
+      return c.json({ error: { message: "Unauthorized", code: "UNAUTHORIZED" } }, 401);
+    }
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ error: { message: "Invalid JSON", code: "BAD_REQUEST" } }, 400);
+  }
+
+  const eventType =
+    typeof body.type === "string"
+      ? body.type
+      : typeof body.event === "string"
+        ? body.event
+        : "";
+  const payload =
+    body.payload && typeof body.payload === "object"
+      ? (body.payload as Record<string, unknown>)
+      : body;
+
+  const roomName =
+    (typeof payload.room === "string" && payload.room) ||
+    (typeof payload.room_name === "string" && payload.room_name) ||
+    (payload.room &&
+    typeof payload.room === "object" &&
+    typeof (payload.room as { name?: string }).name === "string"
+      ? (payload.room as { name: string }).name
+      : null);
+
+  const userId =
+    (typeof payload.user_id === "string" && payload.user_id) ||
+    (typeof payload.participantId === "string" && payload.participantId) ||
+    (payload.participant &&
+    typeof payload.participant === "object" &&
+    typeof (payload.participant as { user_id?: string }).user_id === "string"
+      ? (payload.participant as { user_id: string }).user_id
+      : null);
+
+  // room-{conversationId} → conversation/room id used by chat calls
+  const roomId =
+    typeof roomName === "string" && roomName.startsWith("room-")
+      ? roomName.slice("room-".length)
+      : typeof roomName === "string"
+        ? roomName
+        : null;
+
+  if (!roomId) {
+    return c.json({ data: { ok: true, ignored: true } });
+  }
+
+  try {
+    if (
+      eventType.includes("participant.joined") ||
+      eventType === "participant.joined"
+    ) {
+      if (userId) {
+        await touchChatCallParticipant({
+          roomId,
+          userId,
+          present: true,
+        });
+      }
+    } else if (
+      eventType.includes("participant.left") ||
+      eventType === "participant.left"
+    ) {
+      if (userId) {
+        await touchChatCallParticipant({
+          roomId,
+          userId,
+          present: false,
+        });
+      }
+    } else if (
+      eventType.includes("meeting.ended") ||
+      eventType === "meeting.ended" ||
+      eventType.includes("room.ended")
+    ) {
+      await forceEndChatCallSession({
+        roomId,
+        userId: userId || "daily-webhook",
+        reason: "ended",
+      });
+    }
+  } catch (err) {
+    console.error("[video] daily-webhook error", err);
+  }
+
+  return c.json({ data: { ok: true } });
+});
+
 videoRouter.use("*", authGuard);
 
 function sanitizeRoomName(id: string): string {
@@ -253,7 +360,14 @@ async function ringVideoCallPeers(input: {
   callerId: string;
   displayName: string;
   callerImage?: string | null;
-}): Promise<{ kind: "calendar" | "dm" | "none"; sent: number }> {
+}): Promise<{
+  kind: "calendar" | "dm" | "none";
+  sent: number;
+  created?: boolean;
+  sessionId?: string;
+  status?: string;
+  participantCount?: number;
+}> {
   const { roomId, callerId, displayName, callerImage } = input;
 
   const event = await prisma.calendarEvent.findUnique({
@@ -289,98 +403,129 @@ async function ringVideoCallPeers(input: {
 
   const conversation = await prisma.conversation.findUnique({
     where: { id: roomId },
-    select: {
-      id: true,
-      name: true,
-      isGroup: true,
-      participants: { select: { userId: true } },
-    },
+    select: { id: true },
   });
   if (!conversation) return { kind: "none", sent: 0 };
 
-  const isParticipant = conversation.participants.some((p) => p.userId === callerId);
-  if (!isParticipant) return { kind: "none", sent: 0 };
-
-  const otherIds = conversation.participants
-    .map((p) => p.userId)
-    .filter((id) => id !== callerId);
-  if (otherIds.length === 0) return { kind: "dm", sent: 0 };
-
-  const roomLabel = conversation.isGroup
-    ? conversation.name?.trim() || "Group call"
-    : displayName;
-
-  // Room already live (ringing or in-call) — join quietly, never re-notify.
-  const existingLive = getInviteForRoom(roomId);
-  if (existingLive) {
-    return { kind: "dm", sent: 0 };
-  }
-
-  const started = startVideoCallInvite({
-    roomId,
-    roomName: roomLabel,
-    conversationId: conversation.id,
-    callerId,
-    callerName: displayName,
-    callerImage: callerImage ?? null,
-    recipientIds: otherIds,
-  });
-  // Only the first Join rings peers — no chat line (avoids looking like a DM).
-  if (!started?.created) {
-    return { kind: "dm", sent: 0 };
-  }
-  const invite = started.invite;
-
-  const sent = await sendPushToUsers(
-    otherIds,
-    displayName,
-    "started a video call.",
-    {
+  try {
+    const result = await joinOrCreateChatCallSession({
       conversationId: conversation.id,
-      type: "video_call",
-      roomId,
-      roomName: roomLabel,
-      inviteId: invite.id,
-    },
-    "notifMeetings",
-    undefined,
-    callerImage ?? undefined,
-  );
-  return { kind: "dm", sent };
+      userId: callerId,
+      displayName,
+      callerImage: callerImage ?? null,
+    });
+    return {
+      kind: "dm",
+      sent: result.notifiedUserIds.length,
+      created: result.created,
+      sessionId: result.session.id,
+      status: result.session.status,
+      participantCount: result.session.participantCount,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message === "FORBIDDEN" || message === "CONVERSATION_NOT_FOUND") {
+      return { kind: "none", sent: 0 };
+    }
+    throw err;
+  }
 }
 
-/** Active incoming ring for the signed-in user (app resume / cold start). */
+function serializeChatCallSession(
+  session: NonNullable<Awaited<ReturnType<typeof getChatCallSessionById>>>,
+) {
+  return {
+    id: session.id,
+    sessionId: session.id,
+    roomId: session.roomId,
+    roomName: session.roomName,
+    conversationId: session.conversationId,
+    callerId: session.initiatorId,
+    callerName: session.initiatorName,
+    callerImage: session.initiatorImage,
+    status: session.status === "pending_end" ? "active" : session.status,
+    participantCount: session.participantCount,
+    startedAt: session.startedAt.toISOString(),
+    endedAt: session.endedAt?.toISOString() ?? null,
+    durationSec: session.durationSec,
+    historyMessageId: session.historyMessageId,
+    createdAt: session.startedAt.getTime(),
+    expiresAt: Date.now() + 10 * 60 * 1000,
+  };
+}
+
+/** Active incoming / joinable chat call for the signed-in user (app resume). */
 videoRouter.get("/calls/incoming", async (c) => {
   const user = c.get("user")!;
-  const invite = getIncomingInviteForUser(user.id);
-  if (!invite) return c.json({ data: null });
+  const session = await getIncomingChatCallForUser(user.id);
+  if (!session) return c.json({ data: null });
+  return c.json({ data: serializeChatCallSession(session) });
+});
+
+/** Live call for a conversation — drives in-chat banner / camcorder join. */
+videoRouter.get("/calls/active", async (c) => {
+  const user = c.get("user")!;
+  const conversationId = c.req.query("conversationId");
+  if (!conversationId) {
+    return c.json(
+      { error: { message: "conversationId required", code: "BAD_REQUEST" } },
+      400,
+    );
+  }
+  const member = await prisma.conversationParticipant.findUnique({
+    where: {
+      conversationId_userId: { conversationId, userId: user.id },
+    },
+    select: { userId: true },
+  });
+  if (!member) {
+    return c.json({ error: { message: "Not found", code: "NOT_FOUND" } }, 404);
+  }
+  const session = await getLiveChatCallForConversation(conversationId);
+  if (!session) return c.json({ data: null });
+  return c.json({ data: serializeChatCallSession(session) });
+});
+
+/** Session lookup for notification taps (ended sessions return status ended). */
+videoRouter.get("/calls/:sessionId", async (c) => {
+  const user = c.get("user")!;
+  const sessionId = c.req.param("sessionId");
+  const session = await getChatCallSessionById(sessionId);
+  if (!session) {
+    return c.json({ error: { message: "Not found", code: "NOT_FOUND" } }, 404);
+  }
+  const member = await prisma.conversationParticipant.findUnique({
+    where: {
+      conversationId_userId: {
+        conversationId: session.conversationId,
+        userId: user.id,
+      },
+    },
+    select: { userId: true },
+  });
+  if (!member) {
+    return c.json({ error: { message: "Not found", code: "NOT_FOUND" } }, 404);
+  }
   return c.json({
     data: {
-      id: invite.id,
-      roomId: invite.roomId,
-      roomName: invite.roomName,
-      conversationId: invite.conversationId,
-      callerId: invite.callerId,
-      callerName: invite.callerName,
-      callerImage: invite.callerImage,
-      status: invite.status,
-      createdAt: invite.createdAt,
-      expiresAt: invite.expiresAt,
+      ...serializeChatCallSession(session),
+      live: session.status !== "ended",
     },
   });
 });
 
 /**
  * Call lifecycle signals:
- * - ring: Join was pressed — notify peers (not on prejoin open)
- * - end/cancel: hang-up clears the peer banner over realtime
+ * - ring: Join was pressed — join-or-create session (notify only on create)
+ * - leave: this user left; call continues if others remain (30s grace when empty)
+ * - end/cancel: force-end (legacy); prefer leave
  */
 videoRouter.post(
   "/room/:roomId/signal",
   zValidator(
     "json",
     z.object({
-      action: z.enum(["ring", "end", "cancel"]),
+      action: z.enum(["ring", "leave", "end", "cancel"]),
       userName: z.string().optional(),
     }),
   ),
@@ -397,23 +542,6 @@ videoRouter.post(
     if (action === "ring") {
       const displayName = userName?.trim() || user.name || "Guest";
       try {
-        // Join an existing ring/active call quietly — never send another notify.
-        const existing = getInviteForRoom(roomId);
-        if (existing) {
-          const answered = markInviteJoined(roomId, user.id);
-          console.log(
-            `[video] signal ring quiet roomId=${roomId} by=${user.id} status=${answered?.status ?? existing.status}`,
-          );
-          return c.json({
-            data: {
-              ok: true,
-              rung: false,
-              answered: !!answered,
-              quiet: true,
-              status: answered?.status ?? existing.status,
-            },
-          });
-        }
         const result = await ringVideoCallPeers({
           roomId,
           callerId: user.id,
@@ -421,9 +549,17 @@ videoRouter.post(
           callerImage: user.image ?? null,
         });
         console.log(
-          `[video] signal ring roomId=${roomId} actor=${user.id} kind=${result.kind} sent=${result.sent}`,
+          `[video] signal ring roomId=${roomId} actor=${user.id} kind=${result.kind} sent=${result.sent} created=${"created" in result ? result.created : false}`,
         );
-        return c.json({ data: { ok: true, rung: result.sent > 0, answered: false, quiet: false, ...result } });
+        return c.json({
+          data: {
+            ok: true,
+            rung: result.sent > 0,
+            answered: false,
+            quiet: result.kind === "dm" && "created" in result ? !result.created : result.sent === 0,
+            ...result,
+          },
+        });
       } catch (err) {
         console.error(`[video] signal ring failed roomId=${roomId}:`, err);
         return c.json(
@@ -433,12 +569,57 @@ videoRouter.post(
       }
     }
 
-    const reason = action === "cancel" ? "cancelled" : "ended";
-    const invite = endInvite(roomId, reason, { actorUserId: user.id });
+    if (action === "leave") {
+      // Conversation chat call: participant leave (not end-for-all).
+      const conversation = await prisma.conversation.findUnique({
+        where: { id: roomId },
+        select: { id: true },
+      });
+      if (conversation) {
+        const left = await leaveChatCallSession({
+          roomId,
+          userId: user.id,
+        });
+        console.log(
+          `[video] signal leave roomId=${roomId} actor=${user.id} pendingEnd=${left.pendingEnd}`,
+        );
+        return c.json({
+          data: {
+            ok: true,
+            left: left.left,
+            pendingEnd: left.pendingEnd,
+            ended: left.ended,
+            status: left.session?.status ?? null,
+            participantCount: left.session?.participantCount ?? 0,
+          },
+        });
+      }
+      // Calendar / other rooms: treat leave as end for legacy invite map (none).
+      return c.json({ data: { ok: true, left: true, pendingEnd: false, ended: false } });
+    }
+
+    // end/cancel — force end chat session when present.
+    const conversation = await prisma.conversation.findUnique({
+      where: { id: roomId },
+      select: { id: true },
+    });
+    if (conversation) {
+      const reason = action === "cancel" ? "cancelled" : "ended";
+      const ended = await forceEndChatCallSession({
+        roomId,
+        userId: user.id,
+        reason,
+      });
+      console.log(
+        `[video] signal action=${action} roomId=${roomId} actor=${user.id} session=${ended?.id ?? "none"}`,
+      );
+      return c.json({ data: { ok: true, ended: !!ended, reason } });
+    }
+
     console.log(
-      `[video] signal action=${action} roomId=${roomId} actor=${user.id} invite=${invite?.id ?? "none"}`,
+      `[video] signal action=${action} roomId=${roomId} actor=${user.id} invite=none`,
     );
-    return c.json({ data: { ok: true, ended: !!invite, reason } });
+    return c.json({ data: { ok: true, ended: false, reason: action === "cancel" ? "cancelled" : "ended" } });
   },
 );
 

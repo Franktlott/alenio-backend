@@ -384,7 +384,7 @@ interface ChatMessageProps {
   id: string;
   content?: string | null;
   mediaUrl?: string | null;
-  mediaType?: "image" | "video" | null;
+  mediaType?: "image" | "video" | "call" | null;
   replyTo?: {
     id: string;
     content?: string | null;
@@ -442,6 +442,7 @@ export function formatTime(dateStr: string) {
 }
 
 export function ChatMessage({
+  id,
   content,
   mediaUrl,
   mediaType,
@@ -467,6 +468,44 @@ export function ChatMessage({
   highlighted = false,
   showAvatar,
 }: ChatMessageProps) {
+  if (mediaType === "call") {
+    return (
+      <View
+        style={{
+          alignSelf: "center",
+          maxWidth: "88%",
+          paddingHorizontal: 12,
+          paddingVertical: 8,
+          marginVertical: 6,
+          borderRadius: 12,
+          backgroundColor: "#F1F5F9",
+        }}
+        testID={`call-history-${id}`}
+      >
+        <Text
+          style={{
+            fontSize: 12,
+            fontWeight: "600",
+            color: "#64748B",
+            textAlign: "center",
+          }}
+        >
+          {content?.trim() || "Video call"}
+        </Text>
+        <Text
+          style={{
+            marginTop: 2,
+            fontSize: 10,
+            color: "#94A3B8",
+            textAlign: "center",
+          }}
+        >
+          {formatTime(createdAt)}
+        </Text>
+      </View>
+    );
+  }
+
   const renderAvatar = !isOwn && (showAvatar ?? true);
   const grouped = groupReactions(reactions);
   const hasReactions = grouped.length > 0;

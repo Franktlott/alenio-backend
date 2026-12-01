@@ -82,6 +82,20 @@ export type RealtimeCallEndedEvent = {
   reason: "cancelled" | "ended" | "joined" | "expired";
 };
 
+export type RealtimeCallUpdatedEvent = {
+  type: "call.updated";
+  channel: "call";
+  conversationId: string;
+  sessionId: string;
+  roomId: string;
+  status: "ringing" | "active" | "pending_end" | "ended";
+  participantCount: number;
+  startedAt: number;
+  endedAt?: number | null;
+  durationSec?: number | null;
+  historyMessageId?: string | null;
+};
+
 export type RealtimeServerEvent =
   | { type: "ready"; userId: string }
   | { type: "pong" }
@@ -94,14 +108,18 @@ export type RealtimeServerEvent =
   | RealtimeDmPinEvent
   | RealtimeTaskUpdatedEvent
   | RealtimeCallInviteEvent
-  | RealtimeCallEndedEvent;
+  | RealtimeCallEndedEvent
+  | RealtimeCallUpdatedEvent;
 
 type MessageHandler = (event: RealtimeTeamMessageEvent | RealtimeDmMessageEvent) => void;
 type InboxHandler = (event: RealtimeInboxUpdatedEvent) => void;
 type PinHandler = (event: RealtimeTeamPinEvent | RealtimeDmPinEvent) => void;
 type TaskHandler = (event: RealtimeTaskUpdatedEvent) => void;
 type CallHandler = (
-  event: RealtimeCallInviteEvent | RealtimeCallEndedEvent,
+  event:
+    | RealtimeCallInviteEvent
+    | RealtimeCallEndedEvent
+    | RealtimeCallUpdatedEvent,
 ) => void;
 type StatusHandler = (connected: boolean) => void;
 
@@ -262,7 +280,11 @@ class RealtimeClient {
             for (const handler of this.pinHandlers) handler(data);
           } else if (data.type === "task.updated") {
             for (const handler of this.taskHandlers) handler(data);
-          } else if (data.type === "call.invite" || data.type === "call.ended") {
+          } else if (
+            data.type === "call.invite" ||
+            data.type === "call.ended" ||
+            data.type === "call.updated"
+          ) {
             for (const handler of this.callHandlers) handler(data);
           }
         } catch {

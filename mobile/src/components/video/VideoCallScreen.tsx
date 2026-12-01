@@ -386,11 +386,12 @@ export default function VideoCallScreen() {
     shadowOpacity: glowOpacity.value,
   }));
 
-  const signalCallEnded = useCallback(() => {
+  const signalCallLeft = useCallback(() => {
     if (!roomId) return;
+    // Participant leave — call stays live if others remain (30s grace when empty).
     void api
       .post(`/api/video/room/${encodeURIComponent(roomId)}/signal`, {
-        action: "end",
+        action: "leave",
       })
       .catch(() => {});
   }, [roomId]);
@@ -398,10 +399,10 @@ export default function VideoCallScreen() {
   const goBack = useCallback(() => {
     // Leaving prejoin before Join must not cancel a live call for everyone.
     if (phase === "incall" || phase === "connecting") {
-      signalCallEnded();
+      signalCallLeft();
     }
     router.back();
-  }, [phase, signalCallEnded]);
+  }, [phase, signalCallLeft]);
 
   const handleDraftSaveReady = useCallback(
     (saveDraft: (() => Promise<void>) | null) => {
@@ -806,8 +807,8 @@ export default function VideoCallScreen() {
     } catch {
       // Leaving the call remains available if a background draft save fails.
     }
-    // Clear the peer's ringing banner when this call ends (DM/group invites).
-    signalCallEnded();
+    // Leave this participant only — peers keep the session if still present.
+    signalCallLeft();
     try {
       await callRef.current?.leave();
     } finally {

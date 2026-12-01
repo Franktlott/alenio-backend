@@ -93,6 +93,20 @@ export type CallEndedEvent = {
   reason: "cancelled" | "ended" | "joined" | "expired";
 };
 
+export type CallUpdatedEvent = {
+  type: "call.updated";
+  channel: "call";
+  conversationId: string;
+  sessionId: string;
+  roomId: string;
+  status: "ringing" | "active" | "pending_end" | "ended";
+  participantCount: number;
+  startedAt: number;
+  endedAt?: number | null;
+  durationSec?: number | null;
+  historyMessageId?: string | null;
+};
+
 export type RealtimeEvent =
   | TeamMessageCreatedEvent
   | DmMessageCreatedEvent
@@ -101,7 +115,8 @@ export type RealtimeEvent =
   | DmPinUpdatedEvent
   | TeamTaskUpdatedEvent
   | CallInviteEvent
-  | CallEndedEvent;
+  | CallEndedEvent
+  | CallUpdatedEvent;
 
 const rooms = new Map<string, Set<RealtimeSocket>>();
 

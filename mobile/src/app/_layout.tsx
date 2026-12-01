@@ -325,6 +325,7 @@ function RootLayoutNav() {
     }) => {
       useIncomingVideoCallStore.getState().showInvite({
         inviteId: invite.id,
+        sessionId: invite.id,
         roomId: invite.roomId,
         roomName: invite.roomName,
         callerName: invite.callerName,
@@ -338,6 +339,14 @@ function RootLayoutNav() {
     const offCall = realtimeClient.onCallEvent((event) => {
       if (event.type === "call.invite") {
         applyIncoming(event.invite);
+        return;
+      }
+      if (event.type === "call.updated") {
+        if (event.status === "ended") {
+          useIncomingVideoCallStore.getState().clearInvite(event.roomId);
+          return;
+        }
+        useIncomingVideoCallStore.getState().markActive(event.roomId);
         return;
       }
       // Someone answered — keep a join chip, drop the banner. True hang-up clears.
@@ -399,6 +408,8 @@ function RootLayoutNav() {
             data.roomName ||
             "Someone";
           useIncomingVideoCallStore.getState().showInvite({
+            inviteId: data.inviteId || data.sessionId,
+            sessionId: data.sessionId || data.inviteId,
             roomId: data.roomId,
             roomName: data.roomName || title,
             callerName: title,
@@ -481,14 +492,53 @@ function RootLayoutNav() {
             params: { taskId: data.taskId, teamId: data.teamId },
           });
         } else if (data?.type === "video_call" && data?.roomId) {
-          useIncomingVideoCallStore.getState().clearInvite(data.roomId);
-          router.push({
-            pathname: "/video-call",
-            params: {
-              roomId: data.roomId,
-              roomName: data.roomName || "Video Call",
-            },
-          });
+          const sessionId = data.sessionId || data.inviteId;
+          void (async () => {
+            try {
+              if (sessionId) {
+                const session = await api.get<{
+                  live?: boolean;
+                  status?: string;
+                  roomId?: string;
+                  roomName?: string;
+                } | null>(`/api/video/calls/${encodeURIComponent(sessionId)}`);
+                if (!session || session.live === false || session.status === "ended") {
+                  toast({
+                    title: "Call ended",
+                    preset: "error",
+                    duration: 2,
+                  });
+                  useIncomingVideoCallStore.getState().clearInvite(data.roomId);
+                  return;
+                }
+              } else {
+                const active = data.conversationId
+                  ? await api.get<{ roomId?: string; status?: string } | null>(
+                      `/api/video/calls/active?conversationId=${encodeURIComponent(data.conversationId)}`,
+                    )
+                  : null;
+                if (!active?.roomId) {
+                  toast({
+                    title: "Call ended",
+                    preset: "error",
+                    duration: 2,
+                  });
+                  useIncomingVideoCallStore.getState().clearInvite(data.roomId);
+                  return;
+                }
+              }
+            } catch {
+              // Fall through and try to join — room create will fail closed if gone.
+            }
+            useIncomingVideoCallStore.getState().clearInvite(data.roomId);
+            router.push({
+              pathname: "/video-call",
+              params: {
+                roomId: data.roomId,
+                roomName: data.roomName || "Video Call",
+              },
+            });
+          })();
         } else if (data?.conversationId) {
           // DM notification — go to the conversation
           router.push({

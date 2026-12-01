@@ -241,6 +241,12 @@ export function EmbeddedVideoCallView({
   };
 
   const leave = async () => {
+    // Participant leave — do not tear down a shared chat session for others.
+    void api
+      .post(`/api/video/room/${encodeURIComponent(roomId)}/signal`, {
+        action: "leave",
+      })
+      .catch(() => {});
     try {
       await callRef.current?.leave();
     } finally {
