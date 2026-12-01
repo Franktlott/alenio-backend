@@ -236,7 +236,14 @@ dmsRouter.get("/", async (c) => {
   const conversations = await Promise.all(
     participations.map(async (p) => {
       const conv = p.conversation;
-      const lastMessage = conv.messages[0] ?? null;
+      const rawLastMessage = conv.messages[0] ?? null;
+      // After delete-for-me, preview only messages newer than this user's clear point.
+      const lastMessage =
+        p.clearedAt &&
+        rawLastMessage &&
+        rawLastMessage.createdAt <= p.clearedAt
+          ? null
+          : rawLastMessage;
 
       if (conv.isGroup) {
         const workspaceContext = await resolveGroupConversationContext(
@@ -775,7 +782,12 @@ dmsRouter.get("/:conversationId/messages/pin", async (c) => {
     return c.json({ error: { message: "Not found", code: "NOT_FOUND" } }, 404);
 
   const pins = await prisma.conversationPin.findMany({
-    where: { conversationId },
+    where: {
+      conversationId,
+      ...(participant.clearedAt
+        ? { directMessage: { createdAt: { gt: participant.clearedAt } } }
+        : {}),
+    },
     orderBy: [{ sortOrder: "asc" }, { pinnedAt: "asc" }],
     include: {
       directMessage: {
@@ -784,6 +796,7 @@ dmsRouter.get("/:conversationId/messages/pin", async (c) => {
           content: true,
           mediaUrl: true,
           mediaType: true,
+          createdAt: true,
           sender: { select: { id: true, name: true, image: true } },
         },
       },
@@ -1022,10 +1035,20 @@ dmsRouter.get("/:conversationId/messages", async (c) => {
     },
   } as const;
 
+  const clearedAt = participant.clearedAt;
+  const createdAtFilter =
+    beforeCreatedAt && clearedAt
+      ? { lt: beforeCreatedAt, gt: clearedAt }
+      : beforeCreatedAt
+        ? { lt: beforeCreatedAt }
+        : clearedAt
+          ? { gt: clearedAt }
+          : undefined;
+
   const messages = await prisma.directMessage.findMany({
     where: {
       conversationId,
-      ...(beforeCreatedAt ? { createdAt: { lt: beforeCreatedAt } } : {}),
+      ...(createdAtFilter ? { createdAt: createdAtFilter } : {}),
     },
     include: messageInclude,
     orderBy: { createdAt: "desc" },
@@ -1937,13 +1960,14 @@ dmsRouter.delete("/:conversationId", async (c) => {
       403,
     );
 
-  // 1:1 — hide from this user's inbox; the other person keeps the chat.
+  // 1:1 — hide from this user's inbox and cut history; the other person keeps theirs.
   if (!participant.conversation.isGroup) {
+    const now = new Date();
     await prisma.conversationParticipant.update({
       where: {
         conversationId_userId: { conversationId, userId: user.id },
       },
-      data: { hiddenAt: new Date() },
+      data: { hiddenAt: now, clearedAt: now },
     });
     return new Response(null, { status: 204 });
   }
@@ -1994,16 +2018,38 @@ dmsRouter.post("/unread-counts", async (c) => {
     lastReadMessages.map((m) => [m.id, m.createdAt]),
   );
 
+  const hiddenOrCleared = await prisma.conversationParticipant.findMany({
+    where: {
+      userId: user.id,
+      conversationId: { in: Object.keys(lastReadIds) },
+    },
+    select: { conversationId: true, hiddenAt: true, clearedAt: true },
+  });
+  const visibilityByConv = Object.fromEntries(
+    hiddenOrCleared.map((row) => [row.conversationId, row]),
+  );
+
   await Promise.all(
     Object.entries(lastReadIds).map(async ([convId, lastReadId]) => {
+      const visibility = visibilityByConv[convId];
+      if (!visibility || visibility.hiddenAt) {
+        counts[convId] = 0;
+        return;
+      }
       const afterDate: Date | null = lastReadId
         ? (lastReadMap[lastReadId] ?? null)
         : null;
+      const lowerBound =
+        visibility.clearedAt && afterDate
+          ? visibility.clearedAt > afterDate
+            ? visibility.clearedAt
+            : afterDate
+          : (visibility.clearedAt ?? afterDate);
       counts[convId] = await prisma.directMessage.count({
         where: {
           conversationId: convId,
           senderId: { not: user.id },
-          ...(afterDate ? { createdAt: { gt: afterDate } } : {}),
+          ...(lowerBound ? { createdAt: { gt: lowerBound } } : {}),
         },
       });
     }),

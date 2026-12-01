@@ -983,6 +983,7 @@ export function DmThread({
     mutationFn: () => api.delete(`/api/dms/${conversationId}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["dms"] });
+      queryClient.removeQueries({ queryKey: ["dm-messages", conversationId] });
       exitToInbox();
     },
     onError: (err: Error) => {
@@ -1982,7 +1983,7 @@ export function DmThread({
             <Text style={dmConfirmStyles.copy}>
               {isGroup
                 ? "This will permanently delete the group and all messages for everyone."
-                : "This removes the conversation from your inbox only. The other person keeps their copy."}
+                : "This removes the conversation from your inbox only. If it comes back, you’ll only see new messages — not the old ones. The other person keeps their full history."}
             </Text>
             <View style={dmConfirmStyles.actions}>
               <TouchableOpacity

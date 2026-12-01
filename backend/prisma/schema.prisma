@@ -1354,6 +1354,11 @@ model ConversationParticipant {
    * Cleared when they open the thread again or someone sends a new message.
    */
   hiddenAt       DateTime?
+  /**
+   * Messages at or before this time are hidden for this user only.
+   * Kept after the thread returns to the inbox so old history stays gone.
+   */
+  clearedAt      DateTime?
   conversation   Conversation                @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
