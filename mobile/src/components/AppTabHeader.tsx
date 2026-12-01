@@ -7,6 +7,7 @@ import {
   Pressable,
 } from "react-native";
 import { useQuery } from "@tanstack/react-query";
+import { usePathname, useRouter } from "expo-router";
 import { ChevronDown, Lock, Video } from "lucide-react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { HeaderActionPill } from "@/components/HeaderAddButton";
@@ -126,6 +127,9 @@ export function AppTabHeader({
   const restoreAllDismissed = useMeetingBannerStore(
     (state) => state.restoreAllDismissed,
   );
+  const router = useRouter();
+  const pathname = usePathname();
+  const onVideoCallScreen = pathname.includes("/video-call");
   const incomingInvite = useIncomingVideoCallStore((state) => state.invite);
   const incomingBannerVisible = useIncomingVideoCallStore(
     (state) => state.bannerVisible,
@@ -133,7 +137,8 @@ export function AppTabHeader({
   const restoreIncomingBanner = useIncomingVideoCallStore(
     (state) => state.restoreBanner,
   );
-  const showIncomingCallChip = !!incomingInvite && !incomingBannerVisible;
+  const showIncomingCallChip =
+    !!incomingInvite && !incomingBannerVisible && !onVideoCallScreen;
   const { data: teams = [] } = useQuery({
     queryKey: ["teams"],
     queryFn: () => api.get<Team[]>("/api/teams"),
@@ -363,10 +368,31 @@ export function AppTabHeader({
           <View style={[styles.sideSlot, styles.sideSlotEnd]}>
             {showIncomingCallChip ? (
               <Pressable
-                onPress={() => restoreIncomingBanner()}
+                onPress={() => {
+                  if (!incomingInvite) return;
+                  // Live call → join directly. Still-ringing → bring the banner back.
+                  if (incomingInvite.status === "active") {
+                    router.push({
+                      pathname: "/video-call",
+                      params: {
+                        roomId: incomingInvite.roomId,
+                        roomName:
+                          incomingInvite.roomName ||
+                          incomingInvite.callerName ||
+                          "Video Call",
+                      },
+                    });
+                    return;
+                  }
+                  restoreIncomingBanner();
+                }}
                 style={styles.meetingRecallButton}
                 accessibilityRole="button"
-                accessibilityLabel={`Show incoming call from ${incomingInvite?.callerName ?? "someone"}`}
+                accessibilityLabel={
+                  incomingInvite?.status === "active"
+                    ? `Join call with ${incomingInvite?.callerName ?? "someone"}`
+                    : `Show incoming call from ${incomingInvite?.callerName ?? "someone"}`
+                }
                 testID="header-incoming-video-call-button"
               >
                 <LinearGradient

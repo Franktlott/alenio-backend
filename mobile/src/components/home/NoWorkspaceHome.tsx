@@ -751,14 +751,14 @@ const styles = StyleSheet.create({
     left: 0,
   },
   insightCopy: {
-    maxWidth: "58%",
+    maxWidth: "72%",
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 12,
   },
-  /** Content-sized so the trophy sits beside the copy, not under empty purple. */
+  /** Leave room for the art, but keep titles like “what truly comes first?” readable. */
   insightCopyNarrow: {
-    maxWidth: "62%",
+    maxWidth: "78%",
     paddingTop: 14,
     paddingHorizontal: 14,
     paddingBottom: 14,
@@ -770,6 +770,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   insightHeaderCopy: {
+    flex: 1,
     flexShrink: 1,
     minWidth: 0,
     paddingTop: 1,

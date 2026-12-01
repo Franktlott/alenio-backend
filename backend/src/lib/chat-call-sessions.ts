@@ -156,6 +156,9 @@ function publishUpdated(view: ChatCallSessionView) {
     conversationId: view.conversationId,
     sessionId: view.id,
     roomId: view.roomId,
+    roomName: view.roomName,
+    callerName: view.initiatorName,
+    callerImage: view.initiatorImage,
     status: view.status,
     participantCount: view.participantCount,
     startedAt: view.startedAt.getTime(),
@@ -432,8 +435,9 @@ export async function getIncomingChatCallForUser(
   if (!session) return null;
   const view = await loadSessionView(db, session.id);
   if (!view || view.participantCount === 0) return null;
-  // Own outbound call is never an "incoming" invite for the starter.
-  if (view.initiatorId === userId) return null;
+  // Starter shouldn't get a ringing banner for their own outbound call —
+  // active still returns so the nav Join chip can stay available.
+  if (view.initiatorId === userId && view.status === "ringing") return null;
   return view;
 }
 

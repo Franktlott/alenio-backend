@@ -5,7 +5,9 @@ import {
   ActivityIndicator,
   StyleSheet,
 } from "react-native";
+import { CheckCircle2 } from "lucide-react-native";
 import type { Task } from "@/lib/types";
+import { EmptyState, tintInk } from "@/components/ui";
 import { TaskRow } from "./TaskRow";
 import { TasksEmptyState } from "./TasksEmptyState";
 import { colors, radii, space, surfaces, typography } from "@/theme";
@@ -130,7 +132,8 @@ export function TaskListCard({
   footer,
   raisedSections = false,
 }: Props) {
-  // Keep pinned schedule anchors (Today) even when that bucket is empty.
+  // Keep pinned schedule anchors (Today) even when that bucket is empty —
+  // but only when other sections still have work to show beside it.
   const sectionList =
     sections?.filter(
       (s) => s.tasks.length > 0 || s.id === "today",
@@ -138,10 +141,9 @@ export function TaskListCard({
   const taskCount = sectionList
     ? sectionList.reduce((sum, s) => sum + s.tasks.length, 0)
     : tasks.length;
-  const keepScheduleScaffold =
-    !!sectionList && sectionList.some((s) => s.id === "today");
 
-  if (!loading && !loadError && taskCount === 0 && !keepScheduleScaffold) {
+  // All clear: prefer the full empty state over a lonely "Today / 0" shell.
+  if (!loading && !loadError && taskCount === 0) {
     return (
       <View style={{ width: "100%" }}>
         <TasksEmptyState
@@ -279,19 +281,23 @@ export function TaskListCard({
                   selectedTaskId,
                 )
               ) : section.id === "today" ? (
-                <Text
-                  style={{
-                    paddingHorizontal: 4,
-                    paddingVertical: 10,
-                    fontSize: 12,
-                    lineHeight: 16,
-                    fontWeight: "500",
-                    color: WS.muted,
-                  }}
+                <EmptyState
                   testID="task-section-today-empty"
-                >
-                  Nothing due today
-                </Text>
+                  tint="mint"
+                  icon={
+                    <CheckCircle2
+                      size={18}
+                      color={tintInk("mint")}
+                      strokeWidth={2.2}
+                    />
+                  }
+                  title="Clear for today"
+                  body="Nothing is due right now."
+                  style={{
+                    paddingVertical: 18,
+                    paddingHorizontal: 8,
+                  }}
+                />
               ) : null}
             </View>
           </View>

@@ -23,6 +23,16 @@ type IncomingVideoCallState = {
   minimizeInvite: (roomId?: string) => void;
   /** Keep a live join chip after someone answers (no more banner). */
   markActive: (roomId?: string) => void;
+  /**
+   * Track a live call for the nav Join chip even if we never got a ring invite
+   * (e.g. opened the chat first, or missed the realtime invite).
+   */
+  trackActiveCall: (
+    invite: Omit<IncomingVideoCallInvite, "receivedAt" | "status"> & {
+      receivedAt?: number;
+      status?: "ringing" | "active";
+    },
+  ) => void;
   restoreBanner: () => void;
   /** Clear entirely (call ended / cancelled / expired). */
   clearInvite: (roomId?: string) => void;
@@ -64,6 +74,27 @@ export const useIncomingVideoCallStore = create<IncomingVideoCallState>(
       if (roomId && current.roomId !== roomId) return;
       set({
         invite: { ...current, status: "active" },
+        bannerVisible: false,
+      });
+    },
+    trackActiveCall: (invite) => {
+      const current = get().invite;
+      const receivedAt = invite.receivedAt ?? current?.receivedAt ?? Date.now();
+      set({
+        invite: {
+          inviteId: invite.inviteId ?? invite.sessionId ?? current?.inviteId,
+          sessionId: invite.sessionId ?? invite.inviteId ?? current?.sessionId,
+          roomId: invite.roomId,
+          roomName: invite.roomName || current?.roomName || "Video call",
+          callerName: invite.callerName || current?.callerName || "Someone",
+          conversationId: invite.conversationId ?? current?.conversationId,
+          participantCount: invite.participantCount ?? current?.participantCount,
+          startedAt: invite.startedAt ?? current?.startedAt,
+          expiresAt: invite.expiresAt ?? current?.expiresAt,
+          status: invite.status ?? "active",
+          receivedAt,
+        },
+        // Live call → chip only (full ringing banner is for call.invite).
         bannerVisible: false,
       });
     },

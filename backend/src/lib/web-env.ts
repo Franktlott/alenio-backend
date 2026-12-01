@@ -61,19 +61,25 @@ export function loadWebEnvFile(): EnvRecord | null {
 }
 
 export function applyEnvFromWeb(): void {
-  const web = loadWebEnvFile();
-  if (!web) return;
-
-  const isProdRuntime = process.env.NODE_ENV === "production";
-
-  const dbUrl = resolveDatabaseUrl(web, isProdRuntime);
-  if (dbUrl) {
-    process.env.DATABASE_URL = dbUrl;
+  // Chat QA / throwaway local DB: never clobber with web/.env Neon URLs.
+  const chatQaUrl = process.env.CHAT_QA_DATABASE_URL?.trim();
+  if (chatQaUrl) {
+    process.env.DATABASE_URL = chatQaUrl;
+  } else {
+    const web = loadWebEnvFile();
+    if (web) {
+      const isProdRuntime = process.env.NODE_ENV === "production";
+      const dbUrl = resolveDatabaseUrl(web, isProdRuntime);
+      if (dbUrl) {
+        process.env.DATABASE_URL = dbUrl;
+      }
+    }
   }
 
   // Optional: allow OPENAI_API_KEY in web/.env for local dev (never commit web/.env).
   if (!process.env.OPENAI_API_KEY?.trim()) {
-    const openAi = web.OPENAI_API_KEY?.trim();
+    const web = loadWebEnvFile();
+    const openAi = web?.OPENAI_API_KEY?.trim();
     if (openAi) process.env.OPENAI_API_KEY = openAi;
   }
 }

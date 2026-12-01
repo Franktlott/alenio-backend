@@ -1,0 +1,23 @@
+# Opens Chat tab and asserts inbox surface.
+# Requires Alenio installed on the simulator (com.vibecode.alenio-9iqp9v).
+appId: com.vibecode.alenio-9iqp9v
+---
+- launchApp:
+    clearState: false
+- extendedWaitUntil:
+    visible:
+      id: "chat-screen"
+    timeout: 45000
+    optional: true
+- tapOn:
+    id: "chat-screen"
+    optional: true
+# Fall back: tab label if testID not in current screen tree yet
+- tapOn:
+    text: "Chat"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "chat-screen"
+    timeout: 20000
+- takeScreenshot: maestro-chat-open

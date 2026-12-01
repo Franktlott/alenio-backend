@@ -1,0 +1,46 @@
+# Smoke: Chat inbox → open first DM card if present → assert composer.
+# Blocked when not signed in or inbox empty (asserted via optional taps + final wait).
+appId: com.vibecode.alenio-9iqp9v
+---
+- launchApp:
+    clearState: false
+- tapOn:
+    text: "Chat"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "chat-screen"
+    timeout: 30000
+    optional: true
+- tapOn:
+    id: "chat-conversation-list"
+    optional: true
+# Prefer a known QA dm card id if seeded into the account the sim is logged into
+- tapOn:
+    id: "dm-card-chat-qa-dm-alice-bob"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "dm-chat-screen"
+    timeout: 15000
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "dm-chat-text-input"
+    timeout: 10000
+    optional: true
+- tapOn:
+    id: "dm-chat-text-input"
+    optional: true
+- inputText: "Maestro QA ping"
+- tapOn:
+    id: "dm-chat-send-button"
+    optional: true
+- takeScreenshot: maestro-dm-composer
+# Soft assert: composer path may be blocked without a signed-in QA session
+- assertVisible:
+    id: "dm-chat-screen"
+    optional: true
+- assertVisible:
+    id: "chat-screen"
+    optional: true

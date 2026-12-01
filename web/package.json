@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2e": "playwright test",
+    "test:e2e:visible": "CHAT_QA_HEADED=1 playwright test --headed",
+    "test:e2e:report": "playwright show-report ../tmp/chat-qa/playwright-report"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.0",
@@ -26,6 +29,7 @@
     "react-router-dom": "^7.6.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.10",

@@ -12,6 +12,7 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test:seneca-focus": "bun test src/lib/seneca-focus-presentation.test.ts",
+    "test:chat": "bun test src/lib/new-dm-discovery.test.ts src/lib/call-audio-nudge.test.ts src/lib/video-meeting-join.test.ts src/lib/video-meeting-experience.test.ts",
     "postinstall": "patch-package"
   },
   "dependencies": {

@@ -364,7 +364,18 @@ function RootLayoutNav() {
           }
           return;
         }
-        useIncomingVideoCallStore.getState().markActive(event.roomId);
+        // Keep a nav Join chip for live calls (even if the ring invite was missed).
+        useIncomingVideoCallStore.getState().trackActiveCall({
+          inviteId: event.sessionId,
+          sessionId: event.sessionId,
+          roomId: event.roomId,
+          roomName: event.roomName || "Video call",
+          callerName: event.callerName || "Someone",
+          conversationId: event.conversationId,
+          participantCount: event.participantCount,
+          startedAt: event.startedAt,
+          status: "active",
+        });
         if (event.conversationId) {
           queryClient.invalidateQueries({
             queryKey: ["chat-call-active", event.conversationId],
@@ -393,7 +404,23 @@ function RootLayoutNav() {
         expiresAt: number;
       } | null>("/api/video/calls/incoming")
       .then((invite) => {
-        if (invite?.roomId) applyIncoming(invite);
+        if (!invite?.roomId) return;
+        // Active resume → nav chip. Ringing resume → full banner.
+        if (invite.status === "active") {
+          useIncomingVideoCallStore.getState().trackActiveCall({
+            inviteId: invite.id,
+            sessionId: invite.id,
+            roomId: invite.roomId,
+            roomName: invite.roomName,
+            callerName: invite.callerName,
+            conversationId: invite.conversationId ?? undefined,
+            status: "active",
+            receivedAt: invite.createdAt,
+            expiresAt: invite.expiresAt,
+          });
+          return;
+        }
+        applyIncoming(invite);
       })
       .catch(() => {});
 

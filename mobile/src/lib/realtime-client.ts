@@ -88,6 +88,9 @@ export type RealtimeCallUpdatedEvent = {
   conversationId: string;
   sessionId: string;
   roomId: string;
+  roomName?: string;
+  callerName?: string;
+  callerImage?: string | null;
   status: "ringing" | "active" | "pending_end" | "ended";
   participantCount: number;
   startedAt: number;

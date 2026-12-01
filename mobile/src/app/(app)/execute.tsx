@@ -5578,35 +5578,24 @@ export default function TasksScreen() {
                       emptyWelcome={false}
                       emptyTitle={
                         taskSearchQuery.trim()
-                          ? "No tasks"
+                          ? "No tasks found"
                           : filters.statusTab === "archived"
-                            ? "No archived tasks"
-                            : filters.statusTab === "completed"
-                              ? "Nothing completed"
-                              : filters.dueDate === "calendar_day"
-                                ? "No active tasks"
-                                : "No tasks yet"
-                      }
-                      emptyAccentTitle={
-                        taskSearchQuery.trim()
-                          ? "found."
-                          : filters.statusTab === "archived"
-                            ? "yet."
+                            ? "No archived tasks yet"
                             : filters.statusTab === "completed"
                               ? filters.dueDate === "calendar_day"
-                                ? "for this day."
-                                : "yet."
+                                ? "Nothing completed for this day"
+                                : "Nothing completed yet"
                               : filters.dueDate === "calendar_day"
-                                ? "for this day."
-                                : "caught up."
+                                ? "No active tasks for this day"
+                                : "Clear for today"
                       }
+                      emptyAccentTitle={undefined}
                       emptySubtitle={
                         taskSearchQuery.trim()
                           ? "Try a different task name or adjust your filters."
                           : filters.statusTab === "archived"
                             ? "Completed tasks move here after 30 days."
-                                : filters.dueDate === "calendar_day" &&
-                                    selectedDay
+                            : filters.dueDate === "calendar_day" && selectedDay
                               ? "Try viewing upcoming tasks or adjust your filters."
                               : filters.statusTab === "completed"
                                 ? "Completed work from the last 30 days shows here."
@@ -5616,7 +5605,7 @@ export default function TasksScreen() {
                                     ? "No one on the team has a task here yet."
                                     : typeof filters.assignedTo === "object"
                                       ? `Nothing is assigned to ${filters.assignedTo.memberName}.`
-                                      : "Nothing matches this filter."
+                                      : "Nothing is due right now. Add a task when you're ready."
                       }
                       emptyActionLabel={
                         !taskSearchQuery.trim() &&

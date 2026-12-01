@@ -501,7 +501,8 @@ export function DmThread({
       queryClient.setQueryData([...activeCallQueryKey], {
         sessionId: event.sessionId,
         roomId: event.roomId,
-        roomName: incomingInvite?.roomName || "Video call",
+        roomName:
+          event.roomName || incomingInvite?.roomName || "Video call",
         status: event.status,
         participantCount: event.participantCount,
         startedAt: new Date(event.startedAt).toISOString(),
@@ -513,7 +514,8 @@ export function DmThread({
     };
   }, [conversationId, incomingInvite?.roomName, queryClient]);
 
-  // Incoming ring only — live calls use the in-chat banner Join (one CTA).
+  // Incoming ring only in the thread header — live calls use the in-chat banner
+  // here, and the global nav chip outside the thread.
   const showIncomingCallChip = hasIncomingCallForThread && !activeChatCall;
   const draftRecipientId = recipientId.trim();
   const isDraftThread = !conversationId && draftRecipientId.length > 0;
@@ -702,6 +704,28 @@ export function DmThread({
     recipientImage,
     recipientName,
   ]);
+
+  // Keep the global nav Join chip in sync when this thread has a live call.
+  useEffect(() => {
+    if (!activeChatCall || !conversationId) return;
+    useIncomingVideoCallStore.getState().trackActiveCall({
+      inviteId: activeChatCall.sessionId,
+      sessionId: activeChatCall.sessionId,
+      roomId: activeChatCall.roomId,
+      roomName: activeChatCall.roomName || "Video call",
+      callerName: headerUser.name || incomingInvite?.callerName || "Someone",
+      conversationId,
+      participantCount: activeChatCall.participantCount,
+      startedAt: new Date(activeChatCall.startedAt).getTime(),
+      status: "active",
+    });
+  }, [
+    activeChatCall,
+    conversationId,
+    headerUser.name,
+    incomingInvite?.callerName,
+  ]);
+
   const groupImageUri = isGroup ? resolveUserImageUrl(headerUser.image) : null;
   const mentionableUsers = (currentConversation?.participants ?? [])
     .filter((p) => p.id !== currentUserId)

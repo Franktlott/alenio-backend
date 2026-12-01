@@ -73,9 +73,13 @@ export function IncomingVideoCallBanner() {
 
   useEffect(() => {
     if (!invite || onVideoCallScreen) {
-      if (invite && onVideoCallScreen) clearInvite(invite.roomId);
+      // On the call screen, hide the banner/chip — but keep tracking so Join
+      // returns in the nav after they leave the call UI (while still live).
+      if (invite && onVideoCallScreen) minimizeInvite(invite.roomId);
       return;
     }
+    // Active calls stay as the nav chip only — no auto ringing banner.
+    if (invite.status === "active") return;
     const minimizeTimer = setTimeout(() => {
       minimizeInvite(invite.roomId);
     }, AUTO_MINIMIZE_MS);

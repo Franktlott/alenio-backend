@@ -10,3 +10,6 @@ node_modules
 .firebase/
 
 /mobile/.env
+
+# Chat QA E2E artifacts
+tmp/chat-qa/

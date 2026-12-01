@@ -28,10 +28,21 @@ function createMemoryDb() {
     isGroup: false,
     participants: [{ userId: "alice" }, { userId: "bob" }],
   });
+  conversations.set("conv-group", {
+    id: "conv-group",
+    name: "Trio",
+    isGroup: true,
+    participants: [
+      { userId: "alice" },
+      { userId: "bob" },
+      { userId: "carol" },
+    ],
+  });
 
   const users: Record<string, Row> = {
     alice: { id: "alice", name: "Alice", image: null },
     bob: { id: "bob", name: "Bob", image: null },
+    carol: { id: "carol", name: "Carol", image: null },
   };
 
   const db = {
@@ -224,6 +235,9 @@ function createMemoryDb() {
         claims.set(key, data);
         return data;
       },
+      count: async ({ where }: { where: { sessionId: string } }) =>
+        [...claims.values()].filter((c) => c.sessionId === where.sessionId)
+          .length,
     },
     directMessage: {
       create: async ({ data }: { data: Row }) => {
@@ -424,5 +438,80 @@ describe("chat-call-sessions", () => {
     expect(ended?.status).toBe("ended");
     expect(ended?.id).toBe(created.session.id);
     expect(await getLiveChatCallForConversation("conv-1", db)).toBeNull();
+  });
+
+  test("concurrent joinOrCreate yields one live session", async () => {
+    const db = createMemoryDb();
+    const [a, b] = await Promise.all([
+      joinOrCreateChatCallSession({
+        conversationId: "conv-1",
+        userId: "alice",
+        displayName: "Alice",
+        db,
+      }),
+      joinOrCreateChatCallSession({
+        conversationId: "conv-1",
+        userId: "bob",
+        displayName: "Bob",
+        db,
+      }),
+    ]);
+    expect(a.session.id).toBe(b.session.id);
+    expect(db._sessions.size).toBe(1);
+    const createdCount = [a, b].filter((r) => r.created).length;
+    expect(createdCount).toBe(1);
+    // Notify only from the create path (one set of claims).
+    expect(db._claims.size).toBeGreaterThanOrEqual(1);
+    expect(a.notifiedUserIds.length + b.notifiedUserIds.length).toBeLessThanOrEqual(
+      2,
+    );
+  });
+
+  test("group call notifies each peer once", async () => {
+    const db = createMemoryDb();
+    const created = await joinOrCreateChatCallSession({
+      conversationId: "conv-group",
+      userId: "alice",
+      displayName: "Alice",
+      db,
+    });
+    expect(created.created).toBe(true);
+    expect(created.notifiedUserIds.sort()).toEqual(["bob", "carol"]);
+    expect(db._claims.size).toBe(2);
+
+    const bob = await joinOrCreateChatCallSession({
+      conversationId: "conv-group",
+      userId: "bob",
+      displayName: "Bob",
+      db,
+    });
+    expect(bob.created).toBe(false);
+    expect(bob.notifiedUserIds).toEqual([]);
+    expect(bob.session.id).toBe(created.session.id);
+    expect(db._claims.size).toBe(2);
+  });
+
+  test("force end then new session may notify again", async () => {
+    const db = createMemoryDb();
+    const first = await joinOrCreateChatCallSession({
+      conversationId: "conv-1",
+      userId: "alice",
+      displayName: "Alice",
+      db,
+    });
+    await forceEndChatCallSession({
+      roomId: "conv-1",
+      userId: "alice",
+      db,
+    });
+    const second = await joinOrCreateChatCallSession({
+      conversationId: "conv-1",
+      userId: "alice",
+      displayName: "Alice",
+      db,
+    });
+    expect(second.created).toBe(true);
+    expect(second.session.id).not.toBe(first.session.id);
+    expect(second.notifiedUserIds).toEqual(["bob"]);
   });
 });
