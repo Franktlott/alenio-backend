@@ -1349,6 +1349,11 @@ model ConversationParticipant {
   conversationId String
   userId         String
   role           ConversationParticipantRole @default(member)
+  /**
+   * When set, this conversation is hidden from the user's inbox (delete-for-me).
+   * Cleared when they open the thread again or someone sends a new message.
+   */
+  hiddenAt       DateTime?
   conversation   Conversation                @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
 

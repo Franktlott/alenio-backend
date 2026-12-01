@@ -987,7 +987,7 @@ export function DmThread({
     },
     onError: (err: Error) => {
       toast({
-        title: err.message || "Could not delete group",
+        title: err.message || "Could not delete conversation",
         preset: "error",
       });
     },
@@ -1982,7 +1982,7 @@ export function DmThread({
             <Text style={dmConfirmStyles.copy}>
               {isGroup
                 ? "This will permanently delete the group and all messages for everyone."
-                : "This will permanently delete this conversation for both you and the other person."}
+                : "This removes the conversation from your inbox only. The other person keeps their copy."}
             </Text>
             <View style={dmConfirmStyles.actions}>
               <TouchableOpacity

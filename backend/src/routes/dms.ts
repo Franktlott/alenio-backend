@@ -98,7 +98,7 @@ dmsRouter.get("/", async (c) => {
   const user = c.get("user")!;
 
   const participations = await prisma.conversationParticipant.findMany({
-    where: { userId: user.id },
+    where: { userId: user.id, hiddenAt: null },
     include: {
       conversation: {
         include: {
@@ -395,6 +395,15 @@ dmsRouter.post("/find-or-create", async (c) => {
     include: includeShape,
   });
   if (byKey && !byKey.isGroup) {
+    // Opening the thread again restores it after delete-for-me.
+    await prisma.conversationParticipant.updateMany({
+      where: {
+        conversationId: byKey.id,
+        userId: user.id,
+        hiddenAt: { not: null },
+      },
+      data: { hiddenAt: null },
+    });
     return formatDm(byKey, threadMessagingStatus);
   }
 
@@ -412,6 +421,14 @@ dmsRouter.post("/find-or-create", async (c) => {
   });
 
   if (existing) {
+    await prisma.conversationParticipant.updateMany({
+      where: {
+        conversationId: existing.id,
+        userId: user.id,
+        hiddenAt: { not: null },
+      },
+      data: { hiddenAt: null },
+    });
     if (!existing.dmPairKey) {
       try {
         await prisma.conversation.update({
@@ -1138,6 +1155,12 @@ dmsRouter.post("/:conversationId/messages", async (c) => {
   await prisma.conversation.update({
     where: { id: conversationId },
     data: { updatedAt: new Date() },
+  });
+
+  // A new message brings the thread back for anyone who hid it (delete-for-me).
+  await prisma.conversationParticipant.updateMany({
+    where: { conversationId, hiddenAt: { not: null } },
+    data: { hiddenAt: null },
   });
 
   publishDmMessageCreated({
@@ -1900,7 +1923,9 @@ dmsRouter.post("/:conversationId/leave", async (c) => {
   return new Response(null, { status: 204 });
 });
 
-// DELETE /api/dms/:conversationId — delete entire conversation for all participants
+// DELETE /api/dms/:conversationId
+// - Direct chats: hide for the current user only (delete-for-me)
+// - Groups: owner may still permanently delete for everyone
 dmsRouter.delete("/:conversationId", async (c) => {
   const user = c.get("user")!;
   const { conversationId } = c.req.param();
@@ -1912,7 +1937,18 @@ dmsRouter.delete("/:conversationId", async (c) => {
       403,
     );
 
-  if (participant.conversation.isGroup && !canDeleteGroup(participant.role)) {
+  // 1:1 — hide from this user's inbox; the other person keeps the chat.
+  if (!participant.conversation.isGroup) {
+    await prisma.conversationParticipant.update({
+      where: {
+        conversationId_userId: { conversationId, userId: user.id },
+      },
+      data: { hiddenAt: new Date() },
+    });
+    return new Response(null, { status: 204 });
+  }
+
+  if (!canDeleteGroup(participant.role)) {
     return c.json(
       {
         error: {
