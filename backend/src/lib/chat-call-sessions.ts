@@ -424,15 +424,17 @@ export async function getIncomingChatCallForUser(
   const session = await db.chatCallSession.findFirst({
     where: {
       conversationId: { in: conversationIds },
-      status: { in: [...LIVE_CHAT_CALL_STATUSES] },
-      // Prefer ringing first for banner UX.
+      // Empty-room grace is not an incoming ring.
+      status: { in: ["ringing", "active"] },
     },
     orderBy: [{ status: "asc" }, { startedAt: "desc" }],
   });
   if (!session) return null;
-  // Don't treat yourself as "incoming" if you're the only present participant
-  // and status is active — still return so resume can restore banner/chip.
-  return loadSessionView(db, session.id);
+  const view = await loadSessionView(db, session.id);
+  if (!view || view.participantCount === 0) return null;
+  // Own outbound call is never an "incoming" invite for the starter.
+  if (view.initiatorId === userId) return null;
+  return view;
 }
 
 /**
@@ -580,31 +582,11 @@ export async function joinOrCreateChatCallSession(input: {
       publishEnded(view, "joined");
     }
 
-    // Recovery: create path crashed after insert before notify — initiator re-ring
-    // should still deliver the one call-started push.
-    let recoveredNotify: string[] = [];
-    if (input.userId === existing.initiatorId) {
-      const claimCount = await db.chatCallNotifyClaim.count({
-        where: { sessionId: existing.id },
-      });
-      if (claimCount === 0) {
-        recoveredNotify = await notifyChatCallPeers({
-          db,
-          session: view,
-          recipientIds,
-          displayName: input.displayName,
-          callerImage: input.callerImage,
-        });
-        if (recoveredNotify.length > 0) {
-          publishInvite(view);
-        }
-      }
-    }
-
+    // Existing live session — never push/invite again (leave→rejoin stays quiet).
     return {
       session: view,
       created: false,
-      notifiedUserIds: recoveredNotify,
+      notifiedUserIds: [],
     };
   }
 
@@ -761,7 +743,12 @@ export async function leaveChatCallSession(input: {
   });
   scheduleFinalize(session.id, db, CHAT_CALL_GRACE_MS + 50);
   const view = await loadSessionView(db, session.id);
-  if (view) publishUpdated(view);
+  if (view) {
+    // Empty-room grace is silent: drop ringing banners/chips. Do not push again.
+    // Session stays live server-side so a quick reconnect can rejoin without a new ring.
+    publishEnded(view, "left");
+    publishUpdated(view);
+  }
   return { session: view, left: true, pendingEnd: true, ended: false };
 }
 

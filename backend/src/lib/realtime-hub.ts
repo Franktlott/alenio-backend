@@ -90,7 +90,7 @@ export type CallEndedEvent = {
   channel: "call";
   roomId: string;
   inviteId: string;
-  reason: "cancelled" | "ended" | "joined" | "expired";
+  reason: "cancelled" | "ended" | "joined" | "expired" | "left";
 };
 
 export type CallUpdatedEvent = {

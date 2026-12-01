@@ -486,7 +486,11 @@ export function DmThread({
     const off = realtimeClient.onCallEvent((event) => {
       if (event.type !== "call.updated") return;
       if (event.conversationId !== conversationId) return;
-      if (event.status === "ended") {
+      if (
+        event.status === "ended" ||
+        event.status === "pending_end" ||
+        event.participantCount <= 0
+      ) {
         queryClient.setQueryData([...activeCallQueryKey], null);
         queryClient.invalidateQueries({
           queryKey: ["dm-messages", conversationId],
@@ -509,9 +513,8 @@ export function DmThread({
     };
   }, [conversationId, incomingInvite?.roomName, queryClient]);
 
-  // Live/incoming calls replace the plain camcorder with a join chip.
-  const showIncomingCallChip =
-    hasIncomingCallForThread || !!activeChatCall;
+  // Incoming ring only — live calls use the in-chat banner Join (one CTA).
+  const showIncomingCallChip = hasIncomingCallForThread && !activeChatCall;
   const draftRecipientId = recipientId.trim();
   const isDraftThread = !conversationId && draftRecipientId.length > 0;
   const [input, setInput] = useState("");

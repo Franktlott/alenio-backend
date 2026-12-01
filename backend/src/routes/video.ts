@@ -129,11 +129,15 @@ videoRouter.post("/daily-webhook", async (c) => {
       eventType === "meeting.ended" ||
       eventType.includes("room.ended")
     ) {
-      await forceEndChatCallSession({
-        roomId,
-        userId: userId || "daily-webhook",
-        reason: "ended",
-      });
+      // Chat calls use leave + 30s empty grace. Daily ending the media room must
+      // not force-end the session — that caused a fresh ring/push on reconnect.
+      if (userId) {
+        await touchChatCallParticipant({
+          roomId,
+          userId,
+          present: false,
+        });
+      }
     }
   } catch (err) {
     console.error("[video] daily-webhook error", err);
@@ -482,7 +486,10 @@ videoRouter.get("/calls/active", async (c) => {
     return c.json({ error: { message: "Not found", code: "NOT_FOUND" } }, 404);
   }
   const session = await getLiveChatCallForConversation(conversationId);
-  if (!session) return c.json({ data: null });
+  // Empty-room grace stays joinable server-side but should not show a Join banner.
+  if (!session || session.participantCount === 0 || session.status === "pending_end") {
+    return c.json({ data: null });
+  }
   return c.json({ data: serializeChatCallSession(session) });
 });
 

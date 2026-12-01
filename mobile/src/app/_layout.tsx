@@ -342,13 +342,22 @@ function RootLayoutNav() {
         return;
       }
       if (event.type === "call.updated") {
-        if (event.status === "ended") {
+        if (event.status === "ended" || event.status === "pending_end") {
           useIncomingVideoCallStore.getState().clearInvite(event.roomId);
           queryClient.invalidateQueries({ queryKey: ["dms"] });
           if (event.conversationId) {
             queryClient.invalidateQueries({
               queryKey: ["dm-messages", event.conversationId],
             });
+            queryClient.invalidateQueries({
+              queryKey: ["chat-call-active", event.conversationId],
+            });
+          }
+          return;
+        }
+        if (event.participantCount <= 0) {
+          useIncomingVideoCallStore.getState().clearInvite(event.roomId);
+          if (event.conversationId) {
             queryClient.invalidateQueries({
               queryKey: ["chat-call-active", event.conversationId],
             });
@@ -368,6 +377,7 @@ function RootLayoutNav() {
         useIncomingVideoCallStore.getState().markActive(event.roomId);
         return;
       }
+      // left / cancelled / ended / expired — drop ringing UI (no second invite).
       useIncomingVideoCallStore.getState().clearInvite(event.roomId);
     });
 

@@ -361,6 +361,20 @@ describe("chat-call-sessions", () => {
     expect(left.session?.status).toBe("pending_end");
     expect(CHAT_CALL_GRACE_MS).toBe(30_000);
 
+    // Starter reconnect during grace — same session, no second push/invite.
+    const aliceBack = await joinOrCreateChatCallSession({
+      conversationId: "conv-1",
+      userId: "alice",
+      displayName: "Alice",
+      db,
+    });
+    expect(aliceBack.created).toBe(false);
+    expect(aliceBack.notifiedUserIds).toEqual([]);
+    expect(aliceBack.session.id).toBe(created.session.id);
+    expect(db._claims.size).toBe(1);
+
+    await leaveChatCallSession({ roomId: "conv-1", userId: "alice", db });
+
     const rejoined = await joinOrCreateChatCallSession({
       conversationId: "conv-1",
       userId: "bob",
@@ -368,6 +382,7 @@ describe("chat-call-sessions", () => {
       db,
     });
     expect(rejoined.created).toBe(false);
+    expect(rejoined.notifiedUserIds).toEqual([]);
     expect(rejoined.session.status).toBe("active");
     expect(rejoined.session.id).toBe(created.session.id);
 
