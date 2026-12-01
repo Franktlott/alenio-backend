@@ -344,9 +344,23 @@ function RootLayoutNav() {
       if (event.type === "call.updated") {
         if (event.status === "ended") {
           useIncomingVideoCallStore.getState().clearInvite(event.roomId);
+          queryClient.invalidateQueries({ queryKey: ["dms"] });
+          if (event.conversationId) {
+            queryClient.invalidateQueries({
+              queryKey: ["dm-messages", event.conversationId],
+            });
+            queryClient.invalidateQueries({
+              queryKey: ["chat-call-active", event.conversationId],
+            });
+          }
           return;
         }
         useIncomingVideoCallStore.getState().markActive(event.roomId);
+        if (event.conversationId) {
+          queryClient.invalidateQueries({
+            queryKey: ["chat-call-active", event.conversationId],
+          });
+        }
         return;
       }
       // Someone answered — keep a join chip, drop the banner. True hang-up clears.
@@ -377,7 +391,7 @@ function RootLayoutNav() {
       offCall();
       realtimeClient.unsubscribe([channel]);
     };
-  }, [hasBackendSession, currentUserId]);
+  }, [hasBackendSession, currentUserId, queryClient]);
 
   useEffect(() => {
     if (!hasBackendSession) return;

@@ -491,6 +491,7 @@ export function DmThread({
         queryClient.invalidateQueries({
           queryKey: ["dm-messages", conversationId],
         });
+        queryClient.invalidateQueries({ queryKey: ["dms"] });
         return;
       }
       queryClient.setQueryData([...activeCallQueryKey], {

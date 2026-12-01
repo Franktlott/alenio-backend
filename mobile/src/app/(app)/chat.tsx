@@ -740,9 +740,11 @@ export default function ChatScreen() {
         ? formatConversationTime(conv.updatedAt)
         : "";
     const messagePreview = lastMsg
-      ? `${lastMsg.sender.id === session?.user?.id ? "You" : (lastMsg.sender.name?.trim().split(/\s+/)[0] || "Someone")}: ${
-          lastMsg.content?.trim() || "Attachment"
-        }`
+      ? lastMsg.mediaType === "call"
+        ? lastMsg.content?.trim() || "Video call"
+        : `${lastMsg.sender.id === session?.user?.id ? "You" : (lastMsg.sender.name?.trim().split(/\s+/)[0] || "Someone")}: ${
+            lastMsg.content?.trim() || "Attachment"
+          }`
       : "No messages yet";
     const rowPreview =
       isGroup && groupWorkspace

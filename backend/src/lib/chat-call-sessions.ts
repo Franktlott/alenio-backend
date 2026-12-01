@@ -6,6 +6,7 @@ import {
   dmRealtimeKey,
   publishDmMessageCreated,
   publishRealtime,
+  publishUserInboxUpdated,
   userRealtimeKey,
   type CallEndedEvent,
   type CallInviteEvent,
@@ -64,7 +65,8 @@ function formatCallHistoryContent(input: {
   if (input.status === "pending_end") {
     return "Video call ending…";
   }
-  return `${input.initiatorName} started a video call`;
+  // Neutral copy — "started a video call" reads like a live invite in the inbox.
+  return "Video call";
 }
 
 async function loadSessionView(
@@ -197,23 +199,57 @@ async function upsertPresentParticipant(
   });
 }
 
+async function conversationParticipantIds(
+  db: Db,
+  conversationId: string,
+): Promise<string[]> {
+  const rows = await db.conversationParticipant.findMany({
+    where: { conversationId },
+    select: { userId: true },
+  });
+  return rows.map((r) => r.userId);
+}
+
 async function ensureHistoryMessage(
   db: Db,
   view: ChatCallSessionView,
 ): Promise<string | null> {
+  const content = formatCallHistoryContent({
+    status: view.status,
+    initiatorName: view.initiatorName,
+    durationSec: view.durationSec,
+  });
+
   if (view.historyMessageId) {
-    await db.directMessage.update({
+    const message = await db.directMessage.update({
       where: { id: view.historyMessageId },
       data: {
-        content: formatCallHistoryContent({
-          status: view.status,
-          initiatorName: view.initiatorName,
-          durationSec: view.durationSec,
-        }),
+        content,
         mediaType: "call",
         mediaUrl: view.id,
       },
+      include: {
+        sender: { select: { id: true, name: true, email: true, image: true } },
+        reactions: true,
+      },
     });
+
+    await db.conversation.update({
+      where: { id: view.conversationId },
+      data: { updatedAt: new Date() },
+    });
+
+    // Refresh open threads + inbox preview (no push).
+    publishDmMessageCreated({
+      conversationId: view.conversationId,
+      message,
+    });
+    const audience = await conversationParticipantIds(db, view.conversationId);
+    publishUserInboxUpdated(audience, {
+      kind: "dm",
+      conversationId: view.conversationId,
+    });
+
     return view.historyMessageId;
   }
 
@@ -222,11 +258,7 @@ async function ensureHistoryMessage(
       id: randomUUID(),
       conversationId: view.conversationId,
       senderId: view.initiatorId,
-      content: formatCallHistoryContent({
-        status: view.status,
-        initiatorName: view.initiatorName,
-        durationSec: view.durationSec,
-      }),
+      content,
       mediaType: "call",
       mediaUrl: view.id,
     },
@@ -250,6 +282,11 @@ async function ensureHistoryMessage(
   publishDmMessageCreated({
     conversationId: view.conversationId,
     message,
+  });
+  const audience = await conversationParticipantIds(db, view.conversationId);
+  publishUserInboxUpdated(audience, {
+    kind: "dm",
+    conversationId: view.conversationId,
   });
 
   return message.id;

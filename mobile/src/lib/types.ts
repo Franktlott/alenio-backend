@@ -417,6 +417,7 @@ export interface Conversation {
   lastMessage: {
     id: string;
     content: string;
+    mediaType?: "image" | "video" | "call" | null;
     createdAt: string;
     sender: { id: string; name: string };
   } | null;
