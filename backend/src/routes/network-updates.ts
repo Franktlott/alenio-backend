@@ -2,10 +2,13 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
 import { auth } from "../auth";
-import { parseOwnedStorageObjectFromUrl } from "../lib/firebase-storage";
+import {
+  deletePostMediaFromActivityMetadata,
+  parseOwnedStorageObjectFromUrl,
+} from "../lib/firebase-storage";
 import {
   canAccessNetworkPost,
-  isOwnedGenericUploadPath,
+  isOwnedPostMediaUploadPath,
   isValidReactionEmoji,
   visibleNetworkAuthorCutoffs,
 } from "../lib/network-updates-policy";
@@ -378,11 +381,11 @@ networkUpdatesRouter.post(
       c.req.valid("json");
     if (imageUrl) {
       const object = parseOwnedStorageObjectFromUrl(imageUrl);
-      if (!object || !isOwnedGenericUploadPath(user.id, object.objectPath)) {
+      if (!object || !isOwnedPostMediaUploadPath(user.id, object.objectPath)) {
         return c.json(
           {
             error: {
-              message: "Upload the photo before adding it.",
+              message: "Upload the photo or video before adding it.",
               code: "VALIDATION_ERROR",
             },
           },
@@ -457,6 +460,7 @@ networkUpdatesRouter.delete("/:activityId", async (c) => {
   const activity = await loadAccessiblePost(user.id, c.req.param("activityId"));
   if (!activity || activity.userId !== user.id) return notFound(c, "Network update");
 
+  await deletePostMediaFromActivityMetadata(activity.metadata);
   await prisma.teamActivity.delete({ where: { id: activity.id } });
   return c.body(null, 204);
 });

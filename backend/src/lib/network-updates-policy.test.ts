@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   canAccessNetworkPost,
   isOwnedGenericUploadPath,
+  isOwnedPostMediaUploadPath,
+  isOwnedUserPostUploadPath,
   isValidReactionEmoji,
   visibleNetworkAuthorCutoffs,
 } from "./network-updates-policy";
@@ -165,6 +167,14 @@ describe("network update image ownership", () => {
     expect(isOwnedGenericUploadPath("me", "users/me/uploads/123-photo.jpg")).toBe(true);
     expect(isOwnedGenericUploadPath("me", "users/other/uploads/123-photo.jpg")).toBe(false);
     expect(isOwnedGenericUploadPath("me", "users/me/profile/avatar")).toBe(false);
+  });
+
+  test("accepts durable user_post media and legacy generic uploads", () => {
+    expect(isOwnedUserPostUploadPath("me", "users/me/posts/123-clip.mp4")).toBe(true);
+    expect(isOwnedUserPostUploadPath("me", "users/me/uploads/123-clip.mp4")).toBe(false);
+    expect(isOwnedPostMediaUploadPath("me", "users/me/posts/123-clip.mp4")).toBe(true);
+    expect(isOwnedPostMediaUploadPath("me", "users/me/uploads/123-photo.jpg")).toBe(true);
+    expect(isOwnedPostMediaUploadPath("me", "users/other/posts/123-clip.mp4")).toBe(false);
   });
 });
 

@@ -156,7 +156,6 @@ function UpdatesFeedItem({
 
   const reactionMutation = useMutation({
     mutationFn: (emoji: string) => {
-      if (!canWrite) return Promise.resolve();
       return api.post(`/api/teams/${teamId}/activity/${item.id}/react`, {
         emoji,
       });
@@ -203,8 +202,9 @@ function UpdatesFeedItem({
     onOpenThread(item.id);
   };
 
-  const react = canWrite ? onOpenPicker : undefined;
-  const picker = canWrite && showPicker ? (
+  // Reactions/comments stay available on read-only workspaces; create/delete do not.
+  const react = onOpenPicker;
+  const picker = showPicker ? (
     <ActivityReactionRow
       activityId={item.id}
       reactions={item.reactions ?? {}}
@@ -217,6 +217,7 @@ function UpdatesFeedItem({
       tone="default"
     />
   ) : null;
+  const onToggleReaction = (emoji: string) => reactionMutation.mutate(emoji);
 
   return (
     <View>
@@ -225,9 +226,7 @@ function UpdatesFeedItem({
           item={item}
           currentUserId={currentUserId}
           onPressReact={react}
-          onToggleReaction={
-            canWrite ? (emoji) => reactionMutation.mutate(emoji) : undefined
-          }
+          onToggleReaction={onToggleReaction}
           onPressMore={onPressDelete}
           onPressComment={openThread}
           onPressReactions={openReactions}
@@ -239,9 +238,7 @@ function UpdatesFeedItem({
           item={item}
           currentUserId={currentUserId}
           onPressReact={react}
-          onToggleReaction={
-            canWrite ? (emoji) => reactionMutation.mutate(emoji) : undefined
-          }
+          onToggleReaction={onToggleReaction}
           onPressComment={openThread}
           onPressReactions={openReactions}
           commentCount={item.commentCount ?? 0}
@@ -252,9 +249,7 @@ function UpdatesFeedItem({
           item={item}
           currentUserId={currentUserId}
           onPressReact={react}
-          onToggleReaction={
-            canWrite ? (emoji) => reactionMutation.mutate(emoji) : undefined
-          }
+          onToggleReaction={onToggleReaction}
           onPressComment={openThread}
           onPressReactions={openReactions}
           commentCount={item.commentCount ?? 0}
@@ -265,9 +260,7 @@ function UpdatesFeedItem({
           item={item}
           currentUserId={currentUserId}
           onPressReact={react}
-          onToggleReaction={
-            canWrite ? (emoji) => reactionMutation.mutate(emoji) : undefined
-          }
+          onToggleReaction={onToggleReaction}
           onPressMore={onPressDelete}
           onPressComment={openThread}
           onPressReactions={openReactions}
@@ -285,9 +278,7 @@ function UpdatesFeedItem({
           currentUserId={currentUserId}
           onPressReactions={openReactions}
           onPressLike={react}
-          onToggleReaction={
-            canWrite ? (emoji) => reactionMutation.mutate(emoji) : undefined
-          }
+          onToggleReaction={onToggleReaction}
           onMore={react}
           onLongPress={react}
           onPressComment={openThread}

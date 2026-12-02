@@ -443,6 +443,7 @@ export default function HomeScreen() {
                     // Wide Home: Today fills the left column beside Insight + Explore.
                     fill={splitHome && !!weeklyInsight?.title}
                     variant="alenio"
+                    showWorkspace={teams.length >= 2}
                   />
                 ) : undefined
               }

@@ -517,6 +517,8 @@ export function DmThread({
   // Incoming ring only in the thread header — live calls use the in-chat banner
   // here, and the global nav chip outside the thread.
   const showIncomingCallChip = hasIncomingCallForThread && !activeChatCall;
+  // Hide the header camcorder while the in-chat Live video call banner is up.
+  const hideVideoHeaderForLiveBanner = !!activeChatCall;
   const draftRecipientId = recipientId.trim();
   const isDraftThread = !conversationId && draftRecipientId.length > 0;
   const [input, setInput] = useState("");
@@ -916,6 +918,7 @@ export function DmThread({
             mediaDraft.uri,
             mediaDraft.filename,
             mediaDraft.mimeType,
+            { purpose: "chat_media" },
           );
           nextPayload = {
             ...payload,
@@ -1124,6 +1127,7 @@ export function DmThread({
                 file.uri,
                 file.filename,
                 file.mimeType,
+                { purpose: "group_photo" },
               );
               updateGroupPhotoMutation.mutate(uploaded.url);
             } catch (err) {
@@ -1149,6 +1153,7 @@ export function DmThread({
                 file.uri,
                 file.filename,
                 file.mimeType,
+                { purpose: "group_photo" },
               );
               updateGroupPhotoMutation.mutate(uploaded.url);
             } catch (err) {
@@ -1513,73 +1518,77 @@ export function DmThread({
               )}
             </View>
           </Pressable>
-          <TouchableOpacity
-            testID={
-              showIncomingCallChip
-                ? "incoming-video-call-header-button"
-                : "start-video-call-button"
-            }
-            disabled={messagingDisabled && !showIncomingCallChip}
-            onPress={() => {
-              if (showIncomingCallChip && incomingInvite && !activeChatCall) {
-                // Join the live/incoming call directly (no second ring notify).
-                if (
-                  incomingInvite.status !== "active" &&
-                  incomingBannerVisible
-                ) {
-                  restoreIncomingBanner();
-                  return;
-                }
+          {hideVideoHeaderForLiveBanner ? null : (
+            <TouchableOpacity
+              testID={
+                showIncomingCallChip
+                  ? "incoming-video-call-header-button"
+                  : "start-video-call-button"
               }
-              // Active session or new start — same room id; join-or-create on Join.
-              router.push({
-                pathname: "/video-call",
-                params: {
-                  roomId:
-                    activeChatCall?.roomId ||
-                    incomingInvite?.roomId ||
-                    conversationId,
-                  roomName:
-                    activeChatCall?.roomName ||
-                    incomingInvite?.roomName ||
-                    `${headerUser.name ?? "Call"}`,
-                },
-              });
-            }}
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 10,
-              alignItems: "center",
-              justifyContent: "center",
-              opacity: messagingDisabled && !showIncomingCallChip ? 0.42 : 1,
-              backgroundColor: showIncomingCallChip ? "#064E3B" : "transparent",
-            }}
-            accessibilityLabel={
-              showIncomingCallChip
-                ? `Join call with ${incomingInvite?.callerName ?? "someone"}`
-                : "Start video call"
-            }
-          >
-            <Video
-              size={showIncomingCallChip ? 18 : 21}
-              color={showIncomingCallChip ? "#FFFFFF" : "#344054"}
-              strokeWidth={2.1}
-            />
-            {showIncomingCallChip ? (
-              <View
-                style={{
-                  position: "absolute",
-                  top: 5,
-                  right: 5,
-                  width: 6,
-                  height: 6,
-                  borderRadius: 3,
-                  backgroundColor: "#4ADE80",
-                }}
+              disabled={messagingDisabled && !showIncomingCallChip}
+              onPress={() => {
+                if (showIncomingCallChip && incomingInvite && !activeChatCall) {
+                  // Join the live/incoming call directly (no second ring notify).
+                  if (
+                    incomingInvite.status !== "active" &&
+                    incomingBannerVisible
+                  ) {
+                    restoreIncomingBanner();
+                    return;
+                  }
+                }
+                // Active session or new start — same room id; join-or-create on Join.
+                router.push({
+                  pathname: "/video-call",
+                  params: {
+                    roomId:
+                      activeChatCall?.roomId ||
+                      incomingInvite?.roomId ||
+                      conversationId,
+                    roomName:
+                      activeChatCall?.roomName ||
+                      incomingInvite?.roomName ||
+                      `${headerUser.name ?? "Call"}`,
+                  },
+                });
+              }}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: messagingDisabled && !showIncomingCallChip ? 0.42 : 1,
+                backgroundColor: showIncomingCallChip
+                  ? "#064E3B"
+                  : "transparent",
+              }}
+              accessibilityLabel={
+                showIncomingCallChip
+                  ? `Join call with ${incomingInvite?.callerName ?? "someone"}`
+                  : "Start video call"
+              }
+            >
+              <Video
+                size={showIncomingCallChip ? 18 : 21}
+                color={showIncomingCallChip ? "#FFFFFF" : "#344054"}
+                strokeWidth={2.1}
               />
-            ) : null}
-          </TouchableOpacity>
+              {showIncomingCallChip ? (
+                <View
+                  style={{
+                    position: "absolute",
+                    top: 5,
+                    right: 5,
+                    width: 6,
+                    height: 6,
+                    borderRadius: 3,
+                    backgroundColor: "#4ADE80",
+                  }}
+                />
+              ) : null}
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             testID="conversation-options-button"
             onPress={() => setShowOptions(true)}

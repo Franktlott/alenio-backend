@@ -432,6 +432,21 @@ export async function deleteOwnedStorageUrls(
   await Promise.all(unique.map((url) => deleteStorageObjectByUrlIfOwned(url)));
 }
 
+/** Best-effort: remove Storage object linked from a feed/network post metadata blob. */
+export async function deletePostMediaFromActivityMetadata(
+  metadata: string | null | undefined,
+): Promise<void> {
+  if (!metadata?.trim()) return;
+  try {
+    const parsed = JSON.parse(metadata) as { imageUrl?: unknown };
+    if (typeof parsed.imageUrl === "string" && parsed.imageUrl.trim()) {
+      await deleteStorageObjectByUrlIfOwned(parsed.imageUrl);
+    }
+  } catch {
+    // Malformed metadata cannot reference a storage object.
+  }
+}
+
 export type UploadSlot =
   | "generic"
   | "profile"
@@ -445,7 +460,24 @@ export type UploadSlot =
   /** Home Insight card photos. Same durable content namespace as Discover. */
   | "home_insight"
   /** Alenio feed post photos. Same durable content namespace as Discover. */
-  | "feed_post";
+  | "feed_post"
+  /**
+   * Member Network / workspace post photos & videos.
+   * Outside users/.../uploads/ so daily orphan cleanup never sweeps them.
+   */
+  | "user_post"
+  /** Profile cover / header photo. Outside users/.../uploads/. */
+  | "profile_header"
+  /** Public profile gallery photos. Outside users/.../uploads/. */
+  | "profile_gallery"
+  /** Group chat cover photos. Outside users/.../uploads/. */
+  | "group_photo"
+  /** Workspace Space (topic) photos. Outside users/.../uploads/. */
+  | "space_photo"
+  /** Sent chat / DM photos & videos. Outside users/.../uploads/. */
+  | "chat_media"
+  /** Task attachments (photos & PDFs). Outside users/.../uploads/. */
+  | "task_attachment";
 
 export async function uploadFileToFirebaseStorage(params: {
   userId: string;
@@ -469,6 +501,9 @@ export async function uploadFileToFirebaseStorage(params: {
   }
   if (slot === "go_walk_photo" && !teamId?.trim()) {
     throw new Error("teamId is required for walk photo uploads");
+  }
+  if (slot === "space_photo" && !teamId?.trim()) {
+    throw new Error("teamId is required for space photo uploads");
   }
   if (slot === "check_in_audio" && !teamId?.trim()) {
     throw new Error("teamId is required for check-in audio uploads");
@@ -500,7 +535,23 @@ export async function uploadFileToFirebaseStorage(params: {
     storagePath = `content/home-insights/${Date.now()}-${objectId}-${safeName}`;
   } else if (slot === "feed_post") {
     storagePath = `content/feed-posts/${Date.now()}-${objectId}-${safeName}`;
+  } else if (slot === "user_post") {
+    // Published feed media — never under /uploads/ (orphan cleanup only lists that prefix).
+    storagePath = `users/${userId}/posts/${Date.now()}-${objectId}-${safeName}`;
+  } else if (slot === "profile_header") {
+    storagePath = `users/${userId}/profile/header-${Date.now()}-${objectId}-${safeName}`;
+  } else if (slot === "profile_gallery") {
+    storagePath = `users/${userId}/profile-photos/${Date.now()}-${objectId}-${safeName}`;
+  } else if (slot === "group_photo") {
+    storagePath = `users/${userId}/group-photos/${Date.now()}-${objectId}-${safeName}`;
+  } else if (slot === "space_photo") {
+    storagePath = `teams/${teamId!.trim()}/space-photos/${Date.now()}-${objectId}-${safeName}`;
+  } else if (slot === "chat_media") {
+    storagePath = `users/${userId}/chat-media/${Date.now()}-${objectId}-${safeName}`;
+  } else if (slot === "task_attachment") {
+    storagePath = `users/${userId}/task-attachments/${Date.now()}-${objectId}-${safeName}`;
   } else {
+    // Abandoned compose / unknown purpose only — orphan cleanup scans this prefix.
     storagePath = `users/${userId}/uploads/${Date.now()}-${objectId}-${safeName}`;
   }
   const bytes = Buffer.from(await file.arrayBuffer());

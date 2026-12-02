@@ -24,7 +24,7 @@ import {
 import { isValidTimeZone, resolveTimeZone } from "../lib/timezone";
 import { normalizeTaskStatus } from "../lib/task-status";
 import { archiveCutoffDate, archiveOldCompletedTasksForTeam } from "../lib/task-archive";
-import { deleteStorageObjectByUrlIfOwned } from "../lib/firebase-storage";
+import { deleteOwnedStorageUrls } from "../lib/firebase-storage";
 import {
   buildDevelopmentGoalActivityAlerts,
   reconcileInactiveDevelopmentGoals,
@@ -59,6 +59,7 @@ import {
 } from "../lib/task-policy";
 import {
   resolveTaskAttachments,
+  taskAttachmentUrlsFromRow,
   TASK_ATTACHMENT_INVALID,
 } from "../lib/task-attachments";
 import { isSubtaskSharedComplete } from "../lib/subtask-completion";
@@ -1487,8 +1488,9 @@ tasksRouter.delete("/:taskId", async (c) => {
     );
   }
 
+  const attachmentUrls = taskAttachmentUrlsFromRow(task);
   await deleteTaskWithScope(prisma, task, scope);
-  await deleteStorageObjectByUrlIfOwned(task.attachmentUrl);
+  await deleteOwnedStorageUrls(attachmentUrls);
   emitTaskChange(teamId, taskId, "deleted", user.id);
   return c.body(null, 204);
 });

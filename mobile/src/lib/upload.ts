@@ -14,7 +14,18 @@ type UploadResult = {
   sizeBytes: number;
 };
 
-export type UploadPurpose = "profile" | "team" | "generic";
+export type UploadPurpose =
+  | "profile"
+  | "profile_header"
+  | "profile_gallery"
+  | "team"
+  | "user_post"
+  | "seneca_image"
+  | "group_photo"
+  | "space_photo"
+  | "chat_media"
+  | "task_attachment"
+  | "generic";
 
 type JsonUploadBody = {
   purpose?: UploadPurpose;

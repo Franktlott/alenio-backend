@@ -65,7 +65,9 @@ export function ProfilePhotosEditor() {
     try {
       const file = await pick();
       if (!file) return;
-      const uploaded = await uploadFile(file.uri, file.filename, file.mimeType);
+      const uploaded = await uploadFile(file.uri, file.filename, file.mimeType, {
+        purpose: "profile_gallery",
+      });
       const size = await measureImage(uploaded.url);
       const next = await api.post<PublicProfilePhoto[]>(
         "/api/profile/photos",

@@ -54,7 +54,6 @@ import { PostUpdateCard } from "@/components/workspace/PostUpdateCard";
 import { RecognitionUpdateCard } from "@/components/workspace/RecognitionUpdateCard";
 import { UpdateCommentRow } from "@/components/workspace/UpdateCommentRow";
 import { WorkspaceUpdateCard } from "@/components/workspace/WorkspaceUpdateCard";
-import { useWorkspaceAccess } from "@/lib/workspace-access";
 
 type Props = {
   teamId: string;
@@ -77,9 +76,6 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
   const currentUserId = authReady?.me?.id ?? session?.user?.id;
   const currentUserName = authReady?.me?.name ?? session?.user?.name ?? "You";
   const currentUserImage = authReady?.me?.image ?? session?.user?.image ?? null;
-  const { access } = useWorkspaceAccess(teamId);
-  const canWrite = access.canWrite;
-
   const [draft, setDraft] = useState("");
   const [showPicker, setShowPicker] = useState(false);
   const [replyTo, setReplyTo] = useState<ActivityComment | null>(null);
@@ -161,7 +157,6 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
 
   const reactionMutation = useMutation({
     mutationFn: (emoji: string) => {
-      if (!canWrite) return Promise.resolve();
       return api.post(`/api/teams/${teamId}/activity/${activityId}/react`, {
         emoji,
       });
@@ -190,7 +185,6 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
 
   const commentMutation = useMutation({
     mutationFn: (input: { body: string; parentId: string | null }) => {
-      if (!canWrite) return Promise.resolve(null as unknown as ActivityComment);
       return api.post<ActivityComment>(
         `/api/teams/${teamId}/activity/${activityId}/comments`,
         { body: input.body, parentId: input.parentId ?? undefined },
@@ -228,7 +222,6 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
 
   const commentReactionMutation = useMutation({
     mutationFn: (input: { commentId: string; emoji: string }) => {
-      if (!canWrite) return Promise.resolve();
       return api.post(
         `/api/teams/${teamId}/activity/${activityId}/comments/${input.commentId}/react`,
         { emoji: input.emoji },
@@ -263,7 +256,6 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
 
   const deleteCommentMutation = useMutation({
     mutationFn: (commentId: string) => {
-      if (!canWrite) return Promise.resolve();
       return api.delete(
         `/api/teams/${teamId}/activity/${activityId}/comments/${commentId}`,
       );
@@ -288,7 +280,7 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
 
   const onSend = () => {
     const body = draft.trim();
-    if (!canWrite || !body || commentMutation.isPending) return;
+    if (!body || commentMutation.isPending) return;
     setDraft("");
     commentMutation.mutate({ body, parentId: replyTo?.id ?? null });
     setReplyTo(null);
@@ -327,12 +319,8 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
           <RecognitionUpdateCard
             item={item}
             currentUserId={currentUserId}
-            onPressReact={
-              canWrite ? () => setShowPicker((open) => !open) : undefined
-            }
-            onToggleReaction={
-              canWrite ? (emoji) => reactionMutation.mutate(emoji) : undefined
-            }
+            onPressReact={() => setShowPicker((open) => !open)}
+            onToggleReaction={(emoji) => reactionMutation.mutate(emoji)}
             onPressReactions={() => setReactionsFor({ kind: "activity" })}
             commentCount={item.commentCount ?? 0}
             picker={picker}
@@ -341,12 +329,8 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
           <MemberJoinedUpdateCard
             item={item}
             currentUserId={currentUserId}
-            onPressReact={
-              canWrite ? () => setShowPicker((open) => !open) : undefined
-            }
-            onToggleReaction={
-              canWrite ? (emoji) => reactionMutation.mutate(emoji) : undefined
-            }
+            onPressReact={() => setShowPicker((open) => !open)}
+            onToggleReaction={(emoji) => reactionMutation.mutate(emoji)}
             onPressReactions={() => setReactionsFor({ kind: "activity" })}
             commentCount={item.commentCount ?? 0}
             picker={picker}
@@ -355,12 +339,8 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
           <MilestoneUpdateCard
             item={item}
             currentUserId={currentUserId}
-            onPressReact={
-              canWrite ? () => setShowPicker((open) => !open) : undefined
-            }
-            onToggleReaction={
-              canWrite ? (emoji) => reactionMutation.mutate(emoji) : undefined
-            }
+            onPressReact={() => setShowPicker((open) => !open)}
+            onToggleReaction={(emoji) => reactionMutation.mutate(emoji)}
             onPressReactions={() => setReactionsFor({ kind: "activity" })}
             commentCount={item.commentCount ?? 0}
             picker={picker}
@@ -369,12 +349,8 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
           <PostUpdateCard
             item={item}
             currentUserId={currentUserId}
-            onPressReact={
-              canWrite ? () => setShowPicker((open) => !open) : undefined
-            }
-            onToggleReaction={
-              canWrite ? (emoji) => reactionMutation.mutate(emoji) : undefined
-            }
+            onPressReact={() => setShowPicker((open) => !open)}
+            onToggleReaction={(emoji) => reactionMutation.mutate(emoji)}
             onPressReactions={() => setReactionsFor({ kind: "activity" })}
             commentCount={item.commentCount ?? 0}
             picker={picker}
@@ -389,15 +365,9 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
             currentUserId={currentUserId}
             reactions={item.reactions ?? {}}
             onPressReactions={() => setReactionsFor({ kind: "activity" })}
-            onPressLike={
-              canWrite ? () => setShowPicker((open) => !open) : undefined
-            }
-            onToggleReaction={
-              canWrite ? (emoji) => reactionMutation.mutate(emoji) : undefined
-            }
-            onLongPress={
-              canWrite ? () => setShowPicker((open) => !open) : undefined
-            }
+            onPressLike={() => setShowPicker((open) => !open)}
+            onToggleReaction={(emoji) => reactionMutation.mutate(emoji)}
+            onLongPress={() => setShowPicker((open) => !open)}
             commentCount={item.commentCount ?? 0}
             picker={picker}
           />
@@ -489,18 +459,13 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
                 replyToName={row.replyToName}
                 compact={embedded}
                 contained
-                onDelete={canWrite ? confirmDelete : undefined}
-                onPressReact={
-                  canWrite
-                    ? (comment) =>
-                        setPickerCommentId((open) =>
-                          open === comment.id ? null : comment.id,
-                        )
-                    : undefined
+                onDelete={confirmDelete}
+                onPressReact={(comment) =>
+                  setPickerCommentId((open) =>
+                    open === comment.id ? null : comment.id,
+                  )
                 }
-                onPressReply={
-                  canWrite ? (comment) => setReplyTo(comment) : undefined
-                }
+                onPressReply={(comment) => setReplyTo(comment)}
                 onPressReactions={(comment) =>
                   setReactionsFor({ kind: "comment", commentId: comment.id })
                 }
@@ -511,7 +476,6 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
                       reactions={row.comment.reactions ?? {}}
                       currentUserId={currentUserId}
                       onToggleReaction={(emoji) => {
-                        if (!canWrite) return;
                         commentReactionMutation.mutate({
                           commentId: row.comment.id,
                           emoji,
@@ -552,7 +516,6 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
           </View>
         ) : null}
 
-        {canWrite ? (
         <View
           style={[
             styles.composer,
@@ -591,7 +554,6 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
             <SendHorizontal size={18} color="#FFFFFF" strokeWidth={2.2} />
           </TouchableOpacity>
         </View>
-        ) : null}
       </SafeKeyboardAvoidingView>
 
       <ReactionListSheet

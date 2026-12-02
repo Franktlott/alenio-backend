@@ -5,6 +5,11 @@ import { authGuard } from "../middleware/auth-guard";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { workspaceAudienceFields } from "../lib/activity-audience";
+import {
+  deletePostMediaFromActivityMetadata,
+  parseOwnedStorageObjectFromUrl,
+} from "../lib/firebase-storage";
+import { isOwnedPostMediaUploadPath } from "../lib/network-updates-policy";
 import { canModerateWorkspaceContent } from "../lib/workspace-role-policy";
 import {
   activityVisibleToTeam,
@@ -512,6 +517,21 @@ activityRouter.post(
       );
     }
 
+    if (imageUrl) {
+      const object = parseOwnedStorageObjectFromUrl(imageUrl);
+      if (!object || !isOwnedPostMediaUploadPath(user.id, object.objectPath)) {
+        return c.json(
+          {
+            error: {
+              message: "Upload the photo or video before adding it.",
+              code: "VALIDATION_ERROR",
+            },
+          },
+          400,
+        );
+      }
+    }
+
     const activity = await prisma.teamActivity.create({
       data: {
         teamId,
@@ -602,6 +622,9 @@ activityRouter.delete("/:teamId/activity/:activityId", async (c) => {
     return c.json({ error: { message: "Forbidden", code: "FORBIDDEN" } }, 403);
   }
 
+  if (activity.type === "post") {
+    await deletePostMediaFromActivityMetadata(activity.metadata);
+  }
   await prisma.teamActivity.delete({ where: { id: activityId } });
   return c.body(null, 204);
 });

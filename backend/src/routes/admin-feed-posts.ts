@@ -3,6 +3,7 @@ import { z } from "zod";
 import { auth } from "../auth";
 import { alenioAudienceFields } from "../lib/activity-audience";
 import { isHttpsUrl } from "../lib/discover-document";
+import { deletePostMediaFromActivityMetadata } from "../lib/firebase-storage";
 import { isValidReactionEmoji } from "../lib/network-updates-policy";
 import {
   ALENIO_POST_AUDIENCES,
@@ -421,10 +422,11 @@ adminFeedPostsRouter.delete("/:activityId", async (c) => {
       type: ALENIO_POST_TYPE,
       OR: [{ audienceKind: "alenio" }, { audienceKind: null, teamId: null }],
     },
-    select: { id: true },
+    select: { id: true, metadata: true },
   });
   if (!existing) return bad(c, "Alenio post not found.", 404);
 
+  await deletePostMediaFromActivityMetadata(existing.metadata);
   await prisma.teamActivity.delete({ where: { id: existing.id } });
   return c.json({ data: { ok: true } });
 });

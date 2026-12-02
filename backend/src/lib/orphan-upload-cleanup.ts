@@ -6,6 +6,7 @@ import {
   listUserUploadObjects,
   parseOwnedStorageObjectFromUrl,
 } from "./firebase-storage";
+import { taskAttachmentUrlsFromRow } from "./task-attachments";
 
 /** Grace period so in-progress compose / retries are not deleted. */
 export const ORPHAN_UPLOAD_MIN_AGE_DAYS = 7;
@@ -90,8 +91,13 @@ export async function collectReferencedUploadObjectPaths(): Promise<Set<string>>
       select: { mediaUrl: true },
     }),
     prisma.task.findMany({
-      where: { attachmentUrl: { not: null } },
-      select: { attachmentUrl: true },
+      where: {
+        OR: [
+          { attachmentUrl: { not: null } },
+          { attachments: { not: Prisma.DbNull } },
+        ],
+      },
+      select: { attachmentUrl: true, attachments: true },
     }),
     prisma.taskTemplate.findMany({
       where: { attachmentUrl: { not: null } },
@@ -155,7 +161,9 @@ export async function collectReferencedUploadObjectPaths(): Promise<Set<string>>
 
   for (const row of messages) addUrl(paths, row.mediaUrl);
   for (const row of directMessages) addUrl(paths, row.mediaUrl);
-  for (const row of tasks) addUrl(paths, row.attachmentUrl);
+  for (const row of tasks) {
+    for (const url of taskAttachmentUrlsFromRow(row)) addUrl(paths, url);
+  }
   for (const row of templates) addUrl(paths, row.attachmentUrl);
   for (const row of series) addUrl(paths, row.attachmentUrl);
   for (const row of conversations) addUrl(paths, row.image);
@@ -205,13 +213,17 @@ export type OrphanUploadCleanupResult = {
   tooNewSkipped: number;
   deleted: number;
   errors: number;
+  /** Sample of deleted object paths for ops logs (capped). */
+  deletedSamples: string[];
 };
 
 /**
  * Deletes unreferenced user upload objects older than the grace period.
- * Only paths under users/.../uploads/ are considered. Profile/team/Go/Discover/
- * Home Insight content slots are never touched. Referenced feed media includes
- * workspace posts, network posts, and Alenio posts.
+ * Only paths under users/.../uploads/ are considered — abandoned generic
+ * compose picks. Durable media (posts, chat, tasks, profile, groups, spaces,
+ * Seneca, Discover, etc.) lives outside that prefix and is never listed here.
+ * Legacy referenced media still under /uploads/ is kept when linked from live
+ * messages, tasks, or feed posts.
  */
 export async function cleanupOrphanUserUploads(options?: {
   olderThanDays?: number;
@@ -229,6 +241,7 @@ export async function cleanupOrphanUserUploads(options?: {
     tooNewSkipped: 0,
     deleted: 0,
     errors: 0,
+    deletedSamples: [],
   };
 
   const [objects, referenced] = await Promise.all([
@@ -250,12 +263,21 @@ export async function cleanupOrphanUserUploads(options?: {
 
     if (dryRun) {
       result.deleted += 1;
+      if (result.deletedSamples.length < 10) {
+        result.deletedSamples.push(object.objectPath);
+      }
       continue;
     }
 
     const ok = await deleteStorageObjectByPath(object.bucketId, object.objectPath);
-    if (ok) result.deleted += 1;
-    else result.errors += 1;
+    if (ok) {
+      result.deleted += 1;
+      if (result.deletedSamples.length < 10) {
+        result.deletedSamples.push(object.objectPath);
+      }
+    } else {
+      result.errors += 1;
+    }
   }
 
   return result;

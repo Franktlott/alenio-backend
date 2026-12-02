@@ -134,8 +134,13 @@ export function SpacesSection({
     if (result.canceled || !result.assets[0] || !teamId) return;
     setUploading(true);
     try {
-      // Use generic upload — do not use purpose "team" (that replaces the workspace photo).
-      const uploaded = await uploadFile(result.assets[0].uri, "space-photo.jpg", "image/jpeg");
+      // Durable space photo — do not use purpose "team" (that replaces the workspace photo).
+      const uploaded = await uploadFile(
+        result.assets[0].uri,
+        "space-photo.jpg",
+        "image/jpeg",
+        { purpose: "space_photo", teamId },
+      );
       onPicked(uploaded.url);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Upload failed";

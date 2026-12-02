@@ -67,6 +67,21 @@ export function isOwnedGenericUploadPath(userId: string, objectPath: string): bo
   return objectPath.startsWith(`users/${userId}/uploads/`);
 }
 
+/** Durable Network / workspace post media (outside orphan upload cleanup). */
+export function isOwnedUserPostUploadPath(userId: string, objectPath: string): boolean {
+  return objectPath.startsWith(`users/${userId}/posts/`);
+}
+
+/**
+ * Accept durable post media, plus legacy generic uploads already attached to posts.
+ */
+export function isOwnedPostMediaUploadPath(userId: string, objectPath: string): boolean {
+  return (
+    isOwnedUserPostUploadPath(userId, objectPath) ||
+    isOwnedGenericUploadPath(userId, objectPath)
+  );
+}
+
 /** Reactions are one rendered emoji/grapheme, not arbitrary short text. */
 export function isValidReactionEmoji(value: string): boolean {
   const emoji = value.trim();

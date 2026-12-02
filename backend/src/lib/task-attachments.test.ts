@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   resolveTaskAttachments,
+  taskAttachmentUrlsFromRow,
   taskAttachmentsFromRow,
 } from "./task-attachments";
 
@@ -84,5 +85,20 @@ describe("taskAttachmentsFromRow", () => {
         attachmentUrl: "https://cdn.example/legacy.jpg",
       }),
     ).toEqual([{ url: "https://cdn.example/legacy.jpg", type: "image" }]);
+  });
+
+  test("collects unique storage urls for delete cascades", () => {
+    expect(
+      taskAttachmentUrlsFromRow({
+        attachments: [
+          { url: "https://cdn.example/a.jpg", type: "image" },
+          { url: "https://cdn.example/b.jpg", type: "image" },
+        ],
+        attachmentUrl: "https://cdn.example/a.jpg",
+      }),
+    ).toEqual([
+      "https://cdn.example/a.jpg",
+      "https://cdn.example/b.jpg",
+    ]);
   });
 });

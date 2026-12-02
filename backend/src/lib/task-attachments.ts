@@ -118,3 +118,12 @@ export function taskAttachmentsFromRow(task: {
   }
   return [];
 }
+
+/** All storage URLs tied to a task — used when deleting the task or sweeping retention. */
+export function taskAttachmentUrlsFromRow(task: {
+  attachments?: unknown;
+  attachmentUrl?: string | null;
+}): string[] {
+  const urls = taskAttachmentsFromRow(task).map((item) => item.url);
+  return [...new Set(urls)];
+}

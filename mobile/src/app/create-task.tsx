@@ -742,6 +742,7 @@ export default function CreateTaskScreen() {
               draft.uri,
               draft.filename,
               draft.mimeType,
+              { purpose: "task_attachment" },
             );
             uploaded.push({
               url: file.url,

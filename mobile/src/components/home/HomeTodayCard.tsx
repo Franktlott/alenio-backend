@@ -47,6 +47,8 @@ type Props = {
    * inside once they pass that height.
    */
   fill?: boolean;
+  /** When the member has 2+ workspaces, show which one each row belongs to. */
+  showWorkspace?: boolean;
 };
 
 type RowState = "past" | "late" | "next" | "later";
@@ -64,6 +66,7 @@ export function HomeTodayCard({
   pending,
   fill = false,
   variant = "default",
+  showWorkspace = false,
 }: Props) {
   const queryClient = useQueryClient();
   const [previewEvent, setPreviewEvent] = useState<CalendarEvent | null>(null);
@@ -162,6 +165,7 @@ export function HomeTodayCard({
         state={state}
         isFirst={isFirst}
         isLast={isLast}
+        showWorkspace={showWorkspace}
         onOpen={() => openScheduleItem(item)}
         onLongPress={
           isTaskLike(item) ? () => editTodayItem(item) : undefined
@@ -461,22 +465,31 @@ function durationLabel(item: HomeTodayItem) {
   return `${minutes} min`;
 }
 
-function metaLine(item: HomeTodayItem, now = Date.now()) {
+function metaLine(
+  item: HomeTodayItem,
+  options: { showWorkspace?: boolean; now?: number } = {},
+) {
+  const now = options.now ?? Date.now();
+  const workspaceName = options.showWorkspace
+    ? item.workspace?.name?.trim() || null
+    : null;
   const typeLabel =
     item.kind === "location_task" ? "Location" : TODAY_ITEM_PRESENTATION[item.type].label;
-  const parts = [
-    ...(item.workspace?.name ? [item.workspace.name] : []),
-    typeLabel,
-  ];
   if (item.overdue || (isTaskLike(item) && taskPastDue(item, now))) {
     return {
+      workspace: workspaceName,
       line: "",
       late: item.overdue ? overdueLabel(item) : "Overdue",
     };
   }
+  const parts = [
+    ...(workspaceName ? [workspaceName] : []),
+    typeLabel,
+  ];
   const duration = durationLabel(item);
   if (duration) parts.push(duration);
   return {
+    workspace: null as string | null,
     line: parts.join(" · "),
     late: taskPastDue(item, now) ? "Overdue" : (null as string | null),
   };
@@ -487,6 +500,7 @@ function TodayRow({
   state,
   isFirst,
   isLast,
+  showWorkspace,
   onOpen,
   onLongPress,
   onHeight,
@@ -495,12 +509,13 @@ function TodayRow({
   state: RowState;
   isFirst: boolean;
   isLast: boolean;
+  showWorkspace: boolean;
   onOpen: () => void;
   onLongPress?: () => void;
   onHeight: (height: number) => void;
 }) {
   const time = timeParts(item);
-  const meta = metaLine(item, Date.now());
+  const meta = metaLine(item, { showWorkspace, now: Date.now() });
   const late = meta.late;
   const done = item.done === true;
   const presentation = TODAY_ITEM_PRESENTATION[item.type];
@@ -568,6 +583,15 @@ function TodayRow({
         >
           {item.title}
         </Text>
+        {meta.workspace ? (
+          <Text
+            style={styles.itemMeta}
+            numberOfLines={1}
+            testID={`home-today-workspace-${item.id}`}
+          >
+            {meta.workspace}
+          </Text>
+        ) : null}
         {late || meta.line ? (
           <Text
             style={[styles.itemMeta, late ? styles.itemMetaLate : null]}

@@ -18,9 +18,30 @@ function isBillingExempt(path: string): boolean {
   return /^(?:\/web)?\/api\/teams\/[^/]+\/subscription(?:\/|$)/.test(path);
 }
 
+/**
+ * Soft engagement stays available on read-only workspaces so the feed does not
+ * feel frozen. Creating/editing posts, tasks, events, and settings stay locked.
+ *
+ * Allowed:
+ * - POST   .../activity/:id/react
+ * - POST   .../activity/:id/comments
+ * - POST   .../activity/:id/comments/:commentId/react
+ * - DELETE .../activity/:id/comments/:commentId
+ */
+export function isWorkspaceEngagementExempt(path: string): boolean {
+  return /^(?:\/web)?\/api\/teams\/[^/]+\/activity\/[^/]+\/(?:react|comments(?:\/[^/]+(?:\/react)?)?)\/?$/.test(
+    path,
+  );
+}
+
 /** Blocks workspace mutations after a trial/subscription becomes read-only. */
 export const workspaceReadOnlyMiddleware: MiddlewareHandler = async (c, next) => {
   if (!MUTATING_METHODS.has(c.req.method) || isBillingExempt(c.req.path)) {
+    await next();
+    return;
+  }
+
+  if (isWorkspaceEngagementExempt(c.req.path)) {
     await next();
     return;
   }

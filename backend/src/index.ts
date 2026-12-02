@@ -905,21 +905,37 @@ const ALERT_SOUND_MIME_TYPES = new Set([
 
 type UploadPurpose =
   | "profile"
+  | "profile_header"
+  | "profile_gallery"
   | "team"
   | "go_alert_sound"
   | "discover"
   | "home_insight"
   | "feed_post"
+  | "user_post"
+  | "seneca_image"
+  | "group_photo"
+  | "space_photo"
+  | "chat_media"
+  | "task_attachment"
   | "generic";
 
 function parseUploadPurpose(purposeRaw: string): UploadPurpose {
   if (
     purposeRaw === "profile" ||
+    purposeRaw === "profile_header" ||
+    purposeRaw === "profile_gallery" ||
     purposeRaw === "team" ||
     purposeRaw === "go_alert_sound" ||
     purposeRaw === "discover" ||
     purposeRaw === "home_insight" ||
-    purposeRaw === "feed_post"
+    purposeRaw === "feed_post" ||
+    purposeRaw === "user_post" ||
+    purposeRaw === "seneca_image" ||
+    purposeRaw === "group_photo" ||
+    purposeRaw === "space_photo" ||
+    purposeRaw === "chat_media" ||
+    purposeRaw === "task_attachment"
   ) {
     return purposeRaw;
   }
@@ -1149,7 +1165,23 @@ async function handleFileUpload(
         400,
       );
     }
-    if ((purpose === "team" || purpose === "go_alert_sound") && teamIdRaw) {
+    if (purpose === "space_photo" && !teamIdRaw) {
+      return c.json(
+        {
+          error: {
+            message: "teamId is required for space photo uploads",
+            code: "VALIDATION_ERROR",
+          },
+        },
+        400,
+      );
+    }
+    if (
+      (purpose === "team" ||
+        purpose === "go_alert_sound" ||
+        purpose === "space_photo") &&
+      teamIdRaw
+    ) {
       const guard = await assertWorkspaceCanWrite(teamIdRaw);
       if (!guard.ok) return c.json(workspaceReadOnlyError(guard.access), 403);
     }
@@ -1248,7 +1280,7 @@ async function handleFileUpload(
       return c.json({ data: uploaded });
     }
 
-    // Discover / Home Insight / Feed post media lives under content/… so orphan
+    // Discover / Home Insight / staff feed media lives under content/… so orphan
     // cleanup never mistakes it for leftover chat uploads. Staff with content.edit only.
     if (
       purpose === "discover" ||
@@ -1286,6 +1318,172 @@ async function handleFileUpload(
         userId: user.id,
         file,
         slot: purpose,
+      });
+      return c.json({ data: uploaded });
+    }
+
+    // Member Network / workspace posts — durable path outside orphan cleanup.
+    if (purpose === "user_post") {
+      const type = file.type.trim().toLowerCase();
+      if (!type.startsWith("image/") && !type.startsWith("video/")) {
+        return c.json(
+          {
+            error: {
+              message: "Upload a photo or video",
+              code: "VALIDATION_ERROR",
+            },
+          },
+          400,
+        );
+      }
+      const uploaded = await uploadFileToFirebaseStorage({
+        userId: user.id,
+        file,
+        slot: "user_post",
+      });
+      return c.json({ data: uploaded });
+    }
+
+    if (purpose === "profile_header" || purpose === "profile_gallery") {
+      if (!file.type.trim().toLowerCase().startsWith("image/")) {
+        return c.json(
+          {
+            error: {
+              message: "Upload a photo",
+              code: "VALIDATION_ERROR",
+            },
+          },
+          400,
+        );
+      }
+      const uploaded = await uploadFileToFirebaseStorage({
+        userId: user.id,
+        file,
+        slot: purpose,
+      });
+      return c.json({ data: uploaded });
+    }
+
+    // Seneca chat attachments (images + PDFs) — durable outside orphan cleanup.
+    if (purpose === "seneca_image") {
+      const type = file.type.trim().toLowerCase();
+      if (
+        !type.startsWith("image/") &&
+        type !== "application/pdf"
+      ) {
+        return c.json(
+          {
+            error: {
+              message: "Upload a photo or PDF",
+              code: "VALIDATION_ERROR",
+            },
+          },
+          400,
+        );
+      }
+      const uploaded = await uploadFileToFirebaseStorage({
+        userId: user.id,
+        file,
+        slot: "seneca_image",
+      });
+      return c.json({ data: uploaded });
+    }
+
+    if (purpose === "group_photo") {
+      if (!file.type.trim().toLowerCase().startsWith("image/")) {
+        return c.json(
+          {
+            error: {
+              message: "Upload a photo",
+              code: "VALIDATION_ERROR",
+            },
+          },
+          400,
+        );
+      }
+      const uploaded = await uploadFileToFirebaseStorage({
+        userId: user.id,
+        file,
+        slot: "group_photo",
+      });
+      return c.json({ data: uploaded });
+    }
+
+    if (purpose === "space_photo" && teamIdRaw) {
+      const membership = await prisma.teamMember.findUnique({
+        where: { userId_teamId: { userId: user.id, teamId: teamIdRaw } },
+      });
+      if (!membership || !["owner", "team_leader"].includes(membership.role)) {
+        return c.json(
+          {
+            error: {
+              message: "Only owners and leaders can upload space photos",
+              code: "FORBIDDEN",
+            },
+          },
+          403,
+        );
+      }
+      if (!file.type.trim().toLowerCase().startsWith("image/")) {
+        return c.json(
+          {
+            error: {
+              message: "Upload a photo",
+              code: "VALIDATION_ERROR",
+            },
+          },
+          400,
+        );
+      }
+      const uploaded = await uploadFileToFirebaseStorage({
+        userId: user.id,
+        file,
+        slot: "space_photo",
+        teamId: teamIdRaw,
+      });
+      return c.json({ data: uploaded });
+    }
+
+    // Sent chat media — durable. Local drafts stay on-device until send.
+    if (purpose === "chat_media") {
+      const type = file.type.trim().toLowerCase();
+      if (!type.startsWith("image/") && !type.startsWith("video/")) {
+        return c.json(
+          {
+            error: {
+              message: "Upload a photo or video",
+              code: "VALIDATION_ERROR",
+            },
+          },
+          400,
+        );
+      }
+      const uploaded = await uploadFileToFirebaseStorage({
+        userId: user.id,
+        file,
+        slot: "chat_media",
+      });
+      return c.json({ data: uploaded });
+    }
+
+    // Task attachments — durable while the task exists.
+    if (purpose === "task_attachment") {
+      const type = file.type.trim().toLowerCase();
+      if (!type.startsWith("image/") && type !== "application/pdf") {
+        return c.json(
+          {
+            error: {
+              message: "Upload a photo or PDF",
+              code: "VALIDATION_ERROR",
+            },
+          },
+          400,
+        );
+      }
+      const uploaded = await uploadFileToFirebaseStorage({
+        userId: user.id,
+        file,
+        slot: "task_attachment",
       });
       return c.json({ data: uploaded });
     }
@@ -1587,8 +1785,13 @@ app.post("/api/profile/photos", async (c) => {
   }
   // The client uploads through /api/upload/json first, so a photo must point at
   // an object this account owns — never an arbitrary URL someone pasted in.
+  // Prefer durable profile-photos/, but still accept legacy users/.../uploads/.
   const object = parseOwnedStorageObjectFromUrl(url);
-  if (!object?.objectPath.startsWith(`users/${user.id}/`)) {
+  const ownedPath = object?.objectPath ?? "";
+  const isOwnedGalleryPath =
+    ownedPath.startsWith(`users/${user.id}/profile-photos/`) ||
+    ownedPath.startsWith(`users/${user.id}/uploads/`);
+  if (!isOwnedGalleryPath) {
     return c.json(
       {
         error: {
@@ -2689,9 +2892,8 @@ async function runCleanup() {
       where: {
         status: "done",
         completedAt: { not: null, lt: completedTasksCutoff },
-        attachmentUrl: { not: null },
       },
-      select: { attachmentUrl: true },
+      select: { attachmentUrl: true, attachments: true },
     });
 
     // Delete only completed tasks older than 7 months.
@@ -2704,11 +2906,12 @@ async function runCleanup() {
     });
 
     if (oldCompletedTasks.length > 0) {
-      await Promise.all(
-        oldCompletedTasks.map((row) =>
-          deleteStorageObjectByUrlIfOwned(row.attachmentUrl),
-        ),
+      const { taskAttachmentUrlsFromRow } = await import("./lib/task-attachments");
+      const { deleteOwnedStorageUrls } = await import("./lib/firebase-storage");
+      const urls = oldCompletedTasks.flatMap((row) =>
+        taskAttachmentUrlsFromRow(row),
       );
+      await deleteOwnedStorageUrls(urls);
     }
 
     if (deletedEvents.count > 0 || deletedTasks.count > 0) {
@@ -2731,16 +2934,28 @@ async function runCleanup() {
     console.error("[cleanup] Ownership transfer expiry failed:", err);
   }
 
-  // Orphan generic uploads (picked then never sent) — daily, after a 7-day grace period.
+  // Orphan generic uploads only (users/.../uploads/) — daily, after a 7-day grace period.
+  // Durable chat/task/post/profile media uses other prefixes and is never swept here.
   const now = Date.now();
   if (now - lastOrphanUploadCleanupAt >= ORPHAN_UPLOAD_CLEANUP_INTERVAL_MS) {
     lastOrphanUploadCleanupAt = now;
     try {
       const orphan = await cleanupOrphanUserUploads();
-      if (orphan.scanned > 0 || orphan.deleted > 0) {
+      if (orphan.scanned > 0 || orphan.deleted > 0 || orphan.errors > 0) {
         console.log(
           `[cleanup] Orphan uploads scanned=${orphan.scanned} deleted=${orphan.deleted} keptReferenced=${orphan.referencedSkipped} keptRecent=${orphan.tooNewSkipped} errors=${orphan.errors}`,
         );
+        if (orphan.deletedSamples.length > 0) {
+          console.log(
+            `[cleanup] Orphan upload samples: ${orphan.deletedSamples.join(", ")}`,
+          );
+        }
+        // High volume usually means a reference-collection miss — investigate before raising the cap.
+        if (orphan.deleted >= 50) {
+          console.warn(
+            `[cleanup] Orphan upload volume high (deleted=${orphan.deleted}). Confirm durable media is not under users/.../uploads/.`,
+          );
+        }
       }
     } catch (err) {
       console.error("[cleanup] Orphan upload cleanup failed:", err);

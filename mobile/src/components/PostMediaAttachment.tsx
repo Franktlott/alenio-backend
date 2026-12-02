@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useEvent } from "expo";
 import { Image, StyleSheet, View } from "react-native";
 import { useVideoPlayer, VideoView } from "expo-video";
 
@@ -17,12 +18,21 @@ function PostVideo({
   url,
   testID,
   onInteraction,
+  onFailed,
 }: {
   url: string;
   testID?: string;
   onInteraction?: () => void;
+  onFailed: () => void;
 }) {
   const player = useVideoPlayer(url);
+  const { status } = useEvent(player, "statusChange", {
+    status: player.status,
+  });
+
+  useEffect(() => {
+    if (status === "error") onFailed();
+  }, [status, onFailed]);
 
   return (
     <View
@@ -61,16 +71,17 @@ export function PostMediaAttachment({
   onInteraction,
   flat = false,
 }: Props) {
-  const [imageFailed, setImageFailed] = useState(false);
+  const [mediaFailed, setMediaFailed] = useState(false);
+  const markFailed = useCallback(() => setMediaFailed(true), []);
   const aspectRatio =
     mediaType === "video" ? 16 / 9 : width && height ? width / height : 4 / 3;
 
   useEffect(() => {
-    setImageFailed(false);
+    setMediaFailed(false);
   }, [url]);
 
   // Broken / deleted upload URLs leave an empty gray frame — hide instead.
-  if (mediaType !== "video" && imageFailed) {
+  if (mediaFailed) {
     return null;
   }
 
@@ -81,6 +92,7 @@ export function PostMediaAttachment({
           url={url}
           testID={testID}
           onInteraction={onInteraction}
+          onFailed={markFailed}
         />
       ) : (
         <Image
@@ -89,7 +101,7 @@ export function PostMediaAttachment({
           resizeMode="cover"
           accessibilityIgnoresInvertColors
           testID={testID}
-          onError={() => setImageFailed(true)}
+          onError={() => setMediaFailed(true)}
         />
       )}
     </View>

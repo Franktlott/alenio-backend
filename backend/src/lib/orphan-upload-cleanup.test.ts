@@ -34,4 +34,22 @@ describe("orphan upload activity media protection", () => {
 
     expect(paths.has(objectPath)).toBe(true);
   });
+
+  test("durable user media paths are outside the uploads orphan prefix", () => {
+    const durable = [
+      "users/user-1/posts/123-clip.mp4",
+      "users/user-1/profile/header-123-cover.jpg",
+      "users/user-1/profile-photos/123-gallery.jpg",
+      "users/user-1/seneca-images/123-note.pdf",
+      "users/user-1/group-photos/123-group.jpg",
+      "teams/team-1/space-photos/123-space.jpg",
+      "teams/team-1/photo-123",
+      "users/user-1/chat-media/123-clip.mp4",
+      "users/user-1/task-attachments/123-doc.pdf",
+    ];
+    for (const path of durable) {
+      expect(/\/uploads\//.test(path)).toBe(false);
+    }
+    expect(/\/uploads\//.test("users/user-1/uploads/123-clip.mp4")).toBe(true);
+  });
 });

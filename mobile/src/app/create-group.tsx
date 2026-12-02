@@ -86,6 +86,7 @@ export default function CreateGroupScreen() {
           payload.imageUri,
           filename,
           "image/jpeg",
+          { purpose: "group_photo" },
         );
         image = uploaded.url;
       }

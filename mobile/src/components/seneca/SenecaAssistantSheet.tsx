@@ -835,6 +835,7 @@ export function SenecaAssistantSheet({ open, onClose }: Props) {
               attachmentFile.uri,
               attachmentFile.filename,
               attachmentFile.mimeType,
+              { purpose: "seneca_image" },
             );
             if (uploaded.sizeBytes > MAX_ATTACHMENT_BYTES) {
               throw new Error("Attachments must be 10 MB or smaller.");
@@ -959,6 +960,7 @@ export function SenecaAssistantSheet({ open, onClose }: Props) {
             attachmentFile.uri,
             attachmentFile.filename,
             attachmentFile.mimeType,
+            { purpose: "seneca_image" },
           );
           if (uploaded.sizeBytes > MAX_ATTACHMENT_BYTES) {
             throw new Error("Attachments must be 10 MB or smaller.");

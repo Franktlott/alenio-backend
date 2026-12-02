@@ -1042,9 +1042,11 @@ webRouter.delete("/api/tasks/:id", async (c) => {
     }
   }
   const { deleteTaskWithScope } = await import("../lib/recurrence-series");
-  const { deleteStorageObjectByUrlIfOwned } = await import("../lib/firebase-storage");
+  const { deleteOwnedStorageUrls } = await import("../lib/firebase-storage");
+  const { taskAttachmentUrlsFromRow } = await import("../lib/task-attachments");
+  const attachmentUrls = taskAttachmentUrlsFromRow(task);
   await deleteTaskWithScope(prisma, task, scope);
-  await deleteStorageObjectByUrlIfOwned(task.attachmentUrl);
+  await deleteOwnedStorageUrls(attachmentUrls);
   if (task.teamId) {
     publishTeamTaskUpdated({
       teamId: task.teamId,

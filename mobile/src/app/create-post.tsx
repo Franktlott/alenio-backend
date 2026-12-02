@@ -196,7 +196,7 @@ export default function CreatePostScreen() {
           media.uri,
           media.filename,
           media.mimeType,
-          { purpose: "generic" },
+          { purpose: "user_post" },
         );
         imageUrl = uploaded.url;
         if (mediaType === "image" && size) {

@@ -129,7 +129,7 @@ export async function saveProfileHeaderFile(
   file: Pick<HeaderPhotoPick, "uri" | "filename" | "mimeType">,
 ): Promise<string> {
   const uploaded = await uploadFile(file.uri, file.filename, file.mimeType, {
-    purpose: "generic",
+    purpose: "profile_header",
   });
   await api.patch("/api/profile", { profileHeaderImage: uploaded.url });
   return uploaded.url;
