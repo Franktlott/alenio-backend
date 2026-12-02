@@ -336,6 +336,13 @@ export async function addUserToTeam(
     });
   });
 
+  try {
+    const { addMemberToWorkspaceChat } = await import("./workspace-chat");
+    await addMemberToWorkspaceChat(teamId, userId, newMemberRole);
+  } catch (err) {
+    console.warn("[team-invites] workspace chat add failed", err);
+  }
+
   const joinedUser = await prisma.user.findUnique({
     where: { id: userId },
     select: { name: true },

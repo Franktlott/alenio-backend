@@ -140,6 +140,7 @@ import { ensureWorkspaceTrialPolicySchema } from "./lib/ensure-workspace-trial-p
 import { ensureWorkspaceProfileSchema } from "./lib/ensure-workspace-profile-schema";
 import { ensureOwnershipTransferSchema } from "./lib/ensure-ownership-transfer-schema";
 import { ensureConversationTeamSchema } from "./lib/ensure-conversation-team-schema";
+import { ensureWorkspaceChatSchema } from "./lib/ensure-workspace-chat-schema";
 import { ensureDmPairKeySchema } from "./lib/ensure-dm-pair-key-schema";
 import { ensureConversationHiddenSchema } from "./lib/ensure-conversation-hidden-schema";
 import { ensureChatCallSchema } from "./lib/ensure-chat-call-schema";
@@ -301,6 +302,7 @@ const startupSchemaReady = Promise.all([
         ensureSubscriptionCancelSchema(prisma),
         ensureOwnershipTransferSchema(prisma),
         ensureConversationTeamSchema(prisma),
+        ensureWorkspaceChatSchema(prisma),
         ensureDmPairKeySchema(prisma),
         ensureConversationHiddenSchema(prisma),
         ensureChatCallSchema(prisma),
@@ -329,6 +331,7 @@ const startupSchemaReady = Promise.all([
         ensureSubscriptionCancelSchema(prisma),
         ensureOwnershipTransferSchema(prisma),
         ensureConversationTeamSchema(prisma),
+        ensureWorkspaceChatSchema(prisma),
         ensureDmPairKeySchema(prisma),
         ensureConversationHiddenSchema(prisma),
         ensureChatCallSchema(prisma),

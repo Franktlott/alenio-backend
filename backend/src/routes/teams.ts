@@ -282,6 +282,13 @@ teamsRouter.post("/join", async (c) => {
       metadata: { userName: user.name },
     });
 
+    try {
+      const { addMemberToWorkspaceChat } = await import("../lib/workspace-chat");
+      await addMemberToWorkspaceChat(team.id, user.id, "owner");
+    } catch (err) {
+      console.warn("[teams] workspace chat add on reclaim failed", err);
+    }
+
     return c.json({ data: { ...reclaimed, role: "owner" as const } });
   }
 
@@ -504,6 +511,18 @@ teamsRouter.patch("/:teamId", async (c) => {
       );
     }
     throw err;
+  }
+
+  if (nameTrim || body.image !== undefined) {
+    try {
+      const { syncWorkspaceChatProfile } = await import("../lib/workspace-chat");
+      await syncWorkspaceChatProfile(teamId, {
+        ...(nameTrim ? { name: nameTrim } : {}),
+        ...(body.image !== undefined ? { image: body.image } : {}),
+      });
+    } catch (err) {
+      console.warn("[teams] workspace chat profile sync failed", err);
+    }
   }
 
   const workplaceStandards = parseWorkplaceStandards(team.workplaceStandards);
@@ -729,6 +748,21 @@ teamsRouter.post("/:teamId/join-requests/:requestId/approve", async (c) => {
   }
 
   publishUserInboxUpdated([joinRequest.userId], { kind: "team", teamId });
+
+  try {
+    const membership = await prisma.teamMember.findUnique({
+      where: { userId_teamId: { userId: joinRequest.userId, teamId } },
+      select: { role: true },
+    });
+    const { addMemberToWorkspaceChat } = await import("../lib/workspace-chat");
+    await addMemberToWorkspaceChat(
+      teamId,
+      joinRequest.userId,
+      membership?.role ?? "member",
+    );
+  } catch (err) {
+    console.warn("[teams] workspace chat add on approve failed", err);
+  }
 
   // Notify the requesting user
   await sendPushToUsers(

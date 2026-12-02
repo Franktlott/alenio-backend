@@ -397,8 +397,10 @@ export type ConversationParticipant = {
 
 export interface Conversation {
   id: string;
-  type?: "DIRECT" | "GROUP";
+  type?: "DIRECT" | "GROUP" | "WORKSPACE";
   isGroup: boolean;
+  /** Designated Chat-tab thread for a workspace; membership follows the roster. */
+  isWorkspaceChat?: boolean;
   name?: string | null;
   image?: string | null;
   teamId?: string | null;

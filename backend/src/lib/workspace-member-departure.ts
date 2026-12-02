@@ -110,6 +110,13 @@ export async function cleanupWorkspaceMemberDeparture(
     closedTasks = result.count;
   }
 
+  try {
+    const { removeMemberFromWorkspaceChat } = await import("./workspace-chat");
+    await removeMemberFromWorkspaceChat(teamId, userId, db);
+  } catch (err) {
+    console.warn("[workspace-departure] workspace chat remove failed", err);
+  }
+
   return {
     deletedDraftCheckIns: draftResult.count,
     archivedDevelopmentGoals,

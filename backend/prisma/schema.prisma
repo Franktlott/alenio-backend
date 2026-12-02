@@ -1335,6 +1335,11 @@ model Conversation {
   teamId       String?
   team         Team?                     @relation(fields: [teamId], references: [id], onDelete: SetNull)
   /**
+   * When set to a Team id, this row is that workspace's designated Chat-tab thread.
+   * Unique so each workspace has at most one auto-managed workplace chat.
+   */
+  workspaceChatKey String?               @unique
+  /**
    * Sorted userIdA:userIdB for 1:1 DMs; unique so find-or-create is race-safe.
    */
   dmPairKey    String?                   @unique

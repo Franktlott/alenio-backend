@@ -7,7 +7,6 @@ type Props = {
   bottomInset: number;
   hero: ReactNode;
   quickActions: ReactNode;
-  pulse: ReactNode;
   upcomingEvents: ReactNode;
   recentUpdates: ReactNode;
   teamDevelopment: ReactNode;
@@ -20,7 +19,6 @@ export function WorkspaceOverviewPage({
   bottomInset,
   hero,
   quickActions,
-  pulse,
   upcomingEvents,
   recentUpdates,
   teamDevelopment,
@@ -61,7 +59,6 @@ export function WorkspaceOverviewPage({
           <View style={styles.mainCol}>
             {hero}
             {quickActions}
-            {pulse}
             {teamDevelopment}
           </View>
           <View style={styles.railCol}>
@@ -73,7 +70,6 @@ export function WorkspaceOverviewPage({
         <View style={styles.stack}>
           {hero}
           {quickActions}
-          {pulse}
           {teamDevelopment}
           {upcomingEvents}
           {recentUpdates}

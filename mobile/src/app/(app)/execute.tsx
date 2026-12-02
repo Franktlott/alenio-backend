@@ -131,7 +131,6 @@ import {
 } from "@/components/workspace/WorkspaceViewToggle";
 import { WorkspaceOverviewCard } from "@/components/workspace/WorkspaceOverviewCard";
 import { WorkspaceOverviewQuickActions } from "@/components/workspace/WorkspaceOverviewQuickActions";
-import { WorkspaceOverviewPulse } from "@/components/workspace/WorkspaceOverviewPulse";
 import { WorkspaceOverviewUpcomingEvents } from "@/components/workspace/WorkspaceOverviewUpcomingEvents";
 import { WorkspaceOverviewRecentUpdates } from "@/components/workspace/WorkspaceOverviewRecentUpdates";
 import { WorkspaceOverviewPage } from "@/components/workspace/WorkspaceOverviewPage";
@@ -1171,13 +1170,6 @@ export default function TasksScreen() {
   });
 
   const eventCount = calendarEvents.length;
-  const upcomingEventCount = React.useMemo(() => {
-    const todayIso = toLocalIso(new Date());
-    return calendarEvents.filter((event) => {
-      const day = event.startDate.slice(0, 10);
-      return day >= todayIso;
-    }).length;
-  }, [calendarEvents]);
   const tasksBadge = Math.max(
     0,
     taskCount - (acknowledgedCounts[activeTeamId ?? ""] ?? 0),
@@ -4936,25 +4928,6 @@ export default function TasksScreen() {
                       pathname: "/workspace-settings",
                       params: { teamId: activeTeamId },
                     });
-                  }}
-                />
-              }
-              pulse={
-                <WorkspaceOverviewPulse
-                  memberCount={teamMembers.length}
-                  openTaskCount={taskCount}
-                  upcomingEventCount={upcomingEventCount}
-                  onPressMembers={() => {
-                    setDevelopmentFocus(null);
-                    setWorkspaceMode("development");
-                  }}
-                  onPressTasks={() => {
-                    lastWorkspaceTabRef.current = "tasks";
-                    setWorkspaceMode("tasks");
-                  }}
-                  onPressEvents={() => {
-                    lastWorkspaceTabRef.current = "calendar";
-                    setWorkspaceMode("calendar");
                   }}
                 />
               }

@@ -540,6 +540,8 @@ export default function ChatScreen() {
           ? (resolveUserImageUrl(conv.image) ?? "")
           : (resolveUserImageUrl(otherUser?.image) ?? ""),
         isGroup: isGroup ? "true" : "false",
+        isWorkspaceChat:
+          conv.isWorkspaceChat || conv.type === "WORKSPACE" ? "true" : "false",
       },
     });
   };
@@ -565,9 +567,15 @@ export default function ChatScreen() {
   const renderPinnedCircle = (conv: Conversation) => {
     const unreadCount = getDmUnreadCount(dmUnreadCounts, conv.id);
     const isGroup = conv.isGroup;
+    const isWorkspaceChat =
+      conv.isWorkspaceChat === true || conv.type === "WORKSPACE";
     const otherUser = !isGroup ? avatarUser(dmOtherParticipant(conv, session?.user?.id ?? "")) : null;
     const displayName = conversationDisplayName(conv);
-    const groupWorkspace = isGroup ? groupWorkspaceLabel(conv.workspaceContext) : null;
+    const groupWorkspace = isGroup
+      ? isWorkspaceChat
+        ? "Workspace"
+        : groupWorkspaceLabel(conv.workspaceContext)
+      : null;
 
     return (
       <Pressable
@@ -721,7 +729,11 @@ export default function ChatScreen() {
           }}
           numberOfLines={1}
         >
-          {isGroup ? groupWorkspace || "Group" : "Direct"}
+          {isGroup
+            ? conv.isWorkspaceChat || conv.type === "WORKSPACE"
+              ? "Workspace"
+              : groupWorkspace || "Group"
+            : "Direct"}
         </Text>
       </Pressable>
     );
@@ -730,9 +742,15 @@ export default function ChatScreen() {
   const renderDmCard = (conv: Conversation, isLast: boolean) => {
     const unreadCount = getDmUnreadCount(dmUnreadCounts, conv.id);
     const isGroup = conv.isGroup;
+    const isWorkspaceChat =
+      conv.isWorkspaceChat === true || conv.type === "WORKSPACE";
     const otherUser = !isGroup ? avatarUser(dmOtherParticipant(conv, session?.user?.id ?? "")) : null;
     const displayName = conversationDisplayName(conv);
-    const groupWorkspace = isGroup ? groupWorkspaceLabel(conv.workspaceContext) : null;
+    const groupWorkspace = isGroup
+      ? isWorkspaceChat
+        ? "Workspace"
+        : groupWorkspaceLabel(conv.workspaceContext)
+      : null;
     const lastMsg = conv.lastMessage;
     const timeStr = lastMsg
       ? formatConversationTime(lastMsg.createdAt)
@@ -954,6 +972,10 @@ export default function ChatScreen() {
             )) ?? ""
       }
       isGroup={openConversation.isGroup}
+      isWorkspaceChat={
+        openConversation.isWorkspaceChat === true ||
+        openConversation.type === "WORKSPACE"
+      }
       onClose={() => setOpenConversationId(null)}
     />
   ) : !conversationsLoading && !conversationsError && conversations.length === 0 ? (

@@ -49,6 +49,7 @@ import {
   copySenecaGenerationToChatMedia,
   SenecaChatMediaError,
 } from "../lib/seneca-chat-media";
+import { ensureWorkspaceChatsForUser } from "../lib/workspace-chat";
 
 type Variables = {
   user: typeof auth.$Infer.Session.user | null;
@@ -77,10 +78,26 @@ async function getGroupParticipant(conversationId: string, userId: string) {
     where: { conversationId_userId: { conversationId, userId } },
     include: {
       conversation: {
-        select: { id: true, isGroup: true, image: true, teamId: true },
+        select: {
+          id: true,
+          isGroup: true,
+          image: true,
+          teamId: true,
+          workspaceChatKey: true,
+        },
       },
     },
   });
+}
+
+function workspaceChatForbidden() {
+  return {
+    error: {
+      message:
+        "This is your workspace chat. Membership follows the workspace roster — leave or manage members from Workspace settings.",
+      code: "WORKSPACE_CHAT_LOCKED",
+    },
+  };
 }
 
 function myGroupRole(
@@ -96,6 +113,13 @@ function myGroupRole(
 // GET /api/dms - list all conversations for current user
 dmsRouter.get("/", async (c) => {
   const user = c.get("user")!;
+
+  // Lazy backfill: every workspace membership gets a Chat-tab workplace thread.
+  try {
+    await ensureWorkspaceChatsForUser(user.id);
+  } catch (err) {
+    console.warn("[dms] ensure workspace chats failed", err);
+  }
 
   const participations = await prisma.conversationParticipant.findMany({
     where: { userId: user.id, hiddenAt: null },
@@ -246,6 +270,7 @@ dmsRouter.get("/", async (c) => {
           : rawLastMessage;
 
       if (conv.isGroup) {
+        const isWorkspaceChat = !!conv.workspaceChatKey;
         const workspaceContext = await resolveGroupConversationContext(
           user.id,
           conv.participants.map((cp) => cp.userId),
@@ -254,8 +279,9 @@ dmsRouter.get("/", async (c) => {
 
         return {
           id: conv.id,
-          type: "GROUP" as const,
+          type: isWorkspaceChat ? ("WORKSPACE" as const) : ("GROUP" as const),
           isGroup: true,
+          isWorkspaceChat,
           name: conv.name,
           image: conv.image ?? null,
           teamId: conv.teamId ?? null,
@@ -280,6 +306,7 @@ dmsRouter.get("/", async (c) => {
         id: conv.id,
         type: "DIRECT" as const,
         isGroup: false,
+        isWorkspaceChat: false,
         name: null,
         teamId: null,
         workspaceId: null,
@@ -681,6 +708,9 @@ dmsRouter.patch("/:conversationId", async (c) => {
       { error: { message: "Conversation not found", code: "NOT_FOUND" } },
       404,
     );
+  }
+  if (actor.conversation.workspaceChatKey) {
+    return c.json(workspaceChatForbidden(), 403);
   }
   if (!canManageGroupMembers(actor.role)) {
     return c.json(
@@ -1488,6 +1518,9 @@ dmsRouter.post("/:conversationId/members", async (c) => {
       404,
     );
   }
+  if (actor.conversation.workspaceChatKey) {
+    return c.json(workspaceChatForbidden(), 403);
+  }
   if (!canManageGroupMembers(actor.role)) {
     return c.json(
       {
@@ -1603,6 +1636,9 @@ dmsRouter.delete("/:conversationId/members/:userId", async (c) => {
       404,
     );
   }
+  if (actor.conversation.workspaceChatKey) {
+    return c.json(workspaceChatForbidden(), 403);
+  }
   if (!canManageGroupMembers(actor.role)) {
     return c.json(
       {
@@ -1696,6 +1732,9 @@ dmsRouter.post("/:conversationId/transfer-ownership", async (c) => {
       404,
     );
   }
+  if (actor.conversation.workspaceChatKey) {
+    return c.json(workspaceChatForbidden(), 403);
+  }
   if (!canTransferGroupOwnership(actor.role)) {
     return c.json(
       {
@@ -1788,6 +1827,9 @@ dmsRouter.patch("/:conversationId/participants/:userId/role", async (c) => {
       404,
     );
   }
+  if (actor.conversation.workspaceChatKey) {
+    return c.json(workspaceChatForbidden(), 403);
+  }
   if (!canManageGroupAdmins(actor.role)) {
     return c.json(
       {
@@ -1867,13 +1909,16 @@ dmsRouter.post("/:conversationId/leave", async (c) => {
 
   const conversation = await prisma.conversation.findUnique({
     where: { id: conversationId },
-    select: { id: true, isGroup: true, image: true },
+    select: { id: true, isGroup: true, image: true, workspaceChatKey: true },
   });
   if (!conversation) {
     return c.json(
       { error: { message: "Conversation not found", code: "NOT_FOUND" } },
       404,
     );
+  }
+  if (conversation.workspaceChatKey) {
+    return c.json(workspaceChatForbidden(), 403);
   }
 
   const participant = await prisma.conversationParticipant.findUnique({
@@ -1959,6 +2004,9 @@ dmsRouter.delete("/:conversationId", async (c) => {
       { error: { message: "Not a participant", code: "FORBIDDEN" } },
       403,
     );
+  if (participant.conversation.workspaceChatKey) {
+    return c.json(workspaceChatForbidden(), 403);
+  }
 
   // 1:1 — hide from this user's inbox and cut history; the other person keeps theirs.
   if (!participant.conversation.isGroup) {

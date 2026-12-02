@@ -413,6 +413,8 @@ export type DmThreadProps = {
   recipientName?: string;
   recipientImage?: string;
   isGroup?: boolean;
+  /** Designated workspace Chat thread — roster-managed, not a voluntary group. */
+  isWorkspaceChat?: boolean;
   /**
    * Split layouts render the thread beside the inbox rather than pushing it, so
    * leaving a conversation clears the selection instead of popping a route.
@@ -430,6 +432,7 @@ export function DmThread({
   recipientName,
   recipientImage,
   isGroup = false,
+  isWorkspaceChat: isWorkspaceChatProp = false,
   onClose,
 }: DmThreadProps) {
   /** A pane has no route to pop, and no back arrow either. */
@@ -644,6 +647,10 @@ export function DmThread({
   const currentConversation = conversations.find(
     (c) => c.id === conversationId,
   );
+  const isWorkspaceChat =
+    isWorkspaceChatProp ||
+    currentConversation?.isWorkspaceChat === true ||
+    currentConversation?.type === "WORKSPACE";
   const messagingStatus = isGroup
     ? "available"
     : isDraftThread
@@ -663,12 +670,16 @@ export function DmThread({
     groupParticipants.find((p) => p.id === currentUserId)?.role ??
     "member";
   const canManageGroupMembers =
-    myGroupRole === "owner" || myGroupRole === "admin";
-  const canDeleteGroup = myGroupRole === "owner";
-  const canManageGroupAdmins = myGroupRole === "owner";
-  const canLeaveGroup = !isGroup || myGroupRole !== "owner";
+    !isWorkspaceChat &&
+    (myGroupRole === "owner" || myGroupRole === "admin");
+  const canDeleteGroup = !isWorkspaceChat && myGroupRole === "owner";
+  const canManageGroupAdmins = !isWorkspaceChat && myGroupRole === "owner";
+  const canLeaveGroup =
+    !isWorkspaceChat && (!isGroup || myGroupRole !== "owner");
   const groupWorkspace = isGroup
-    ? groupWorkspaceLabel(currentConversation?.workspaceContext)
+    ? isWorkspaceChat
+      ? "Workspace"
+      : groupWorkspaceLabel(currentConversation?.workspaceContext)
     : null;
   const isLastGroupMember = isGroup && groupParticipantCount <= 1;
   const headerUser = useMemo(() => {
@@ -1892,10 +1903,24 @@ export function DmThread({
             <AlenioSheetOption
               icon={<Users size={16} color="white" />}
               title="Members"
-              subtitle={`View everyone in this group · ${groupParticipantCount}`}
+              subtitle={
+                isWorkspaceChat
+                  ? `Everyone in this workspace · ${groupParticipantCount}`
+                  : `View everyone in this group · ${groupParticipantCount}`
+              }
               onPress={() => openGroupManage("members")}
               testID="manage-group-members"
             />
+            {isWorkspaceChat ? (
+              <AlenioSheetOption
+                icon={<Users size={16} color="white" />}
+                tint="slate"
+                title="Managed by workspace"
+                subtitle="People are added or removed when they join or leave the workspace"
+                onPress={() => setShowOptions(false)}
+                testID="workspace-chat-roster-note"
+              />
+            ) : null}
             {canManageGroupMembers ? (
               <>
                 <AlenioSheetOption
@@ -2808,12 +2833,14 @@ export default function DMChatScreen() {
     recipientName,
     recipientImage,
     isGroup,
+    isWorkspaceChat,
   } = useLocalSearchParams<{
     conversationId?: string;
     recipientId?: string;
     recipientName?: string;
     recipientImage?: string;
     isGroup?: string;
+    isWorkspaceChat?: string;
   }>();
   const threadId =
     typeof conversationId === "string" ? conversationId : undefined;
@@ -2830,6 +2857,7 @@ export default function DMChatScreen() {
         typeof recipientImage === "string" ? recipientImage : undefined
       }
       isGroup={isGroup === "true"}
+      isWorkspaceChat={isWorkspaceChat === "true"}
     />
   );
 }

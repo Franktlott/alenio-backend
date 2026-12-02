@@ -185,6 +185,14 @@ export async function createWorkspaceForAuthUser(opts: {
       });
     });
 
+    // Designated Chat-tab workplace thread (best-effort; inbox lazy-ensures too).
+    try {
+      const { ensureWorkspaceChat } = await import("./workspace-chat");
+      await ensureWorkspaceChat(team.id);
+    } catch (err) {
+      console.warn("[create-workspace] workspace chat ensure failed", err);
+    }
+
     return { ok: true, team, ownerName: owner.name };
   } catch (err) {
     if (err instanceof WorkspaceTrialAlreadyUsedError) {
