@@ -1,6 +1,8 @@
 import { describe, expect, test, beforeEach, mock } from "bun:test";
 import {
   CHAT_CALL_GRACE_MS,
+  buildCalendarCallPushCopy,
+  buildChatCallPushCopy,
   clearChatCallFinalizeTimersForTests,
   finalizePendingEnds,
   forceEndChatCallSession,
@@ -26,17 +28,26 @@ function createMemoryDb() {
     id: "conv-1",
     name: null,
     isGroup: false,
+    workspaceChatKey: null,
     participants: [{ userId: "alice" }, { userId: "bob" }],
   });
   conversations.set("conv-group", {
     id: "conv-group",
     name: "Trio",
     isGroup: true,
+    workspaceChatKey: null,
     participants: [
       { userId: "alice" },
       { userId: "bob" },
       { userId: "carol" },
     ],
+  });
+  conversations.set("conv-workspace", {
+    id: "conv-workspace",
+    name: "Lott Technologies Group, LLC",
+    isGroup: true,
+    workspaceChatKey: "team-1",
+    participants: [{ userId: "alice" }, { userId: "bob" }],
   });
 
   const users: Record<string, Row> = {
@@ -465,6 +476,45 @@ describe("chat-call-sessions", () => {
     expect(a.notifiedUserIds.length + b.notifiedUserIds.length).toBeLessThanOrEqual(
       2,
     );
+  });
+
+  test("push copy is dynamic by call origin", () => {
+    expect(
+      buildChatCallPushCopy({
+        callerName: "Alice",
+        isGroup: false,
+      }),
+    ).toEqual({ title: "Alice", body: "is calling you" });
+
+    expect(
+      buildChatCallPushCopy({
+        callerName: "Alice",
+        isGroup: true,
+        conversationName: "Trio",
+      }),
+    ).toEqual({ title: "Trio", body: "Alice started a video call" });
+
+    expect(
+      buildChatCallPushCopy({
+        callerName: "Alice",
+        isGroup: true,
+        isWorkspaceChat: true,
+        conversationName: "Lott Technologies Group, LLC",
+      }),
+    ).toEqual({
+      title: "Lott Technologies Group, LLC",
+      body: "Alice started a workspace call",
+    });
+
+    expect(
+      buildCalendarCallPushCopy({
+        callerName: "Alice",
+        meetingTitle: "Weekly sync",
+      }),
+    ).toEqual({
+      title: "Weekly sync",
+      body: "Alice started the meeting",
+    });
   });
 
   test("group call notifies each peer once", async () => {

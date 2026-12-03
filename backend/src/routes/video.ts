@@ -10,6 +10,7 @@ import { sendPushToUsers } from "../lib/push";
 import {
   forceEndChatCallSession,
   getChatCallSessionById,
+  buildCalendarCallPushCopy,
   getIncomingChatCallForUser,
   getLiveChatCallForConversation,
   joinOrCreateChatCallSession,
@@ -389,10 +390,14 @@ async function ringVideoCallPeers(input: {
     const memberIds = members.map((m) => m.userId);
     if (memberIds.length === 0) return { kind: "calendar", sent: 0 };
     if (!claimCalendarCallNotify(roomId)) return { kind: "calendar", sent: 0 };
+    const { title, body } = buildCalendarCallPushCopy({
+      callerName: displayName,
+      meetingTitle: event.title,
+    });
     const sent = await sendPushToUsers(
       memberIds,
-      displayName,
-      "📹 Started a video call — join now!",
+      title,
+      body,
       {
         teamId: event.teamId,
         type: "video_call",

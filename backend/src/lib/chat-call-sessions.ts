@@ -474,24 +474,85 @@ async function claimNotifyRecipients(
   return claimed;
 }
 
+/**
+ * Lock-screen / push copy by call origin.
+ * - DM: lead with the person
+ * - Group / workspace: lead with the room, body names the starter
+ */
+export function buildChatCallPushCopy(input: {
+  callerName: string;
+  isGroup: boolean;
+  isWorkspaceChat?: boolean;
+  conversationName?: string | null;
+}): { title: string; body: string } {
+  const caller = input.callerName.trim() || "Someone";
+  if (!input.isGroup) {
+    return { title: caller, body: "is calling you" };
+  }
+  if (input.isWorkspaceChat) {
+    const workspace =
+      input.conversationName?.trim() || "Workspace";
+    return {
+      title: workspace,
+      body: `${caller} started a workspace call`,
+    };
+  }
+  const group = input.conversationName?.trim() || "Group chat";
+  return {
+    title: group,
+    body: `${caller} started a video call`,
+  };
+}
+
+export function buildCalendarCallPushCopy(input: {
+  callerName: string;
+  meetingTitle?: string | null;
+}): { title: string; body: string } {
+  const caller = input.callerName.trim() || "Someone";
+  const meeting = input.meetingTitle?.trim() || "Meeting";
+  return {
+    title: meeting,
+    body: `${caller} started the meeting`,
+  };
+}
+
 async function notifyChatCallPeers(input: {
   db: Db;
   session: ChatCallSessionView;
   recipientIds: string[];
   displayName: string;
   callerImage?: string | null;
+  isGroup: boolean;
+  isWorkspaceChat: boolean;
+  conversationName?: string | null;
 }): Promise<string[]> {
-  const { db, session, recipientIds, displayName, callerImage } = input;
+  const {
+    db,
+    session,
+    recipientIds,
+    displayName,
+    callerImage,
+    isGroup,
+    isWorkspaceChat,
+    conversationName,
+  } = input;
   if (recipientIds.length === 0) return [];
 
   const claimed = await claimNotifyRecipients(db, session.id, recipientIds);
   if (claimed.length === 0) return [];
 
+  const { title, body } = buildChatCallPushCopy({
+    callerName: displayName,
+    isGroup,
+    isWorkspaceChat,
+    conversationName,
+  });
+
   try {
     await sendPushToUsers(
       claimed,
-      displayName,
-      "started a video call.",
+      title,
+      body,
       {
         conversationId: session.conversationId,
         type: "video_call",
@@ -530,6 +591,7 @@ export async function joinOrCreateChatCallSession(input: {
       id: true,
       name: true,
       isGroup: true,
+      workspaceChatKey: true,
       participants: { select: { userId: true } },
     },
   });
@@ -547,8 +609,10 @@ export async function joinOrCreateChatCallSession(input: {
     .map((p) => p.userId)
     .filter((id) => id !== input.userId);
 
+  const isWorkspaceChat = !!conversation.workspaceChatKey;
   const roomName = conversation.isGroup
-    ? conversation.name?.trim() || "Group call"
+    ? conversation.name?.trim() ||
+      (isWorkspaceChat ? "Workspace call" : "Group call")
     : input.displayName;
 
   const existing = await db.chatCallSession.findFirst({
@@ -656,6 +720,9 @@ export async function joinOrCreateChatCallSession(input: {
     recipientIds,
     displayName: input.displayName,
     callerImage: input.callerImage,
+    isGroup: conversation.isGroup,
+    isWorkspaceChat,
+    conversationName: conversation.name,
   });
 
   // First (and only) ring to peers — must be status ringing for the banner.
