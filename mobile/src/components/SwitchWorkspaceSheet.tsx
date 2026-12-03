@@ -19,12 +19,14 @@ import { toast } from "burnt";
 import {
   Check,
   ChevronRight,
+  Copy,
   Link2,
   Lock,
   LogOut,
   Plus,
   ScanLine,
 } from "lucide-react-native";
+import * as Clipboard from "expo-clipboard";
 import { api } from "@/lib/api/api";
 import type { Team } from "@/lib/types";
 import { useSession } from "@/lib/auth/use-session";
@@ -178,6 +180,22 @@ export function SwitchWorkspaceSheet({ visible, onClose }: Props) {
       pathname: "/onboarding",
       params: { intent: "add", mode: "join", action: "code", focus: "code" },
     });
+  };
+
+  const activeTeam = useMemo(
+    () => sortedTeams.find((team) => team.id === activeTeamId) ?? null,
+    [sortedTeams, activeTeamId],
+  );
+  const activeInviteCode = activeTeam?.inviteCode?.trim().toUpperCase() || null;
+
+  const copyJoinCode = async () => {
+    if (!activeInviteCode) return;
+    try {
+      await Clipboard.setStringAsync(activeInviteCode);
+      toast({ title: "Join code copied", preset: "done" });
+    } catch {
+      toast({ title: "Couldn’t copy join code", preset: "error" });
+    }
   };
 
   const handleClose = () => {
@@ -374,6 +392,25 @@ export function SwitchWorkspaceSheet({ visible, onClose }: Props) {
       {!isLoading && !leaveTarget ? (
         <View style={styles.actions}>
           <AlenioList>
+            {activeInviteCode ? (
+              <AlenioListRow
+                leading={
+                  <IconTile tint="lavender">
+                    <Copy size={16} color={tintInk("lavender")} strokeWidth={2.2} />
+                  </IconTile>
+                }
+                title="Show join code"
+                subtitle={activeInviteCode}
+                onPress={() => void copyJoinCode()}
+                trailing={
+                  <Text style={styles.copyHint} numberOfLines={1}>
+                    Copy
+                  </Text>
+                }
+                accessibilityLabel={`Show join code ${activeInviteCode}`}
+                testID="show-workspace-join-code"
+              />
+            ) : null}
             <AlenioListRow
               leading={
                 <IconTile tint="lavender">
@@ -580,5 +617,11 @@ const styles = StyleSheet.create({
   actions: {
     marginTop: 14,
     gap: 10,
+  },
+  copyHint: {
+    fontSize: 13,
+    lineHeight: 16,
+    fontWeight: "700",
+    color: palette.violet,
   },
 });

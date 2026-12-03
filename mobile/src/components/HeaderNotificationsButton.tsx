@@ -1202,62 +1202,87 @@ export function HeaderNotificationsButton({
         {joinRequests.length > 0 ? (
           <View style={{ gap: 6 }}>
             <SectionLabel>Pending members</SectionLabel>
-            {joinRequests.map((req) => (
-              <AlenioSheetCard key={req.id} compact>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 10,
-                  }}
-                >
-                  <UserAvatar
-                    user={
-                      req.user ?? { name: "Someone", email: null, image: null }
-                    }
-                    size={32}
-                    radius={16}
-                    backgroundColor="#EEF2FF"
-                    textColor="#4361EE"
-                    fontSize={12}
-                  />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        fontWeight: "700",
-                        color: "#0F172A",
+            {joinRequests.map((req) => {
+              const name = req.user?.name?.trim() || "Someone";
+              const profileId = req.user?.id;
+              return (
+                <AlenioSheetCard key={req.id} compact>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 10,
+                    }}
+                  >
+                    <Pressable
+                      onPress={() => {
+                        if (profileId) openPerson(profileId);
                       }}
-                      numberOfLines={1}
+                      disabled={!profileId}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 10,
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${name}'s profile`}
+                      testID={`notif-join-profile-${profileId ?? req.id}`}
                     >
-                      {req.user?.name ?? "Someone"}
-                    </Text>
-                    <Text
-                      style={{ fontSize: 11, color: "#64748B" }}
-                      numberOfLines={1}
-                    >
-                      Join {req.teamName} · {formatDate(req.createdAt)}
-                    </Text>
+                      <UserAvatar
+                        user={
+                          req.user ?? {
+                            name: "Someone",
+                            email: null,
+                            image: null,
+                          }
+                        }
+                        size={32}
+                        radius={16}
+                        backgroundColor="#EEF2FF"
+                        textColor="#4361EE"
+                        fontSize={12}
+                      />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: "700",
+                            color: "#0F172A",
+                          }}
+                          numberOfLines={1}
+                        >
+                          {name}
+                        </Text>
+                        <Text
+                          style={{ fontSize: 11, color: "#64748B" }}
+                          numberOfLines={1}
+                        >
+                          Join {req.teamName} · {formatDate(req.createdAt)}
+                        </Text>
+                      </View>
+                    </Pressable>
+                    <ActionPair
+                      busy={busyId === req.id}
+                      testIdPrefix={`notif-join-${req.id}`}
+                      onApprove={() =>
+                        approveJoin.mutate({
+                          teamId: req.teamId,
+                          requestId: req.id,
+                        })
+                      }
+                      onDecline={() =>
+                        rejectJoin.mutate({
+                          teamId: req.teamId,
+                          requestId: req.id,
+                        })
+                      }
+                    />
                   </View>
-                  <ActionPair
-                    busy={busyId === req.id}
-                    testIdPrefix={`notif-join-${req.id}`}
-                    onApprove={() =>
-                      approveJoin.mutate({
-                        teamId: req.teamId,
-                        requestId: req.id,
-                      })
-                    }
-                    onDecline={() =>
-                      rejectJoin.mutate({
-                        teamId: req.teamId,
-                        requestId: req.id,
-                      })
-                    }
-                  />
-                </View>
-              </AlenioSheetCard>
-            ))}
+                </AlenioSheetCard>
+              );
+            })}
           </View>
         ) : null}
 

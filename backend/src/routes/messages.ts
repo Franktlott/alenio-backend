@@ -415,23 +415,37 @@ messagesRouter.post("/", async (c) => {
       const notifBody = `${senderName}: ${messageText}`;
       const notifData = { teamId, teamName: team?.name ?? "", topicId: capturedTopicId, type: "message" };
       const memberIds = members.map((m: { userId: string }) => m.userId);
+      const memberIdSet = new Set(memberIds);
+      const validMentionIds = capturedMentionIds.filter(
+        (mentionedId) =>
+          mentionedId !== user.id && memberIdSet.has(mentionedId),
+      );
+      const mentionedSet = new Set(validMentionIds);
+      // Mentioned people get one dedicated push — skip them in the regular fanout.
+      const regularIds = memberIds.filter((id) => !mentionedSet.has(id));
 
-      console.log(`[messages] push fanout team=${teamId} recipients=${memberIds.length}`);
-      await sendPushToUsers(memberIds, notifTitle, notifBody, notifData, "notifMessages", teamId);
-
-      if (capturedMentionIds.length > 0) {
-        const memberIdSet = new Set(memberIds);
-        const validMentionIds = capturedMentionIds.filter(
-          (mentionedId) =>
-            mentionedId !== user.id && memberIdSet.has(mentionedId),
+      console.log(
+        `[messages] push fanout team=${teamId} recipients=${regularIds.length} mentions=${validMentionIds.length}`,
+      );
+      if (regularIds.length > 0) {
+        await sendPushToUsers(
+          regularIds,
+          notifTitle,
+          notifBody,
+          notifData,
+          "notifMessages",
+          teamId,
         );
+      }
+
+      if (validMentionIds.length > 0) {
         await sendPushToUsers(
           validMentionIds,
           notifTitle,
           `${channelPrefix}: ${senderName} mentioned you — ${messageText}`,
           notifData,
           "notifMessages",
-          teamId
+          teamId,
         );
         await Promise.all(
           validMentionIds.map((mentionedId) =>

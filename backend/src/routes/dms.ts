@@ -1256,6 +1256,16 @@ dmsRouter.post("/:conversationId/messages", async (c) => {
         .map((p) => p.userId)
         .filter((id) => id !== user.id);
 
+      const participantIds = new Set(
+        conversation.participants.map((p) => p.userId),
+      );
+      const validMentionIds = capturedMentionIds.filter(
+        (id) => id !== user.id && participantIds.has(id),
+      );
+      const mentionedSet = new Set(validMentionIds);
+      // Mentioned people get one dedicated push — skip them in the regular fanout.
+      const regularIds = otherIds.filter((id) => !mentionedSet.has(id));
+
       const notifTitle = conversation.name ? conversation.name : senderName;
       const notifBody = conversation.name
         ? `${senderName}: ${msgText}`
@@ -1264,51 +1274,47 @@ dmsRouter.post("/:conversationId/messages", async (c) => {
       const senderImage = senderRecord?.image ?? ALENIO_LOGO_URL;
 
       console.log(
-        `[dms] push fanout conversation=${conversationId} recipients=${otherIds.length}`,
+        `[dms] push fanout conversation=${conversationId} recipients=${regularIds.length} mentions=${validMentionIds.length}`,
       );
-      await sendPushToUsers(
-        otherIds,
-        notifTitle,
-        notifBody,
-        { conversationId },
-        "notifMessages",
-        undefined,
-        senderImage,
-      );
+      if (regularIds.length > 0) {
+        await sendPushToUsers(
+          regularIds,
+          notifTitle,
+          notifBody,
+          { conversationId },
+          "notifMessages",
+          undefined,
+          senderImage,
+        );
+      }
 
-      if (capturedMentionIds.length > 0) {
-        const participantIds = new Set(
-          conversation.participants.map((p) => p.userId),
+      if (validMentionIds.length > 0) {
+        await sendPushToUsers(
+          validMentionIds,
+          `${senderName} mentioned you`,
+          content?.trim() || "mentioned you in a message",
+          { conversationId },
+          "notifMessages",
+          undefined,
+          senderImage,
         );
-        const validMentionIds = capturedMentionIds.filter(
-          (id) => id !== user.id && participantIds.has(id),
+        // Account-level so a mention in a personal DM still reaches Activity
+        // for someone who belongs to no workspace.
+        await Promise.all(
+          validMentionIds.map((mentionedId) =>
+            recordAccountActivity({
+              userId: mentionedId,
+              type: "mention_in_conversation",
+              content: `${senderName} mentioned you in ${conversation.name ?? "a conversation"}`,
+              metadata: {
+                actorUserId: user.id,
+                actorName: senderName,
+                actorImage: user.image ?? null,
+                conversationId,
+              },
+            }),
+          ),
         );
-        if (validMentionIds.length > 0) {
-          await sendPushToUsers(
-            validMentionIds,
-            `${senderName} mentioned you`,
-            content?.trim() || "mentioned you in a message",
-            { conversationId },
-            "notifMessages",
-          );
-          // Account-level so a mention in a personal DM still reaches Activity
-          // for someone who belongs to no workspace.
-          await Promise.all(
-            validMentionIds.map((mentionedId) =>
-              recordAccountActivity({
-                userId: mentionedId,
-                type: "mention_in_conversation",
-                content: `${senderName} mentioned you in ${conversation.name ?? "a conversation"}`,
-                metadata: {
-                  actorUserId: user.id,
-                  actorName: senderName,
-                  actorImage: user.image ?? null,
-                  conversationId,
-                },
-              }),
-            ),
-          );
-        }
       }
     } catch (err) {
       console.error("[dms] push fanout failed:", err);
