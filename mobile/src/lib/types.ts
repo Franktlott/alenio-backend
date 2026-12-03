@@ -179,7 +179,7 @@ export interface DirectMessage {
   id: string;
   content?: string | null;
   mediaUrl?: string | null;
-  mediaType?: "image" | "video" | "call" | null;
+  mediaType?: "image" | "video" | "call" | "system" | null;
   replyToId?: string | null;
   replyTo?: {
     id: string;
@@ -419,7 +419,7 @@ export interface Conversation {
   lastMessage: {
     id: string;
     content: string;
-    mediaType?: "image" | "video" | "call" | null;
+    mediaType?: "image" | "video" | "call" | "system" | null;
     createdAt: string;
     sender: { id: string; name: string };
   } | null;

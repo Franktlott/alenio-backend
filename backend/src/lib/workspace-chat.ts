@@ -1,9 +1,52 @@
 import { randomUUID } from "crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma as defaultPrisma } from "../prisma";
-import { publishUserInboxUpdated } from "./realtime-hub";
+import {
+  publishDmMessageCreated,
+  publishUserInboxUpdated,
+} from "./realtime-hub";
 
 type Db = PrismaClient | Prisma.TransactionClient;
+
+async function postWorkspaceChatSystemMessage(input: {
+  db: Db;
+  conversationId: string;
+  actorUserId: string;
+  content: string;
+}): Promise<void> {
+  const message = await input.db.directMessage.create({
+    data: {
+      id: randomUUID(),
+      conversationId: input.conversationId,
+      senderId: input.actorUserId,
+      content: input.content,
+      mediaType: "system",
+    },
+    include: {
+      sender: { select: { id: true, name: true, email: true, image: true } },
+      reactions: true,
+    },
+  });
+
+  await input.db.conversation.update({
+    where: { id: input.conversationId },
+    data: { updatedAt: new Date() },
+  });
+
+  publishDmMessageCreated({
+    conversationId: input.conversationId,
+    message,
+  });
+
+  const audience = await input.db.conversationParticipant.findMany({
+    where: { conversationId: input.conversationId, hiddenAt: null },
+    select: { userId: true },
+  });
+  publishUserInboxUpdated(
+    audience.map((row) => row.userId),
+    { kind: "dm", conversationId: input.conversationId },
+  );
+}
 
 function conversationRoleForTeamRole(
   role: string,
@@ -207,6 +250,20 @@ export async function addMemberToWorkspaceChat(
   teamRole: string,
   db: Db = defaultPrisma,
 ): Promise<void> {
+  // Capture before ensure/sync — ensureWorkspaceChat already adds them from TeamMember.
+  const prior = await db.conversation.findUnique({
+    where: { workspaceChatKey: teamId },
+    select: {
+      participants: {
+        where: { userId },
+        select: { hiddenAt: true },
+      },
+    },
+  });
+  const priorRow = prior?.participants[0];
+  // Skip announce when the workspace chat is first created (e.g. new workspace).
+  const isNewMember = !!prior && (!priorRow || !!priorRow.hiddenAt);
+
   const ensured = await ensureWorkspaceChat(teamId, db);
   if (!ensured) return;
 
@@ -227,6 +284,24 @@ export async function addMemberToWorkspaceChat(
     update: { role, hiddenAt: null },
   });
 
+  if (isNewMember) {
+    const actor = await db.user.findUnique({
+      where: { id: userId },
+      select: { name: true },
+    });
+    const label = actor?.name?.trim() || "Someone";
+    try {
+      await postWorkspaceChatSystemMessage({
+        db,
+        conversationId: ensured.id,
+        actorUserId: userId,
+        content: `${label} joined the workspace`,
+      });
+    } catch (err) {
+      console.warn("[workspace-chat] join system message failed", err);
+    }
+  }
+
   publishUserInboxUpdated([userId], {
     kind: "dm",
     conversationId: ensured.id,
@@ -244,6 +319,35 @@ export async function removeMemberFromWorkspaceChat(
     select: { id: true },
   });
   if (!conversation) return;
+
+  const wasMember = await db.conversationParticipant.findUnique({
+    where: {
+      conversationId_userId: {
+        conversationId: conversation.id,
+        userId,
+      },
+    },
+    select: { id: true },
+  });
+
+  if (wasMember) {
+    const actor = await db.user.findUnique({
+      where: { id: userId },
+      select: { name: true },
+    });
+    const label = actor?.name?.trim() || "Someone";
+    try {
+      // Post while they are still a participant so the thread stays current.
+      await postWorkspaceChatSystemMessage({
+        db,
+        conversationId: conversation.id,
+        actorUserId: userId,
+        content: `${label} left the workspace`,
+      });
+    } catch (err) {
+      console.warn("[workspace-chat] leave system message failed", err);
+    }
+  }
 
   await db.conversationParticipant.deleteMany({
     where: { conversationId: conversation.id, userId },

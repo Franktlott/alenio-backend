@@ -758,8 +758,9 @@ export default function ChatScreen() {
         ? formatConversationTime(conv.updatedAt)
         : "";
     const messagePreview = lastMsg
-      ? lastMsg.mediaType === "call"
-        ? lastMsg.content?.trim() || "Video call"
+      ? lastMsg.mediaType === "call" || lastMsg.mediaType === "system"
+        ? lastMsg.content?.trim() ||
+          (lastMsg.mediaType === "system" ? "Workspace update" : "Video call")
         : `${lastMsg.sender.id === session?.user?.id ? "You" : (lastMsg.sender.name?.trim().split(/\s+/)[0] || "Someone")}: ${
             lastMsg.content?.trim() || "Attachment"
           }`

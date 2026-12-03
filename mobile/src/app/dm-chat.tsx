@@ -1912,14 +1912,39 @@ export function DmThread({
               testID="manage-group-members"
             />
             {isWorkspaceChat ? (
-              <AlenioSheetOption
-                icon={<Users size={16} color="white" />}
-                tint="slate"
-                title="Managed by workspace"
-                subtitle="People are added or removed when they join or leave the workspace"
-                onPress={() => setShowOptions(false)}
+              <View
+                style={{
+                  marginTop: 4,
+                  marginBottom: 8,
+                  marginHorizontal: 4,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  backgroundColor: "#F1F5F9",
+                }}
                 testID="workspace-chat-roster-note"
-              />
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: "700",
+                    color: "#475569",
+                    marginBottom: 2,
+                  }}
+                >
+                  Managed by workspace
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 12,
+                    lineHeight: 16,
+                    color: "#64748B",
+                  }}
+                >
+                  People are added or removed when they join or leave the
+                  workspace
+                </Text>
+              </View>
             ) : null}
             {canManageGroupMembers ? (
               <>
@@ -2244,13 +2269,13 @@ export function DmThread({
                   );
                 }
                 const msg = item as DirectMessage;
-                if (msg.mediaType === "call") {
+                if (msg.mediaType === "call" || msg.mediaType === "system") {
                   return (
                     <ChatMessage
                       id={msg.id}
                       content={msg.content}
                       mediaUrl={msg.mediaUrl}
-                      mediaType="call"
+                      mediaType={msg.mediaType}
                       reactions={[]}
                       senderName={msg.sender.name ?? "Member"}
                       senderInitial={userInitials(msg.sender)}

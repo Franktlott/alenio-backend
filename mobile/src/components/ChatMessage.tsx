@@ -384,7 +384,7 @@ interface ChatMessageProps {
   id: string;
   content?: string | null;
   mediaUrl?: string | null;
-  mediaType?: "image" | "video" | "call" | null;
+  mediaType?: "image" | "video" | "call" | "system" | null;
   replyTo?: {
     id: string;
     content?: string | null;
@@ -468,7 +468,7 @@ export function ChatMessage({
   highlighted = false,
   showAvatar,
 }: ChatMessageProps) {
-  if (mediaType === "call") {
+  if (mediaType === "call" || mediaType === "system") {
     return (
       <View
         style={{
@@ -480,7 +480,11 @@ export function ChatMessage({
           borderRadius: 12,
           backgroundColor: "#F1F5F9",
         }}
-        testID={`call-history-${id}`}
+        testID={
+          mediaType === "system"
+            ? `system-history-${id}`
+            : `call-history-${id}`
+        }
       >
         <Text
           style={{
@@ -490,7 +494,8 @@ export function ChatMessage({
             textAlign: "center",
           }}
         >
-          {content?.trim() || "Video call"}
+          {content?.trim() ||
+            (mediaType === "system" ? "Workspace update" : "Video call")}
         </Text>
         <Text
           style={{
