@@ -1179,10 +1179,10 @@ async function handleFileUpload(
         400,
       );
     }
+    // Team photo is workspace identity — allowed on read-only plans for owners/leaders.
+    // Alert sounds and space photos stay write-gated.
     if (
-      (purpose === "team" ||
-        purpose === "go_alert_sound" ||
-        purpose === "space_photo") &&
+      (purpose === "go_alert_sound" || purpose === "space_photo") &&
       teamIdRaw
     ) {
       const guard = await assertWorkspaceCanWrite(teamIdRaw);
