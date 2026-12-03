@@ -2,12 +2,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   CalendarDays,
   CheckSquare,
-  Megaphone,
   Settings,
   type LucideIcon,
 } from "lucide-react-native";
 
-type ActionKey = "event" | "task" | "post" | "settings";
+type ActionKey = "event" | "task" | "settings";
 
 type Action = {
   key: ActionKey;
@@ -20,11 +19,9 @@ type Action = {
 type Props = {
   onScheduleEvent: () => void;
   onCreateTask: () => void;
-  onPostUpdate: () => void;
   onWorkspaceSettings?: () => void;
   canScheduleEvent?: boolean;
   canCreateTask?: boolean;
-  canPostUpdate?: boolean;
   /** Owners/leaders: show Workspace settings tile. */
   canOpenSettings?: boolean;
 };
@@ -44,11 +41,9 @@ const BORDER = "#E8EAF0";
 export function WorkspaceOverviewQuickActions({
   onScheduleEvent,
   onCreateTask,
-  onPostUpdate,
   onWorkspaceSettings,
   canScheduleEvent = true,
   canCreateTask = true,
-  canPostUpdate = true,
   canOpenSettings = false,
 }: Props) {
   const actions: Action[] = [
@@ -65,13 +60,6 @@ export function WorkspaceOverviewQuickActions({
       Icon: CheckSquare,
       onPress: onCreateTask,
       disabled: !canCreateTask,
-    },
-    {
-      key: "post",
-      label: "Post update",
-      Icon: Megaphone,
-      onPress: onPostUpdate,
-      disabled: !canPostUpdate,
     },
   ];
 

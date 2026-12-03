@@ -21,8 +21,7 @@ export function PersonalFeedShell({ onFindPeople }: Props) {
 
         <Text style={styles.title}>Share an update</Text>
         <Text style={styles.body}>
-          Post to a workspace, your network, or both. You choose who sees it
-          before it goes out.
+          Updates here go to My Network — the people you’re connected with.
         </Text>
 
         <Pressable

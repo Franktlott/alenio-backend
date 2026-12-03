@@ -321,8 +321,9 @@ export async function getPersonalFeedPage(
       select: { blockerId: true, blockedId: true },
     }),
   ]);
-  const teamIds = memberships.map((row) => row.teamId);
-  const hasWorkspaceMembership = teamIds.length > 0;
+  // Membership only gates Alenio platform posts — workspace activity stays
+  // on Overview / workspace chat, not My Network.
+  const hasWorkspaceMembership = memberships.length > 0;
   const blockedAuthorIds = [
     ...new Set(
       blocks.flatMap((row) =>
@@ -370,9 +371,6 @@ export async function getPersonalFeedPage(
             networkAudienceVisibilityWhere(networkVisibility),
             publicAudienceVisibilityWhere(viewerId, blockedAuthorIds),
             alenioAudienceVisibilityWhere(hasWorkspaceMembership),
-            ...(teamIds.length
-              ? [workspaceAudienceVisibilityWhere(teamIds)]
-              : []),
           ],
         },
         ...(Object.keys(cursorBoundary).length ? [cursorBoundary] : []),

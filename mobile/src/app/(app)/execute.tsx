@@ -4894,7 +4894,6 @@ export default function TasksScreen() {
                 <WorkspaceOverviewQuickActions
                   canScheduleEvent={access.canWrite}
                   canCreateTask={access.canWrite}
-                  canPostUpdate={access.canWrite}
                   canOpenSettings={Boolean(activeTeamId && isOwnerOrLeader)}
                   onScheduleEvent={() => {
                     if (!access.canWrite) return;
@@ -4910,13 +4909,6 @@ export default function TasksScreen() {
                         initialDueDate: selectedDay ?? toLocalIso(new Date()),
                         kind: isOwnerOrLeader ? "workspace_task" : "reminder",
                       },
-                    });
-                  }}
-                  onPostUpdate={() => {
-                    if (!access.canWrite || !activeTeamId) return;
-                    router.push({
-                      pathname: "/create-post",
-                      params: { teamId: activeTeamId },
                     });
                   }}
                   onWorkspaceSettings={() => {

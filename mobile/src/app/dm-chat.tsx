@@ -2167,7 +2167,7 @@ export function DmThread({
       </Modal>
 
       <SafeKeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: "#FFFFFF" }}
+        style={{ flex: 1, backgroundColor: "#FFFFFF", overflow: "visible" }}
         // Header sits above this view — avoid additive automaticOffset under-lift on iOS.
         keyboardVerticalOffset={Platform.OS === "ios" ? 8 : 0}
       >
@@ -2367,18 +2367,6 @@ export function DmThread({
           </View>
         )}
 
-        {/* Mention picker */}
-        {mentionQuery !== null && mentionableUsers.length > 0 ? (
-          <MentionPicker
-            users={mentionableUsers}
-            query={mentionQuery}
-            onSelect={(user) => {
-              const newText = selectMention(input, user);
-              setInput(newText);
-            }}
-          />
-        ) : null}
-
         {!isGroup &&
         messagingStatus !== "available" &&
         messagingStatus !== "loading" ? (
@@ -2518,21 +2506,36 @@ export function DmThread({
           </View>
         ) : null}
 
-        {/* Input bar — solid sibling below the clipped list so messages can never draw underneath */}
+        {/* Composer — Teams-style mention popup sits above the search bar */}
         <View
-          testID="dm-chat-input-bar"
-          className="flex-row items-end border-t"
           style={{
-            paddingHorizontal: 8,
-            paddingTop: 6,
-            // Extra space while keyboard is open so Send clears the suggestion bar.
-            paddingBottom: keyboardVisible ? 10 : insets.bottom + 6,
             backgroundColor: "#FFFFFF",
-            borderTopColor: "#F4F5F8",
-            zIndex: 2,
-            elevation: 6,
+            zIndex: 20,
+            elevation: 12,
           }}
         >
+          {mentionQuery !== null && mentionableUsers.length > 0 ? (
+            <MentionPicker
+              users={mentionableUsers}
+              query={mentionQuery}
+              onSelect={(user) => {
+                const newText = selectMention(input, user);
+                setInput(newText);
+              }}
+            />
+          ) : null}
+          <View
+            testID="dm-chat-input-bar"
+            className="flex-row items-end border-t"
+            style={{
+              paddingHorizontal: 8,
+              paddingTop: 6,
+              // Extra space while keyboard is open so Send clears the suggestion bar.
+              paddingBottom: keyboardVisible ? 10 : insets.bottom + 6,
+              backgroundColor: "#FFFFFF",
+              borderTopColor: "#F4F5F8",
+            }}
+          >
           <TouchableOpacity
             onPress={() => setShowMediaPicker(true)}
             disabled={messagingDisabled}
@@ -2630,6 +2633,7 @@ export function DmThread({
               )}
             </LinearGradient>
           </TouchableOpacity>
+          </View>
         </View>
       </SafeKeyboardAvoidingView>
       <ImageSendPreview

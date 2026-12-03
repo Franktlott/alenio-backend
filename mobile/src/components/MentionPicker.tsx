@@ -1,19 +1,13 @@
-import React from "react";
-import { View, Text, TouchableOpacity } from "react-native";
-import { BlurView } from "expo-blur";
-
-const AVATAR_COLORS = [
-  "#4361EE", "#7C3AED", "#059669", "#DC2626", "#D97706",
-  "#0891B2", "#BE185D", "#65A30D",
-];
-
-function getAvatarColor(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
-}
+import React, { useMemo } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  Platform,
+  FlatList,
+} from "react-native";
+import { UserAvatar } from "@/components/UserAvatar";
 
 interface MentionUser {
   id: string;
@@ -27,68 +21,113 @@ interface MentionPickerProps {
   onSelect: (user: { id: string; name: string }) => void;
 }
 
+/** Vertical mention list above the composer — one person per row. */
 export function MentionPicker({ users, query, onSelect }: MentionPickerProps) {
-  const filtered = users
-    .filter((u) => u.name.toLowerCase().includes(query.toLowerCase()))
-    .slice(0, 4);
+  const filtered = useMemo(
+    () =>
+      users
+        .filter((u) => u.name.toLowerCase().includes(query.toLowerCase()))
+        .slice(0, 6),
+    [users, query],
+  );
 
   if (filtered.length === 0) return null;
 
   return (
-    <BlurView
-      intensity={60}
-      tint="light"
-      style={{
-        marginHorizontal: 8,
-        marginBottom: 4,
-        borderRadius: 14,
-        overflow: "hidden",
-        borderWidth: 1,
-        borderColor: "rgba(255,255,255,0.6)",
-      }}
-    >
-      <View style={{ backgroundColor: "rgba(255,255,255,0.85)", borderRadius: 14 }}>
-        {filtered.map((user, index) => {
-          const avatarColor = getAvatarColor(user.name);
-          const initial = user.name[0]?.toUpperCase() ?? "?";
-          const isLast = index === filtered.length - 1;
-          return (
-            <TouchableOpacity
-              key={user.id}
-              testID={`mention-picker-user-${user.id}`}
-              onPress={() => onSelect({ id: user.id, name: user.name })}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                paddingHorizontal: 14,
-                paddingVertical: 10,
-                borderBottomWidth: isLast ? 0 : 0.5,
-                borderBottomColor: "rgba(203,213,225,0.5)",
-              }}
-            >
-              <View
-                style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 16,
-                  backgroundColor: avatarColor,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  marginRight: 10,
-                }}
-              >
-                <Text style={{ color: "white", fontWeight: "700", fontSize: 13 }}>
-                  {initial}
-                </Text>
-              </View>
-              <Text style={{ fontSize: 15, fontWeight: "500", color: "#1E293B", flex: 1 }}>
-                {user.name}
+    <View style={styles.card} testID="mention-picker">
+      <FlatList
+        data={filtered}
+        keyExtractor={(item) => item.id}
+        keyboardShouldPersistTaps="handled"
+        scrollEnabled={filtered.length > 4}
+        bounces={false}
+        style={styles.list}
+        renderItem={({ item, index }) => (
+          <Pressable
+            testID={`mention-picker-user-${item.id}`}
+            onPress={() => onSelect({ id: item.id, name: item.name })}
+            accessibilityRole="button"
+            accessibilityLabel={`Mention ${item.name}`}
+            style={({ pressed }) => [
+              styles.row,
+              index < filtered.length - 1 ? styles.rowBorder : null,
+              pressed ? styles.rowPressed : null,
+            ]}
+          >
+            {/* Inner row forced horizontal so avatar + name stay on one line */}
+            <View style={styles.rowInner}>
+              <UserAvatar
+                user={item}
+                size={36}
+                radius={18}
+                backgroundColor="#EEF2FF"
+                textColor="#4361EE"
+                fontSize={13}
+                showOnlineIndicator={false}
+              />
+              <Text style={styles.name} numberOfLines={1}>
+                {item.name}
               </Text>
-              <Text style={{ fontSize: 12, color: "#94A3B8" }}>@{user.name.split(" ")[0]}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    </BlurView>
+            </View>
+          </Pressable>
+        )}
+      />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  card: {
+    marginHorizontal: 12,
+    marginBottom: 8,
+    borderRadius: 14,
+    backgroundColor: "#FFFFFF",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(15, 23, 42, 0.1)",
+    overflow: "hidden",
+    alignSelf: "stretch",
+    ...Platform.select({
+      ios: {
+        shadowColor: "#0F172A",
+        shadowOpacity: 0.18,
+        shadowRadius: 14,
+        shadowOffset: { width: 0, height: 6 },
+      },
+      android: {
+        elevation: 10,
+      },
+      default: {},
+    }),
+  },
+  list: {
+    maxHeight: 260,
+    width: "100%",
+  },
+  row: {
+    width: "100%",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 52,
+    justifyContent: "center",
+  },
+  rowInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%",
+  },
+  rowBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: "#E8EDF3",
+  },
+  rowPressed: {
+    backgroundColor: "#F1F5F9",
+  },
+  name: {
+    marginLeft: 12,
+    flexShrink: 1,
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: "600",
+    color: "#111827",
+  },
+});

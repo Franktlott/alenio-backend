@@ -7,62 +7,38 @@ import {
 } from "./post-audience";
 
 describe("postAudienceFromParams", () => {
-  test("prefers network scope", () => {
+  test("always resolves to network", () => {
     expect(postAudienceFromParams({ scope: "network", teamId: "t1" })).toEqual({
       kind: "network",
     });
-  });
-
-  test("uses workspace when teamId is set", () => {
     expect(
       postAudienceFromParams({ teamId: "t1", teamName: "Acme" }),
-    ).toEqual({
-      kind: "workspace",
-      teamId: "t1",
-      teamName: "Acme",
-    });
+    ).toEqual({ kind: "network" });
   });
 });
 
 describe("buildPostAudienceOptions", () => {
-  test("lists network then workspaces", () => {
+  test("only lists My network", () => {
     expect(
       buildPostAudienceOptions({
         teams: [{ id: "t1", name: "Acme" }],
         networkConnectionCount: 4,
       }).map((option) => option.key),
-    ).toEqual(["network", "workspace:t1"]);
+    ).toEqual(["network"]);
   });
 });
 
 describe("destination copy", () => {
-  test("summarizes network and workspace", () => {
+  test("summarizes network only", () => {
     expect(postDestinationSummary({ kind: "network" }, 3)).toEqual({
       title: "My network",
       detail: "3 connections",
     });
-    expect(
-      postDestinationSummary({
-        kind: "workspace",
-        teamId: "t1",
-        teamName: "Acme Ops",
-      }),
-    ).toEqual({
-      title: "Acme Ops",
-      detail: "Everyone in this workspace",
-    });
   });
 
-  test("confirm copy names the destination", () => {
+  test("confirm copy names the network", () => {
     expect(postDestinationConfirmCopy({ kind: "network" }, 2).title).toBe(
       "Post to your network?",
     );
-    expect(
-      postDestinationConfirmCopy({
-        kind: "workspace",
-        teamId: "t1",
-        teamName: "Acme",
-      }).title,
-    ).toBe("Post to Acme?");
   });
 });
