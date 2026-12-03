@@ -357,6 +357,7 @@ export type DmConversation = {
   lastMessage: {
     id: string;
     content: string | null;
+    mediaType?: string | null;
     createdAt: string;
     sender?: { id: string; name: string | null };
   } | null;
@@ -404,6 +405,7 @@ export type ConnectionsPerson = {
   email?: string | null;
   image: string | null;
   profileTitle?: string | null;
+  profileHeaderImage?: string | null;
 };
 
 export type ConnectionEntry = {
@@ -451,12 +453,17 @@ export type PublicPersonProfile = {
   name: string | null;
   username: string | null;
   image: string | null;
+  emailVerified?: boolean;
+  memberSince?: string;
   profileTitle?: string | null;
   profileBio?: string | null;
   profileLocation?: string | null;
+  profileWebsite?: string | null;
+  profileHeaderImage?: string | null;
   connectionStatus?: string;
   canMessage?: boolean;
   isSelf?: boolean;
+  isBlockedByMe?: boolean;
   stats?: { connections: number; workspaces: number; mutualConnections: number };
   sharedWorkspaces?: Array<{ id: string; name: string; role?: string }>;
 };

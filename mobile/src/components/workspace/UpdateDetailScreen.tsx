@@ -5,6 +5,7 @@ import {
   FlatList,
   Platform,
   Pressable,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -83,6 +84,7 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
   const [reactionsFor, setReactionsFor] = useState<
     { kind: "activity" } | { kind: "comment"; commentId: string } | null
   >(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Seed from the feed's cache so the post paints before the fetch lands.
   const cachedItem = useMemo(() => {
@@ -112,6 +114,15 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
     refetchInterval: 15_000,
     refetchOnWindowFocus: true,
   });
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([activityQuery.refetch(), commentsQuery.refetch()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [activityQuery, commentsQuery]);
 
   const item: ActivityFeedItem | null = useMemo(
     () =>
@@ -495,6 +506,14 @@ export function UpdateDetailScreen({ teamId, activityId, onClose }: Props) {
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => void onRefresh()}
+                tintColor="#6d28d9"
+                colors={["#6d28d9"]}
+              />
+            }
             testID="update-detail-comments"
           />
         )}

@@ -20,7 +20,7 @@ export function ContentSectionTabs({
         style={{ textDecoration: "none" }}
       >
         <FileText size={15} strokeWidth={2.2} />
-        Discover
+        Explore
       </Link>
       <Link
         to="/admin/home-insights"

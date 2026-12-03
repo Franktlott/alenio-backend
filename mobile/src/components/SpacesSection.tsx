@@ -22,6 +22,7 @@ import { useUnreadStore } from "@/lib/state/unread-store";
 import { SafeKeyboardAvoidingView } from "@/lib/safe-keyboard-controller";
 import { uploadFile } from "@/lib/upload";
 import { SpaceAvatar } from "@/components/SpaceAvatar";
+import { messageBodyPreview } from "@/lib/message-preview";
 
 export type SpaceTopic = {
   id: string;
@@ -418,7 +419,7 @@ export function SpacesSection({
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 1 }}>
                 <Text style={{ fontSize: workspaceHub ? 10.5 : 12, color: "#6B7280", flex: 1 }} numberOfLines={1}>
                   {topic.lastMessage
-                    ? `${topic.lastMessage.sender.name ?? "Someone"}: ${topic.lastMessage.content ?? "Attachment"}`
+                    ? `${topic.lastMessage.sender.name ?? "Someone"}: ${messageBodyPreview(topic.lastMessage)}`
                     : topic.description || "No posts yet"}
                 </Text>
                 {workspaceHub && unread > 0 ? (

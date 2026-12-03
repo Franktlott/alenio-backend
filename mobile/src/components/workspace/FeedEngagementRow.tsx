@@ -79,7 +79,7 @@ export function FeedEngagementRow({
         {onPressComment ? (
           <FeedActionButton
             Icon={MessageCircle}
-            label=""
+            label={commentCount > 0 ? String(commentCount) : ""}
             onPress={onPressComment}
             accessibilityLabel={
               commentCount > 0

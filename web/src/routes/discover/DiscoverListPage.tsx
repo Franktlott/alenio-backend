@@ -395,11 +395,11 @@ export function DiscoverListPage() {
         <div className="dm-hero-fade" aria-hidden />
         <div className="dm-hero-copy">
           <nav className="dm-crumbs" aria-label="Breadcrumb">
-            <Link to="/discover">Discover</Link>
+            <Link to="/discover">Explore</Link>
             <span aria-hidden>›</span>
             <span>Content</span>
           </nav>
-          <h1>Discover Management</h1>
+          <h1>Explore Management</h1>
           <p>Create, organize, and publish content to inspire growth across Alenio.</p>
         </div>
       </header>

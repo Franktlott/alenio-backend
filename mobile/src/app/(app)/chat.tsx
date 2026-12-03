@@ -21,6 +21,7 @@ import { toast } from "burnt";
 import { api } from "@/lib/api/api";
 import { useSession } from "@/lib/auth/use-session";
 import { formatConversationTime } from "@/lib/format-conversation-time";
+import { messageBodyPreview } from "@/lib/message-preview";
 import { useTeamStore } from "@/lib/state/team-store";
 import { useUnreadStore, buildDmLastReadMap, getDmUnreadCount } from "@/lib/state/unread-store";
 import type { Conversation, Team } from "@/lib/types";
@@ -759,11 +760,8 @@ export default function ChatScreen() {
         : "";
     const messagePreview = lastMsg
       ? lastMsg.mediaType === "call" || lastMsg.mediaType === "system"
-        ? lastMsg.content?.trim() ||
-          (lastMsg.mediaType === "system" ? "Workspace update" : "Video call")
-        : `${lastMsg.sender.id === session?.user?.id ? "You" : (lastMsg.sender.name?.trim().split(/\s+/)[0] || "Someone")}: ${
-            lastMsg.content?.trim() || "Attachment"
-          }`
+        ? messageBodyPreview(lastMsg)
+        : `${lastMsg.sender.id === session?.user?.id ? "You" : (lastMsg.sender.name?.trim().split(/\s+/)[0] || "Someone")}: ${messageBodyPreview(lastMsg)}`
       : "No messages yet";
     const rowPreview =
       isGroup && groupWorkspace

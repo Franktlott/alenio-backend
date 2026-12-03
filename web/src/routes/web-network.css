@@ -864,6 +864,11 @@ button.nw-person-main:hover .nw-person-name {
   gap: 12px;
 }
 
+.nw-cards--connections {
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 14px;
+}
+
 .nw-card {
   display: flex;
   flex-direction: column;
@@ -928,6 +933,182 @@ button.nw-person-main:hover .nw-person-name {
 .nw-card-actions .nw-btn {
   flex: 1;
   justify-content: center;
+}
+
+/* Mobile-matched connection tiles (cover + overlapping avatar + brand Message) */
+.nw-card--connection {
+  border-color: #e8eaf4;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.nw-card--connection:hover {
+  border-color: #c4b5fd;
+  box-shadow: 0 8px 20px rgba(76, 29, 149, 0.08);
+}
+
+.nw-conn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nw-conn-open {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.nw-conn-cover {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 78px;
+  overflow: hidden;
+  background: transparent;
+}
+
+.nw-conn-cover-svg {
+  display: block;
+  width: 100%;
+  height: 78px;
+}
+
+.nw-conn-cover-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 1;
+  height: 36px;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.35), transparent);
+  pointer-events: none;
+}
+
+.nw-conn-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 10px 12px;
+}
+
+.nw-conn-avatar-wrap {
+  position: relative;
+  /* Sit in the scoop like mobile connection / person headers. */
+  margin-top: -34px;
+  padding: 2px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #fff;
+  line-height: 0;
+}
+
+.nw-conn-avatar-wrap .nw-avatar {
+  margin: 0;
+}
+
+.nw-conn .nw-person-name {
+  margin-top: 8px;
+  height: 18px;
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.nw-conn .nw-person-sub {
+  margin-top: 3px;
+  height: 15px;
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 500;
+  color: #667085;
+}
+
+.nw-conn .nw-person-sub--empty {
+  color: transparent;
+}
+
+.nw-conn-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 2px;
+  min-height: 14px;
+  max-width: 100%;
+  padding: 0 2px;
+  color: #98a2b3;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+}
+
+.nw-conn-meta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nw-conn-meta-empty {
+  color: transparent;
+}
+
+.nw-conn-more {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.22);
+  color: #fff;
+  cursor: pointer;
+}
+
+.nw-conn-more:hover {
+  background: rgba(15, 23, 42, 0.34);
+}
+
+.nw-conn-message {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  align-self: stretch;
+  margin: 0 10px 12px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 12px;
+  background: #6d28d9;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  box-shadow: 0 4px 8px rgba(76, 29, 149, 0.22);
+}
+
+.nw-conn-message:hover {
+  background: #5b21b6;
 }
 
 .nw-ws-row {

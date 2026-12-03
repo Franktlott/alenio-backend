@@ -40,6 +40,8 @@ type Props = {
   participants: ConversationParticipant[];
   currentUserId: string;
   myRole?: GroupParticipantRole;
+  /** Workspace-scoped group: only that roster. Null/undefined = personal (connections). */
+  teamId?: string | null;
   mode: "add" | "remove" | "transfer" | "admins" | "members" | null;
   onClose: () => void;
 };
@@ -79,12 +81,18 @@ function filterParticipants(
   });
 }
 
-function sheetCopy(mode: Props["mode"], peopleCount: number) {
+function sheetCopy(
+  mode: Props["mode"],
+  peopleCount: number,
+  isPersonalGroup: boolean,
+) {
   switch (mode) {
     case "add":
       return {
         title: "Add members",
-        subtitle: "Invite people from your workspaces",
+        subtitle: isPersonalGroup
+          ? "Invite people from your network"
+          : "Invite people from this workspace",
       };
     case "remove":
       return {
@@ -115,6 +123,7 @@ export function GroupManageModals({
   participants,
   currentUserId,
   myRole: myRoleProp,
+  teamId = null,
   mode,
   onClose,
 }: Props) {
@@ -123,6 +132,7 @@ export function GroupManageModals({
   const [selectedUsers, setSelectedUsers] = useState<GroupMemberCandidate[]>(
     [],
   );
+  const isPersonalGroup = !teamId;
 
   useEffect(() => {
     setSearchQuery("");
@@ -138,16 +148,33 @@ export function GroupManageModals({
     [participants],
   );
 
+  const candidatesQueryKey = useMemo(
+    () =>
+      [
+        "group-member-candidates",
+        isPersonalGroup ? "personal" : `team:${teamId}`,
+        searchQuery,
+      ] as const,
+    [isPersonalGroup, searchQuery, teamId],
+  );
+
   const { data: candidates = [], isFetching: candidatesLoading } = useQuery({
-    queryKey: ["group-member-candidates", searchQuery],
-    queryFn: () =>
-      api.get<GroupMemberCandidate[]>(
-        `/api/dms/group-member-candidates${
-          searchQuery.trim().length >= 2
-            ? `?q=${encodeURIComponent(searchQuery.trim())}`
-            : ""
-        }`,
-      ),
+    queryKey: candidatesQueryKey,
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (isPersonalGroup) {
+        params.set("scope", "personal");
+      } else if (teamId) {
+        params.set("teamId", teamId);
+      }
+      if (searchQuery.trim().length >= 2) {
+        params.set("q", searchQuery.trim());
+      }
+      const qs = params.toString();
+      return api.get<GroupMemberCandidate[]>(
+        `/api/dms/group-member-candidates${qs ? `?${qs}` : ""}`,
+      );
+    },
     enabled: mode === "add" && !!currentUserId,
   });
 
@@ -359,7 +386,7 @@ export function GroupManageModals({
     );
   };
 
-  const copy = sheetCopy(mode, participants.length);
+  const copy = sheetCopy(mode, participants.length, isPersonalGroup);
 
   const renderSearchBar = (placeholder: string) => (
     <View style={styles.searchWrap}>
@@ -534,7 +561,11 @@ export function GroupManageModals({
                 );
               }}
               ListEmptyComponent={
-                <Text style={styles.emptyText}>No people to add</Text>
+                <Text style={styles.emptyText}>
+                  {isPersonalGroup
+                    ? "No connections left to add"
+                    : "No workspace members left to add"}
+                </Text>
               }
             />
           )}

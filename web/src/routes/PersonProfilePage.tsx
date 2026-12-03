@@ -23,7 +23,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { RowMenu } from "../components/admin/RowMenu";
 import { openDmWith } from "../components/chat/ChatDock";
@@ -40,6 +40,11 @@ import {
   requestConnection,
 } from "../lib/api";
 import { blockUser, fetchMutualConnections, unblockUser } from "../lib/network-api";
+import {
+  PROFILE_HERO_CURVE_DEPTH,
+  PROFILE_HERO_HEIGHT,
+  profileBannerPath,
+} from "../lib/profile-header-curve";
 import { queryKeys } from "../lib/query-keys";
 import { resolveUserImageUrl } from "../lib/user-avatar";
 import "./discover/discover-manage.css";
@@ -61,6 +66,144 @@ function websiteLabel(url: string): string {
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/**
+ * Profile hero — same "straight with a slight curve near the pic" scoop as
+ * mobile. Scoop sits under the left avatar on wide layouts, centered on narrow.
+ */
+function ProfileHero({
+  headerImage,
+  personId,
+  showMore,
+  moreOpen,
+  onBack,
+  onMore,
+}: {
+  headerImage: string | null;
+  personId: string;
+  showMore: boolean;
+  moreOpen: boolean;
+  onBack: () => void;
+  onMore: (el: HTMLElement) => void;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(0);
+  const [narrow, setNarrow] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const next = Math.round(el.getBoundingClientRect().width);
+      setWidth(next);
+      setNarrow(next > 0 && next <= 560);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const topbar =
+    typeof window !== "undefined"
+      ? Number.parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue(
+            "--alenio-topbar-h",
+          ),
+        ) || 56
+      : 56;
+  const underTopbar = document.documentElement.classList.contains(
+    "enterprise-app--hero-under-topbar",
+  );
+  // Match .pp-hero height including optional topbar bleed.
+  const height = underTopbar
+    ? PROFILE_HERO_HEIGHT + topbar
+    : PROFILE_HERO_HEIGHT;
+
+  const clipId = `pp-hero-clip-${personId}`;
+  const bandId = `pp-hero-band-${personId}`;
+  const dotsId = `pp-hero-dots-${personId}`;
+  // Left avatar center ≈ page gutter (32) + half of 138px ring; fall back to center when stacked.
+  const midRatio = narrow ? 0.5 : Math.min(0.22, 101 / Math.max(width, 1));
+  const path =
+    width > 0
+      ? profileBannerPath(
+          width,
+          height,
+          PROFILE_HERO_CURVE_DEPTH,
+          midRatio,
+          narrow ? 0.42 : 0.34,
+        )
+      : "";
+
+  return (
+    <header ref={ref} className="pp-hero">
+      {width > 0 ? (
+        <svg
+          className="pp-hero-svg"
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          aria-hidden
+        >
+          <defs>
+            <clipPath id={clipId}>
+              <path d={path} />
+            </clipPath>
+            <linearGradient id={bandId} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#0f172a" />
+              <stop offset="45%" stopColor="#4c1d95" />
+              <stop offset="100%" stopColor="#6d28d9" />
+            </linearGradient>
+            <pattern
+              id={dotsId}
+              width="22"
+              height="22"
+              patternUnits="userSpaceOnUse"
+            >
+              <circle cx="1" cy="1" r="1" fill="#fff" fillOpacity="0.08" />
+            </pattern>
+          </defs>
+          {headerImage ? (
+            <image
+              href={headerImage}
+              width={width}
+              height={height}
+              preserveAspectRatio="xMidYMid slice"
+              clipPath={`url(#${clipId})`}
+            />
+          ) : (
+            <g clipPath={`url(#${clipId})`}>
+              <rect width={width} height={height} fill={`url(#${bandId})`} />
+              <rect width={width} height={height} fill={`url(#${dotsId})`} />
+            </g>
+          )}
+        </svg>
+      ) : null}
+      <span className="pp-hero-scrim" aria-hidden />
+      <button
+        type="button"
+        className="pp-hero-btn pp-back"
+        aria-label="Back"
+        onClick={onBack}
+      >
+        <ArrowLeft size={18} strokeWidth={2.4} />
+      </button>
+      {showMore ? (
+        <button
+          type="button"
+          className="pp-hero-btn pp-more"
+          aria-label="More"
+          aria-haspopup="menu"
+          aria-expanded={moreOpen}
+          onClick={(event) => onMore(event.currentTarget)}
+        >
+          <MoreHorizontal size={18} strokeWidth={2.4} />
+        </button>
+      ) : null}
+    </header>
+  );
 }
 
 /** A person's profile: hero, highlights, about, and their activity you can see. */
@@ -128,32 +271,22 @@ export function PersonProfilePage() {
     }
   };
 
+  const headerImage =
+    resolveUserImageUrl(p?.profileHeaderImage) ??
+    (p?.profileHeaderImage?.trim() || null);
+
   return (
     <div className="dm-page pp-page" data-testid="person-profile">
-      <header className="pp-hero">
-        <img src="/alenio-home-hero-sunset.jpg" alt="" className="pp-hero-photo" />
-        <div className="pp-hero-fade" aria-hidden />
-        <button
-          type="button"
-          className="pp-hero-btn pp-back"
-          aria-label="Back"
-          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/network"))}
-        >
-          <ArrowLeft size={18} strokeWidth={2.4} />
-        </button>
-        {!isSelf ? (
-          <button
-            type="button"
-            className="pp-hero-btn pp-more"
-            aria-label="More"
-            aria-haspopup="menu"
-            aria-expanded={Boolean(menu)}
-            onClick={(event) => setMenu((cur) => (cur ? null : event.currentTarget))}
-          >
-            <MoreHorizontal size={18} strokeWidth={2.4} />
-          </button>
-        ) : null}
-      </header>
+      <ProfileHero
+        personId={userId}
+        headerImage={headerImage}
+        showMore={!isSelf}
+        moreOpen={Boolean(menu)}
+        onBack={() =>
+          window.history.length > 1 ? navigate(-1) : navigate("/network")
+        }
+        onMore={(el) => setMenu((cur) => (cur ? null : el))}
+      />
 
       <section className="pp-head">
         <div className="pp-avatar-ring">

@@ -3,6 +3,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
   type InfiniteData,
+  type QueryClient,
 } from "@tanstack/react-query";
 import { api } from "@/lib/api/api";
 import {
@@ -79,23 +80,79 @@ function dmMessagesUrl(conversationId: string, before?: string) {
   return `/api/dms/${conversationId}/messages?${params.toString()}`;
 }
 
+function messageTime(message: { createdAt?: string }): number {
+  return message.createdAt ? new Date(message.createdAt).getTime() : 0;
+}
+
+function sortMessages<T extends { id: string; createdAt?: string }>(
+  messages: T[],
+): T[] {
+  return [...messages].sort((a, b) => {
+    const diff = messageTime(a) - messageTime(b);
+    return diff !== 0 ? diff : a.id.localeCompare(b.id);
+  });
+}
+
 function appendMessageToPages<T extends { id: string; createdAt?: string }>(
   old: InfiniteData<MessagePage<T>> | undefined,
   message: T,
 ): InfiniteData<MessagePage<T>> | undefined {
-  if (!old?.pages?.length) return old;
+  if (!old?.pages?.length) {
+    return {
+      pages: [
+        {
+          messages: [message],
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      pageParams: [undefined],
+    };
+  }
   const first = normalizeMessagePage<T>(old.pages[0]);
   if (first.messages.some((m) => m.id === message.id)) return old;
   const nextFirst: MessagePage<T> = {
     ...first,
-    messages: [...first.messages, message].sort((a, b) => {
-      const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      const diff = aTime - bTime;
-      return diff !== 0 ? diff : a.id.localeCompare(b.id);
-    }),
+    messages: sortMessages([...first.messages, message]),
   };
   return { ...old, pages: [nextFirst, ...old.pages.slice(1)] };
+}
+
+/**
+ * Replace the newest page from the server, but keep any just-sent / realtime
+ * messages that a slower catch-up response would otherwise wipe out.
+ */
+function applyLatestPage<T extends { id: string; createdAt?: string }>(
+  old: InfiniteData<MessagePage<T>> | undefined,
+  latest: MessagePage<T>,
+): InfiniteData<MessagePage<T>> {
+  if (!old?.pages?.length) {
+    return { pages: [latest], pageParams: [undefined] };
+  }
+  const first = normalizeMessagePage<T>(old.pages[0]);
+  const byId = new Map<string, T>();
+  let newestInLatest = 0;
+  for (const message of latest.messages) {
+    byId.set(message.id, message);
+    newestInLatest = Math.max(newestInLatest, messageTime(message));
+  }
+  for (const message of first.messages) {
+    if (byId.has(message.id)) continue;
+    // Keep cache-only rows that landed around/after the server page's newest.
+    if (messageTime(message) >= newestInLatest - 15_000) {
+      byId.set(message.id, message);
+    }
+  }
+  return {
+    ...old,
+    pages: [
+      {
+        ...latest,
+        messages: sortMessages([...byId.values()]),
+      },
+      ...old.pages.slice(1),
+    ],
+  };
 }
 
 function useRealtimeConnected() {
@@ -121,6 +178,9 @@ export function usePaginatedTeamMessages<T extends { id: string }>(
   const query = useInfiniteQuery({
     queryKey: [...queryKey],
     enabled: !!teamId,
+    // Opening a thread after a push must not reuse a cold cache.
+    staleTime: 0,
+    refetchOnMount: "always",
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }) =>
       normalizeMessagePage(
@@ -162,28 +222,35 @@ export function usePaginatedTeamMessages<T extends { id: string }>(
 
   useEffect(() => {
     if (!teamId) return;
+    let cancelled = false;
+    let requestId = 0;
+    const catchUp = async () => {
+      const id = ++requestId;
+      try {
+        const latest = normalizeMessagePage<T>(
+          await api.get<MessagePage<T>>(teamMessagesUrl(teamId, topicKey)),
+        );
+        if (cancelled || id !== requestId) return;
+        queryClient.setQueryData<InfiniteData<MessagePage<T>>>(
+          [...queryKey],
+          (old) => applyLatestPage(old, latest),
+        );
+      } catch {
+        // ignore polling errors
+      }
+    };
+    // Don't wait for the first interval — push → open often misses realtime.
+    void catchUp();
     const intervalMs = realtimeConnected
       ? MESSAGE_REALTIME_FALLBACK_POLL_MS
       : MESSAGE_POLL_MS;
     const timer = setInterval(() => {
-      void (async () => {
-        try {
-          const latest = normalizeMessagePage<T>(
-            await api.get<MessagePage<T>>(teamMessagesUrl(teamId, topicKey)),
-          );
-          queryClient.setQueryData<InfiniteData<MessagePage<T>>>(
-            [...queryKey],
-            (old) => {
-              if (!old?.pages?.length) return old;
-              return { ...old, pages: [latest, ...old.pages.slice(1)] };
-            },
-          );
-        } catch {
-          // ignore polling errors
-        }
-      })();
+      void catchUp();
     }, intervalMs);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [teamId, topicKey, queryClient, realtimeConnected]);
 
   const messages = useMemo(
@@ -205,6 +272,9 @@ export function usePaginatedDmMessages<T extends { id: string }>(
   const query = useInfiniteQuery({
     queryKey: [...queryKey],
     enabled: !!conversationId,
+    // Opening a thread after a push must not reuse a cold cache.
+    staleTime: 0,
+    refetchOnMount: "always",
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam }) =>
       normalizeMessagePage(
@@ -240,28 +310,35 @@ export function usePaginatedDmMessages<T extends { id: string }>(
 
   useEffect(() => {
     if (!conversationId) return;
+    let cancelled = false;
+    let requestId = 0;
+    const catchUp = async () => {
+      const id = ++requestId;
+      try {
+        const latest = normalizeMessagePage<T>(
+          await api.get<MessagePage<T>>(dmMessagesUrl(conversationId)),
+        );
+        if (cancelled || id !== requestId) return;
+        queryClient.setQueryData<InfiniteData<MessagePage<T>>>(
+          [...queryKey],
+          (old) => applyLatestPage(old, latest),
+        );
+      } catch {
+        // ignore polling errors
+      }
+    };
+    // Don't wait for the first interval — push → open often misses realtime.
+    void catchUp();
     const intervalMs = realtimeConnected
       ? MESSAGE_REALTIME_FALLBACK_POLL_MS
       : MESSAGE_POLL_MS;
     const timer = setInterval(() => {
-      void (async () => {
-        try {
-          const latest = normalizeMessagePage<T>(
-            await api.get<MessagePage<T>>(dmMessagesUrl(conversationId)),
-          );
-          queryClient.setQueryData<InfiniteData<MessagePage<T>>>(
-            [...queryKey],
-            (old) => {
-              if (!old?.pages?.length) return old;
-              return { ...old, pages: [latest, ...old.pages.slice(1)] };
-            },
-          );
-        } catch {
-          // ignore polling errors
-        }
-      })();
+      void catchUp();
     }, intervalMs);
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [conversationId, queryClient, realtimeConnected]);
 
   const messages = useMemo(
@@ -270,6 +347,18 @@ export function usePaginatedDmMessages<T extends { id: string }>(
   );
 
   return { ...query, messages, realtimeConnected };
+}
+
+/** Insert a just-sent DM into the thread cache so the sender never blanks. */
+export function appendDmMessageToCache<T extends { id: string; createdAt?: string }>(
+  queryClient: QueryClient,
+  conversationId: string,
+  message: T,
+) {
+  queryClient.setQueryData<InfiniteData<MessagePage<T>>>(
+    ["dm-messages", conversationId],
+    (old) => appendMessageToPages(old, message),
+  );
 }
 
 export async function fetchLatestTeamMessagePreview(teamId: string) {

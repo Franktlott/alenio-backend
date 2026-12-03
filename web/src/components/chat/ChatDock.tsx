@@ -37,6 +37,21 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+function messageBodyPreview(message: {
+  content?: string | null;
+  mediaType?: string | null;
+}): string {
+  const text = message.content?.trim();
+  if (text) return text;
+  if (message.mediaType === "video" || message.mediaType?.startsWith("video"))
+    return "Video";
+  if (message.mediaType === "image" || message.mediaType?.startsWith("image"))
+    return "Photo";
+  if (message.mediaType === "call") return "Video call";
+  if (message.mediaType === "system") return "Workspace update";
+  return "Attachment";
+}
+
 function writeJson(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
@@ -320,7 +335,9 @@ export function ChatDock() {
             ) : (
               sorted.map((c) => {
                 const count = unread[c.id] ?? 0;
-                const preview = c.lastMessage?.content?.trim() || (c.lastMessage ? "Attachment" : "Say hello");
+                const preview = c.lastMessage
+                  ? messageBodyPreview(c.lastMessage)
+                  : "Say hello";
                 return (
                   <button
                     key={c.id}
@@ -578,7 +595,8 @@ function Thread({
                       ) : null}
                       {m.replyTo ? (
                         <span className="chat-dock-reply">
-                          {m.replyTo.sender.name ?? "Someone"}: {m.replyTo.content?.trim() || "Attachment"}
+                          {m.replyTo.sender.name ?? "Someone"}:{" "}
+                          {messageBodyPreview(m.replyTo)}
                         </span>
                       ) : null}
                       <div className="chat-dock-bubble" title={new Date(m.createdAt).toLocaleString()}>

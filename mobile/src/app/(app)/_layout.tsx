@@ -351,6 +351,11 @@ function FixedTabBar({ state, navigation }: any) {
     const offInbox = realtimeClient.onInboxUpdated((event) => {
       void queryClient.invalidateQueries({ queryKey: ["dm-unread-counts"] });
       void queryClient.invalidateQueries({ queryKey: ["dms"] });
+      if (event.kind === "dm" && event.conversationId) {
+        void queryClient.invalidateQueries({
+          queryKey: ["dm-messages", event.conversationId],
+        });
+      }
       if (event.kind === "team") {
         void queryClient.invalidateQueries({ queryKey: ["teams"] });
         void queryClient.invalidateQueries({ queryKey: ["join-requests-mine"] });

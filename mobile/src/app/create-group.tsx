@@ -8,11 +8,19 @@ import {
   FlatList,
   ActivityIndicator,
   Image,
-  ScrollView,
+  StyleSheet,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Camera, Search, X, Check, Users } from "lucide-react-native";
+import {
+  Building2,
+  Camera,
+  Check,
+  ChevronDown,
+  Search,
+  Users,
+  X,
+} from "lucide-react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { toast } from "burnt";
 import * as ImagePicker from "expo-image-picker";
@@ -22,6 +30,12 @@ import { useSession } from "@/lib/auth/use-session";
 import { useTeamStore } from "@/lib/state/team-store";
 import type { Conversation, GroupMemberCandidate, Team } from "@/lib/types";
 import { UserAvatar } from "@/components/UserAvatar";
+import {
+  AlenioBottomSheet,
+  alenioSheetStyles,
+} from "@/components/AlenioBottomSheet";
+import { AlenioList, AlenioListRow, IconTile, tintInk } from "@/components/ui";
+import { palette } from "@/theme";
 
 export default function CreateGroupScreen() {
   const { data: session } = useSession();
@@ -36,6 +50,7 @@ export default function CreateGroupScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedUsers, setSelectedUsers] = useState<GroupMemberCandidate[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(paramTeamId ?? activeTeamId ?? null);
+  const [scopePickerOpen, setScopePickerOpen] = useState(false);
 
   useEffect(() => {
     if (paramTeamId) setSelectedTeamId(paramTeamId);
@@ -47,8 +62,8 @@ export default function CreateGroupScreen() {
     enabled: !!session?.user,
   });
 
-  // `null` means a personal group, so the default is chosen once rather than
-  // continuously re-forced — otherwise picking Personal would snap back to a workspace.
+  // `null` means a My Network group, so the default is chosen once rather than
+  // continuously re-forced — otherwise picking My network would snap back to a workspace.
   const [scopeInitialized, setScopeInitialized] = useState(!!paramTeamId || !!activeTeamId);
   useEffect(() => {
     if (scopeInitialized) return;
@@ -157,6 +172,17 @@ export default function CreateGroupScreen() {
   };
 
   const selectedTeamName = teams.find((t) => t.id === selectedTeamId)?.name;
+  const scopeTitle = isPersonalGroup
+    ? "My network"
+    : selectedTeamName ?? "Workspace";
+  const scopeSubtitle = isPersonalGroup
+    ? "Only people in My Network can be added. This group isn’t tied to a workspace."
+    : `Only people in ${selectedTeamName ?? "this workspace"} can be added. Members are never auto-added.`;
+
+  const selectScope = (teamId: string | null) => {
+    setSelectedTeamId(teamId);
+    setScopePickerOpen(false);
+  };
 
   return (
     <View testID="create-group-screen" className="flex-1 bg-white dark:bg-slate-900">
@@ -256,57 +282,42 @@ export default function CreateGroupScreen() {
         </View>
 
         {teams.length > 0 ? (
-          <View className="mt-3">
-            <Text className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Group type
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              <Pressable
-                testID="create-group-workspace-personal"
-                onPress={() => setSelectedTeamId(null)}
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 7,
-                  borderRadius: 999,
-                  backgroundColor: isPersonalGroup ? "#4361EE" : "#FFFFFF",
-                  borderWidth: 1,
-                  borderColor: isPersonalGroup ? "#4361EE" : "#E2E8F0",
-                }}
+          <View style={styles.scopeBlock}>
+            <Text style={styles.scopeLabel}>Audience</Text>
+            <Pressable
+              testID="create-group-scope-picker"
+              onPress={() => setScopePickerOpen(true)}
+              style={styles.scopeField}
+              accessibilityRole="button"
+              accessibilityLabel={`Audience ${scopeTitle}. Change audience`}
+            >
+              <View
+                style={[
+                  styles.scopeIcon,
+                  {
+                    backgroundColor: isPersonalGroup ? "#EEF2FF" : "#F5F3FF",
+                  },
+                ]}
               >
-                <Text
-                  style={{ fontSize: 12, fontWeight: "600", color: isPersonalGroup ? "#FFFFFF" : "#475569" }}
-                >
-                  Personal
+                {isPersonalGroup ? (
+                  <Users size={16} color="#4361EE" strokeWidth={2.2} />
+                ) : (
+                  <Building2 size={16} color="#7C3AED" strokeWidth={2.2} />
+                )}
+              </View>
+              <View style={styles.scopeCopy}>
+                <Text style={styles.scopeTitle} numberOfLines={1}>
+                  {scopeTitle}
                 </Text>
-              </Pressable>
-              {teams.map((team) => {
-                const active = selectedTeamId === team.id;
-                return (
-                  <Pressable
-                    key={team.id}
-                    testID={`create-group-workspace-${team.id}`}
-                    onPress={() => setSelectedTeamId(team.id)}
-                    style={{
-                      paddingHorizontal: 12,
-                      paddingVertical: 7,
-                      borderRadius: 999,
-                      backgroundColor: active ? "#4361EE" : "#FFFFFF",
-                      borderWidth: 1,
-                      borderColor: active ? "#4361EE" : "#E2E8F0",
-                    }}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: "600", color: active ? "#FFFFFF" : "#475569" }}>
-                      {team.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-            <Text className="mt-2 text-xs text-slate-400">
-              {isPersonalGroup
-                ? "A personal group belongs to you, not a workspace. Only your connections can be added."
-                : `Only people in ${selectedTeamName ?? "this workspace"} can be added. Members are never auto-added.`}
-            </Text>
+                <Text style={styles.scopeHint} numberOfLines={2}>
+                  {isPersonalGroup
+                    ? "Connections in My Network"
+                    : "Workspace members only"}
+                </Text>
+              </View>
+              <ChevronDown size={18} color="#64748B" strokeWidth={2.2} />
+            </Pressable>
+            <Text style={styles.scopeDetail}>{scopeSubtitle}</Text>
           </View>
         ) : null}
 
@@ -360,7 +371,7 @@ export default function CreateGroupScreen() {
         ListHeaderComponent={
           !searchQuery.trim() ? (
             <Text className="px-4 pb-2 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
-              {selectedTeamName ? `People in ${selectedTeamName}` : "Your connections"}
+              {selectedTeamName ? `People in ${selectedTeamName}` : "People in My Network"}
             </Text>
           ) : null
         }
@@ -370,7 +381,7 @@ export default function CreateGroupScreen() {
               {searchQuery.trim().length >= 2
                 ? "No people found"
                 : isPersonalGroup
-                  ? "Your accepted connections will appear here."
+                  ? "People you’re connected with will appear here."
                   : "No teammates available yet"}
             </Text>
           ) : null
@@ -421,6 +432,146 @@ export default function CreateGroupScreen() {
           );
         }}
       />
+
+      <AlenioBottomSheet
+        visible={scopePickerOpen}
+        title="Choose audience"
+        subtitle="Who this group belongs to determines who can be added."
+        onClose={() => setScopePickerOpen(false)}
+        compact
+        scrollEnabled={teams.length > 5}
+        bodyMaxHeight={teams.length > 5 ? 360 : 300}
+        testID="create-group-scope-sheet"
+        footer={
+          <Pressable
+            onPress={() => setScopePickerOpen(false)}
+            style={alenioSheetStyles.cancelButton}
+          >
+            <Text style={alenioSheetStyles.cancelButtonText}>Cancel</Text>
+          </Pressable>
+        }
+      >
+        <View style={{ gap: 14 }}>
+          <View style={{ gap: 8 }}>
+            <Text style={styles.sheetSection}>My network</Text>
+            <AlenioList>
+              <AlenioListRow
+                leading={
+                  <IconTile tint="sky">
+                    <Users size={15} color={tintInk("sky")} strokeWidth={2.2} />
+                  </IconTile>
+                }
+                title="My network"
+                subtitle="Only your connections"
+                trailing={
+                  isPersonalGroup ? (
+                    <Check size={16} color="#4361EE" strokeWidth={2.6} />
+                  ) : null
+                }
+                onPress={() => selectScope(null)}
+                accessibilityLabel="My network"
+                testID="create-group-workspace-personal"
+              />
+            </AlenioList>
+          </View>
+
+          <View style={{ gap: 8 }}>
+            <Text style={styles.sheetSection}>Workspaces</Text>
+            <AlenioList>
+              {teams.map((team) => {
+                const active = selectedTeamId === team.id;
+                return (
+                  <AlenioListRow
+                    key={team.id}
+                    leading={
+                      <IconTile tint="lavender">
+                        <Building2
+                          size={15}
+                          color={tintInk("lavender")}
+                          strokeWidth={2.2}
+                        />
+                      </IconTile>
+                    }
+                    title={team.name}
+                    subtitle="Workspace members only"
+                    trailing={
+                      active ? (
+                        <Check size={16} color="#4361EE" strokeWidth={2.6} />
+                      ) : null
+                    }
+                    onPress={() => selectScope(team.id)}
+                    accessibilityLabel={team.name}
+                    testID={`create-group-workspace-${team.id}`}
+                  />
+                );
+              })}
+            </AlenioList>
+          </View>
+        </View>
+      </AlenioBottomSheet>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  scopeBlock: {
+    marginTop: 14,
+    gap: 8,
+  },
+  scopeLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+    color: palette.inkMuted,
+  },
+  scopeField: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 56,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: "#F8FAFC",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#E2E8F0",
+  },
+  scopeIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  scopeCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  scopeTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#0F172A",
+    letterSpacing: -0.2,
+  },
+  scopeHint: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: "#64748B",
+  },
+  scopeDetail: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: "500",
+    color: "#94A3B8",
+  },
+  sheetSection: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+    color: palette.inkMuted,
+    paddingHorizontal: 2,
+  },
+});

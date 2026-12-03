@@ -1,5 +1,10 @@
-import { type ReactNode } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { type ReactElement, type ReactNode } from "react";
+import {
+  ScrollView,
+  StyleSheet,
+  View,
+  type RefreshControlProps,
+} from "react-native";
 import { useAdaptiveLayout } from "@/lib/adaptive-layout";
 import { WS } from "./workspace-ui";
 
@@ -10,6 +15,7 @@ type Props = {
   upcomingEvents: ReactNode;
   recentUpdates: ReactNode;
   teamDevelopment: ReactNode;
+  refreshControl?: ReactElement<RefreshControlProps>;
 };
 
 /**
@@ -22,6 +28,7 @@ export function WorkspaceOverviewPage({
   upcomingEvents,
   recentUpdates,
   teamDevelopment,
+  refreshControl,
 }: Props) {
   const adaptive = useAdaptiveLayout();
   const landscape = adaptive.isSplit;
@@ -52,6 +59,7 @@ export function WorkspaceOverviewPage({
         paddingRight: padRight,
       }}
       showsVerticalScrollIndicator={false}
+      refreshControl={refreshControl}
       testID="workspace-overview-page"
     >
       {landscape ? (

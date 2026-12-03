@@ -6,6 +6,7 @@ import {
   Check,
   Layers,
   MessageCircle,
+  MessageSquare,
   MoreHorizontal,
   Plus,
   Rss,
@@ -16,7 +17,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { RowMenu } from "../components/admin/RowMenu";
 import { openDmWith } from "../components/chat/ChatDock";
@@ -38,6 +39,11 @@ import {
   type ConnectionSuggestionRow,
   type PersonalFeedItem,
 } from "../lib/api";
+import {
+  CONNECTION_COVER_HEIGHT,
+  CONNECTION_CURVE_DEPTH,
+  profileBannerPath,
+} from "../lib/profile-header-curve";
 import { queryKeys } from "../lib/query-keys";
 import "./discover/discover-manage.css";
 import "./web-network.css";
@@ -62,6 +68,107 @@ function subtitleFor(entry: AcceptedConnectionEntry): string {
   if (title) return title;
   if (entry.sharedWorkspaceNames?.[0]) return entry.sharedWorkspaceNames[0];
   return entry.person.username ? `@${entry.person.username}` : "";
+}
+
+function connectionTitle(entry: AcceptedConnectionEntry): string {
+  return entry.person.profileTitle?.trim() || "";
+}
+
+function connectionWorkplace(entry: AcceptedConnectionEntry): string {
+  return (
+    entry.sharedWorkspaceNames?.find((value) => value.trim().length > 0)?.trim() ||
+    ""
+  );
+}
+
+function connectionHandle(entry: AcceptedConnectionEntry): string {
+  return entry.person.username ? `@${entry.person.username}` : "";
+}
+
+/** Cover band clipped to the same scoop as the mobile person / connection header. */
+function ConnectionCover({
+  personId,
+  headerImage,
+}: {
+  personId: string;
+  headerImage: string | null;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [width, setWidth] = useState(0);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setWidth(Math.round(el.getBoundingClientRect().width));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const clipId = `nw-conn-clip-${personId}`;
+  const bandId = `nw-conn-band-${personId}`;
+  const dotsId = `nw-conn-dots-${personId}`;
+  const path =
+    width > 0
+      ? profileBannerPath(width, CONNECTION_COVER_HEIGHT, CONNECTION_CURVE_DEPTH)
+      : "";
+
+  return (
+    <span ref={ref} className="nw-conn-cover">
+      {width > 0 ? (
+        <svg
+          className="nw-conn-cover-svg"
+          width={width}
+          height={CONNECTION_COVER_HEIGHT}
+          viewBox={`0 0 ${width} ${CONNECTION_COVER_HEIGHT}`}
+          aria-hidden
+        >
+          <defs>
+            <clipPath id={clipId}>
+              <path d={path} />
+            </clipPath>
+            <linearGradient id={bandId} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#0f172a" />
+              <stop offset="45%" stopColor="#4c1d95" />
+              <stop offset="100%" stopColor="#6d28d9" />
+            </linearGradient>
+            <pattern
+              id={dotsId}
+              width="22"
+              height="22"
+              patternUnits="userSpaceOnUse"
+            >
+              <circle cx="1" cy="1" r="1" fill="#fff" fillOpacity="0.08" />
+            </pattern>
+          </defs>
+          {headerImage ? (
+            <image
+              href={headerImage}
+              width={width}
+              height={CONNECTION_COVER_HEIGHT}
+              preserveAspectRatio="xMidYMid slice"
+              clipPath={`url(#${clipId})`}
+            />
+          ) : (
+            <g clipPath={`url(#${clipId})`}>
+              <rect
+                width={width}
+                height={CONNECTION_COVER_HEIGHT}
+                fill={`url(#${bandId})`}
+              />
+              <rect
+                width={width}
+                height={CONNECTION_COVER_HEIGHT}
+                fill={`url(#${dotsId})`}
+              />
+            </g>
+          )}
+        </svg>
+      ) : null}
+      <span className="nw-conn-cover-scrim" aria-hidden />
+    </span>
+  );
 }
 
 function reasonFor(s: ConnectionSuggestionRow): string {
@@ -603,39 +710,81 @@ function ConnectionsTab({
       ) : null}
       {!loading && accepted.length > 0 && rows.length === 0 ? <p className="nw-muted nw-pad">No one matches that.</p> : null}
 
-      <ul className="nw-cards">
-        {rows.map((e) => (
-          <li key={e.id} className="nw-card">
-            <button type="button" className="nw-card-main" onClick={() => onOpenPerson(e.person.id)}>
-              <span className="nw-avatar-wrap">
-                <UserAvatar user={e.person} className="nw-avatar nw-avatar--lg" imgClassName="nw-avatar-img" alt="" />
-                {e.activeNow ? <span className="nw-active-dot nw-active-dot--lg" aria-label="Active now" /> : null}
-              </span>
-              <span className="nw-person-name">{e.person.name || "Someone"}</span>
-              <span className="nw-person-sub">{subtitleFor(e)}</span>
-              {e.sharedWorkspaceNames && e.sharedWorkspaceNames.length > 0 && e.person.profileTitle?.trim() ? (
-                <span className="nw-card-reason">
-                  <Building2 size={11} strokeWidth={2.4} /> {e.sharedWorkspaceNames.join(", ")}
-                </span>
-              ) : null}
-            </button>
-            <div className="nw-card-actions">
-              <button type="button" className="nw-btn nw-btn--soft" onClick={() => openDmWith(e.person.id)}>
-                <MessageCircle size={14} strokeWidth={2.4} /> Message
-              </button>
-              <button
-                type="button"
-                className="nw-icon-btn"
-                aria-label="More"
-                aria-haspopup="menu"
-                aria-expanded={menu?.id === e.person.id}
-                onClick={(ev) => setMenu((cur) => (cur?.id === e.person.id ? null : { id: e.person.id, anchor: ev.currentTarget }))}
-              >
-                <MoreHorizontal size={16} strokeWidth={2.2} />
-              </button>
-            </div>
-          </li>
-        ))}
+      <ul className="nw-cards nw-cards--connections">
+        {rows.map((e) => {
+          const name = e.person.name?.trim() || "Someone";
+          const title = connectionTitle(e);
+          const workplace = connectionWorkplace(e);
+          const handle = connectionHandle(e);
+          const headerImage = e.person.profileHeaderImage?.trim() || null;
+          return (
+            <li key={e.id} className="nw-card nw-card--connection">
+              <div className="nw-conn">
+                <button
+                  type="button"
+                  className="nw-conn-open"
+                  onClick={() => onOpenPerson(e.person.id)}
+                  data-testid={`nw-connection-card-${e.person.id}`}
+                >
+                  <ConnectionCover personId={e.person.id} headerImage={headerImage} />
+                  <span className="nw-conn-body">
+                    <span className="nw-conn-avatar-wrap">
+                      <UserAvatar
+                        user={e.person}
+                        className="nw-avatar nw-avatar--lg"
+                        imgClassName="nw-avatar-img"
+                        alt=""
+                      />
+                      {e.activeNow ? (
+                        <span className="nw-active-dot nw-active-dot--lg" aria-label="Active now" />
+                      ) : null}
+                    </span>
+                    <span className="nw-person-name">{name}</span>
+                    <span className={`nw-person-sub${title ? "" : " nw-person-sub--empty"}`}>
+                      {title || "\u00a0"}
+                    </span>
+                    <span className="nw-conn-meta">
+                      {workplace ? (
+                        <>
+                          <Building2 size={11} strokeWidth={2.3} />
+                          <span>{workplace}</span>
+                        </>
+                      ) : (
+                        <span className={handle ? undefined : "nw-conn-meta-empty"}>
+                          {handle || "\u00a0"}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="nw-conn-more"
+                  aria-label={`More actions for ${name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menu?.id === e.person.id}
+                  onClick={(ev) =>
+                    setMenu((cur) =>
+                      cur?.id === e.person.id
+                        ? null
+                        : { id: e.person.id, anchor: ev.currentTarget },
+                    )
+                  }
+                >
+                  <MoreHorizontal size={15} strokeWidth={2.4} />
+                </button>
+                <button
+                  type="button"
+                  className="nw-conn-message"
+                  onClick={() => openDmWith(e.person.id)}
+                >
+                  <MessageSquare size={14} strokeWidth={2.3} />
+                  Message
+                </button>
+              </div>
+            </li>
+          );
+        })}
       </ul>
 
       {menu && menuEntry ? (

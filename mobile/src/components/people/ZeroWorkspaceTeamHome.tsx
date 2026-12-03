@@ -95,7 +95,8 @@ const GRID_GAP = 12;
 const CONNECTION_AVATAR = 56;
 /** Cover band height before the scoop; kept short so grid cards stay dense. */
 const CONNECTION_COVER_HEIGHT = 78;
-const CONNECTION_CURVE_DEPTH = 16;
+/** Same scoop as the person profile header — flat sides, slight curve under the pic. */
+const CONNECTION_CURVE_DEPTH = 12;
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 type NetworkTab = "feed" | "connections";
@@ -859,10 +860,6 @@ function ConnectionRow({
                   resizeMode="cover"
                   accessibilityIgnoresInvertColors
                 />
-                {/**
-                 * Soft top scrim so the overflow control stays readable on
-                 * light profile photos — same idea as the live profile cover.
-                 */}
                 <LinearGradient
                   colors={["rgba(15,23,42,0.35)", "rgba(15,23,42,0)"]}
                   locations={[0, 1]}
@@ -872,6 +869,7 @@ function ConnectionRow({
                 <ProfileHeaderCurve
                   width={coverWidth}
                   depth={CONNECTION_CURVE_DEPTH}
+                  fill={colors.surface}
                 />
               </>
             ) : (
@@ -1937,7 +1935,8 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   connectionAvatarWrap: {
-    marginTop: -(CONNECTION_AVATAR / 2 + CONNECTION_CURVE_DEPTH * 0.15),
+    // Sit in the scoop like the person profile header.
+    marginTop: -(CONNECTION_AVATAR / 2 + CONNECTION_CURVE_DEPTH * 0.45),
     borderRadius: CONNECTION_AVATAR / 2 + 2,
     padding: 2,
     backgroundColor: colors.surface,

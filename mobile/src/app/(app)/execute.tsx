@@ -603,15 +603,29 @@ export default function TasksScreen() {
     setRefreshing(true);
     setNextCursor(null);
     invalidateTaskCaches(queryClient, activeTeamId);
-    await queryClient.invalidateQueries({
-      queryKey: ["calendar-events", activeTeamId],
-    });
-    await queryClient.invalidateQueries({
-      queryKey: ["external-calendar-events"],
-    });
-    await queryClient.invalidateQueries({
-      queryKey: ["upcoming-video-meetings"],
-    });
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ["calendar-events", activeTeamId],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["external-calendar-events"],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["upcoming-video-meetings"],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["team", activeTeamId],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["team-activity", activeTeamId],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["workspace-overview-recent-updates", activeTeamId],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["team-health-history", activeTeamId],
+      }),
+    ]);
     setRefreshing(false);
   };
 
@@ -4889,6 +4903,14 @@ export default function TasksScreen() {
           {workspaceMode === "overview" ? (
             <WorkspaceOverviewPage
               bottomInset={workspacePageBottom}
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={() => void onRefresh()}
+                  tintColor="#6d28d9"
+                  colors={["#6d28d9"]}
+                />
+              }
               hero={<WorkspaceOverviewCard workspaceName={activeTeamName} />}
               quickActions={
                 <WorkspaceOverviewQuickActions

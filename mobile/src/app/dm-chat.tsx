@@ -21,6 +21,7 @@ import {
   Alert,
   ScrollView,
   StyleSheet,
+  RefreshControl,
 } from "react-native";
 import {
   SafeAreaView,
@@ -30,6 +31,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   usePaginatedDmMessages,
   flattenMessagePages,
+  appendDmMessageToCache,
 } from "@/lib/chat-message-pagination";
 import { useChatListScroll } from "@/hooks/use-chat-scroll";
 import { LinearGradient } from "expo-linear-gradient";
@@ -563,6 +565,7 @@ export function DmThread({
     string | null
   >(null);
   const [jumpingToPin, setJumpingToPin] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const currentUserId = session?.user?.id ?? "";
   const markAsRead = useUnreadStore((s) => s.markAsRead);
   const prevMsgCountRef = useRef<number>(0);
@@ -769,6 +772,32 @@ export function DmThread({
     isFetchingNextPage,
   } = usePaginatedDmMessages<DirectMessage>(conversationId);
 
+  const onRefreshMessages = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        refetchMessages(),
+        queryClient.invalidateQueries({ queryKey: ["dms"] }),
+        conversationId
+          ? queryClient.invalidateQueries({
+              queryKey: ["pinned-messages", "dm", conversationId],
+            })
+          : Promise.resolve(),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [conversationId, queryClient, refetchMessages]);
+
+  const messageRefreshControl = (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={() => void onRefreshMessages()}
+      tintColor="#4361EE"
+      colors={["#4361EE"]}
+    />
+  );
+
   const visibleMessages = useMemo(
     () => [...messages, ...localOutgoingMessages],
     [localOutgoingMessages, messages],
@@ -970,13 +999,13 @@ export function DmThread({
       };
     },
     onSuccess: (result, variables) => {
+      // Put the server message in cache before dropping the optimistic row,
+      // so catch-up/refetch races never blank the sender's just-sent photo.
+      appendDmMessageToCache(queryClient, result.threadId, result.message);
       setLocalOutgoingMessages((current) =>
         current.filter((message) => message.id !== variables.localMessageId),
       );
-      queryClient.invalidateQueries({
-        queryKey: ["dm-messages", result.threadId],
-      });
-      queryClient.invalidateQueries({ queryKey: ["dms"] });
+      void queryClient.invalidateQueries({ queryKey: ["dms"] });
       setReplyTo(null);
       setMediaPreview(null);
     },
@@ -2004,7 +2033,11 @@ export function DmThread({
                       </IconTile>
                     }
                     title="Add members"
-                    subtitle="Invite people from your workspaces"
+                    subtitle={
+                      currentConversation?.teamId
+                        ? "Invite people from this workspace"
+                        : "Invite people from your network"
+                    }
                     chevron
                     onPress={() => openGroupManage("add")}
                     testID="manage-group-add"
@@ -2231,6 +2264,7 @@ export function DmThread({
           participants={groupParticipants}
           currentUserId={currentUserId}
           myRole={myGroupRole}
+          teamId={currentConversation?.teamId ?? null}
           mode={groupManageMode}
           onClose={() => setGroupManageMode(null)}
         />
@@ -2356,14 +2390,16 @@ export function DmThread({
             <ActivityIndicator color="#4361EE" />
           </View>
         ) : messagesError && visibleMessages.length === 0 ? (
-          <View
+          <ScrollView
             testID="dm-chat-error"
-            style={{
-              flex: 1,
+            style={{ flex: 1 }}
+            contentContainerStyle={{
+              flexGrow: 1,
               alignItems: "center",
               justifyContent: "center",
               paddingHorizontal: 40,
             }}
+            refreshControl={messageRefreshControl}
           >
             <Text
               style={{
@@ -2388,7 +2424,7 @@ export function DmThread({
                 : "Please try again."}
             </Text>
             <TouchableOpacity
-              onPress={() => void refetchMessages()}
+              onPress={() => void onRefreshMessages()}
               testID="dm-chat-error-retry"
               style={{
                 marginTop: 16,
@@ -2402,9 +2438,15 @@ export function DmThread({
                 Retry
               </Text>
             </TouchableOpacity>
-          </View>
+          </ScrollView>
         ) : visibleMessages.length === 0 ? (
-          <DmChatEmptyState user={headerUser} isGroup={isGroup} />
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{ flexGrow: 1 }}
+            refreshControl={messageRefreshControl}
+          >
+            <DmChatEmptyState user={headerUser} isGroup={isGroup} />
+          </ScrollView>
         ) : (
           <View style={{ flex: 1, overflow: "hidden", backgroundColor: "#FFFFFF" }}>
             <FlatList
@@ -2419,6 +2461,7 @@ export function DmThread({
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="always"
               keyboardDismissMode="interactive"
+              refreshControl={messageRefreshControl}
               onScroll={handleScroll}
               scrollEventThrottle={16}
               onContentSizeChange={handleContentSizeChange}

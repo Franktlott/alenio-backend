@@ -59,6 +59,28 @@ export function profileHeaderScoopPath(width: number, depth: number): string {
 }
 
 /**
+ * Cover silhouette where purple drapes down in the center (white only at the
+ * side corners). Matches the connection-card header mock and web cards.
+ */
+export function profileCoverDrapePath(
+  width: number,
+  height: number,
+  depth: number,
+): string {
+  const d = Math.max(0, Math.min(depth, height));
+  const side = height - d;
+  const mid = width * 0.5;
+  return [
+    `M0 0`,
+    `L${width} 0`,
+    `L${width} ${side}`,
+    `C ${width * 0.78} ${side} ${width * 0.72} ${height} ${mid} ${height}`,
+    `C ${width * 0.28} ${height} ${width * 0.22} ${side} 0 ${side}`,
+    `Z`,
+  ].join(" ");
+}
+
+/**
  * White scoop for custom photo headers — same soft wave as the branded default.
  */
 export function ProfileHeaderCurve({

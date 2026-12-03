@@ -591,7 +591,14 @@ function RootLayoutNav() {
             });
           })();
         } else if (data?.conversationId) {
-          // DM notification — go to the conversation
+          // DM notification — drop stale thread cache, then open.
+          void queryClient.invalidateQueries({ queryKey: ["dms"] });
+          void queryClient.invalidateQueries({
+            queryKey: ["dm-unread-counts"],
+          });
+          void queryClient.invalidateQueries({
+            queryKey: ["dm-messages", data.conversationId],
+          });
           router.push({
             pathname: "/dm-chat",
             params: { conversationId: data.conversationId },
