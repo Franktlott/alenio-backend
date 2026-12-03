@@ -124,6 +124,13 @@ import {
   AlenioSheetOption,
   alenioSheetStyles,
 } from "@/components/AlenioBottomSheet";
+import {
+  AlenioList,
+  AlenioListRow,
+  IconTile,
+  tintInk,
+} from "@/components/ui";
+import { palette } from "@/theme";
 
 function DmChatEmptyState({
   user,
@@ -669,6 +676,7 @@ export function DmThread({
     currentConversation?.myRole ??
     groupParticipants.find((p) => p.id === currentUserId)?.role ??
     "member";
+  const canAddGroupMembers = !isWorkspaceChat && isGroup;
   const canManageGroupMembers =
     !isWorkspaceChat &&
     (myGroupRole === "owner" || myGroupRole === "admin");
@@ -1864,14 +1872,11 @@ export function DmThread({
 
       <AlenioBottomSheet
         visible={showOptions}
-        title={
-          isGroup
-            ? (currentConversation?.name ?? headerUser.name)
-            : headerUser.name
-        }
+        title={isGroup ? "Group settings" : headerUser.name}
         subtitle={
           isGroup
             ? [
+                currentConversation?.name ?? headerUser.name,
                 `${groupParticipantCount} ${
                   groupParticipantCount === 1 ? "member" : "members"
                 }`,
@@ -1899,141 +1904,313 @@ export function DmThread({
         }
       >
         {isGroup ? (
-          <>
-            <AlenioSheetOption
-              icon={<Users size={16} color="white" />}
-              title="Members"
-              subtitle={
-                isWorkspaceChat
-                  ? `Everyone in this workspace · ${groupParticipantCount}`
-                  : `View everyone in this group · ${groupParticipantCount}`
-              }
-              onPress={() => openGroupManage("members")}
-              testID="manage-group-members"
-            />
-            {isWorkspaceChat ? (
+          <View style={{ gap: 16 }} testID="group-settings-body">
+            <View style={{ gap: 8 }}>
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "700",
+                  letterSpacing: 0.5,
+                  textTransform: "uppercase",
+                  color: palette.inkMuted,
+                  paddingHorizontal: 2,
+                }}
+              >
+                People
+              </Text>
               <View
                 style={{
-                  marginTop: 4,
-                  marginBottom: 8,
-                  marginHorizontal: 4,
-                  paddingHorizontal: 12,
-                  paddingVertical: 10,
-                  borderRadius: 12,
-                  backgroundColor: "#F1F5F9",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  paddingHorizontal: 2,
+                  marginBottom: 2,
                 }}
-                testID="workspace-chat-roster-note"
               >
+                {groupParticipants.slice(0, 5).map((person, index) => (
+                  <View
+                    key={person.id}
+                    style={{
+                      marginLeft: index === 0 ? 0 : -8,
+                      borderWidth: 2,
+                      borderColor: "#FFFFFF",
+                      borderRadius: 14,
+                    }}
+                  >
+                    <UserAvatar
+                      user={person}
+                      size={26}
+                      radius={13}
+                      backgroundColor="#EEF2FF"
+                      textColor="#4361EE"
+                      fontSize={10}
+                      showOnlineIndicator={false}
+                    />
+                  </View>
+                ))}
+                {groupParticipantCount > 5 ? (
+                  <Text
+                    style={{
+                      marginLeft: 8,
+                      fontSize: 12,
+                      fontWeight: "600",
+                      color: palette.inkMuted,
+                    }}
+                  >
+                    +{groupParticipantCount - 5}
+                  </Text>
+                ) : null}
+              </View>
+              <AlenioList>
+                <AlenioListRow
+                  leading={
+                    <IconTile tint="sky">
+                      <Users
+                        size={15}
+                        color={tintInk("sky")}
+                        strokeWidth={2.2}
+                      />
+                    </IconTile>
+                  }
+                  title="Members"
+                  subtitle={
+                    isWorkspaceChat
+                      ? "Everyone in this workspace"
+                      : "View everyone in this group"
+                  }
+                  trailing={
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        fontWeight: "600",
+                        color: palette.inkMuted,
+                      }}
+                    >
+                      {groupParticipantCount}
+                    </Text>
+                  }
+                  chevron
+                  onPress={() => openGroupManage("members")}
+                  testID="manage-group-members"
+                />
+                {canAddGroupMembers ? (
+                  <AlenioListRow
+                    leading={
+                      <IconTile tint="lavender">
+                        <UserPlus
+                          size={15}
+                          color={tintInk("lavender")}
+                          strokeWidth={2.2}
+                        />
+                      </IconTile>
+                    }
+                    title="Add members"
+                    subtitle="Invite people from your workspaces"
+                    chevron
+                    onPress={() => openGroupManage("add")}
+                    testID="manage-group-add"
+                  />
+                ) : null}
+                {canManageGroupMembers ? (
+                  <AlenioListRow
+                    leading={
+                      <IconTile tint="peach">
+                        <UserMinus
+                          size={15}
+                          color={tintInk("peach")}
+                          strokeWidth={2.2}
+                        />
+                      </IconTile>
+                    }
+                    title="Remove members"
+                    subtitle="Remove people from this group"
+                    chevron
+                    onPress={() => openGroupManage("remove")}
+                    testID="manage-group-remove"
+                  />
+                ) : null}
+              </AlenioList>
+              {isWorkspaceChat ? (
+                <View
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    borderRadius: 12,
+                    backgroundColor: "#F8FAFC",
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: "#E2E8F0",
+                  }}
+                  testID="workspace-chat-roster-note"
+                >
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "700",
+                      color: "#475569",
+                      marginBottom: 2,
+                    }}
+                  >
+                    Managed by workspace
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      lineHeight: 16,
+                      color: "#64748B",
+                    }}
+                  >
+                    People are added or removed when they join or leave the
+                    workspace
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {canManageGroupMembers || canManageGroupAdmins || canDeleteGroup ? (
+              <View style={{ gap: 8 }}>
                 <Text
                   style={{
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: "700",
-                    color: "#475569",
-                    marginBottom: 2,
+                    letterSpacing: 0.5,
+                    textTransform: "uppercase",
+                    color: palette.inkMuted,
+                    paddingHorizontal: 2,
                   }}
                 >
-                  Managed by workspace
+                  Group
                 </Text>
-                <Text
-                  style={{
-                    fontSize: 12,
-                    lineHeight: 16,
-                    color: "#64748B",
-                  }}
-                >
-                  People are added or removed when they join or leave the
-                  workspace
-                </Text>
+                <AlenioList>
+                  {canManageGroupMembers ? (
+                    <AlenioListRow
+                      leading={
+                        <IconTile tint="sky">
+                          <ImagePlus
+                            size={15}
+                            color={tintInk("sky")}
+                            strokeWidth={2.2}
+                          />
+                        </IconTile>
+                      }
+                      title={
+                        currentConversation?.image
+                          ? "Group photo"
+                          : "Add group photo"
+                      }
+                      subtitle={
+                        updateGroupPhotoMutation.isPending
+                          ? "Uploading…"
+                          : "Update how this group appears"
+                      }
+                      chevron
+                      onPress={
+                        updateGroupPhotoMutation.isPending
+                          ? () => undefined
+                          : openGroupPhotoPicker
+                      }
+                      testID="manage-group-photo"
+                    />
+                  ) : null}
+                  {canManageGroupAdmins ? (
+                    <AlenioListRow
+                      leading={
+                        <IconTile tint="lavender">
+                          <Shield
+                            size={15}
+                            color={tintInk("lavender")}
+                            strokeWidth={2.2}
+                          />
+                        </IconTile>
+                      }
+                      title="Admins"
+                      subtitle="Grant or revoke admin access"
+                      chevron
+                      onPress={() => openGroupManage("admins")}
+                      testID="manage-group-admins"
+                    />
+                  ) : null}
+                  {canDeleteGroup ? (
+                    <AlenioListRow
+                      leading={
+                        <IconTile tint="mint">
+                          <Crown
+                            size={15}
+                            color={tintInk("mint")}
+                            strokeWidth={2.2}
+                          />
+                        </IconTile>
+                      }
+                      title="Transfer ownership"
+                      subtitle="Make someone else the group owner"
+                      chevron
+                      onPress={() => openGroupManage("transfer")}
+                      testID="manage-group-transfer"
+                    />
+                  ) : null}
+                </AlenioList>
               </View>
             ) : null}
-            {canManageGroupMembers ? (
-              <>
-                <AlenioSheetOption
-                  icon={<UserPlus size={16} color="white" />}
-                  iconColor="#7C3AED"
-                  tint="purple"
-                  title="Add members"
-                  subtitle="Invite people from your workspaces"
-                  onPress={() => openGroupManage("add")}
-                  testID="manage-group-add"
-                />
-                <AlenioSheetOption
-                  icon={<UserMinus size={16} color="white" />}
-                  tint="slate"
-                  title="Remove members"
-                  subtitle="Remove people from this group"
-                  onPress={() => openGroupManage("remove")}
-                  testID="manage-group-remove"
-                />
-                <AlenioSheetOption
-                  icon={<ImagePlus size={16} color="white" />}
-                  title={
-                    currentConversation?.image
-                      ? "Change group photo"
-                      : "Group photo"
-                  }
-                  subtitle={
-                    updateGroupPhotoMutation.isPending
-                      ? "Uploading…"
-                      : "Update the group image"
-                  }
-                  onPress={
-                    updateGroupPhotoMutation.isPending
-                      ? () => undefined
-                      : openGroupPhotoPicker
-                  }
-                  testID="manage-group-photo"
-                />
-              </>
+
+            {canLeaveGroup || canDeleteGroup ? (
+              <View style={{ gap: 8 }}>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: "700",
+                    letterSpacing: 0.5,
+                    textTransform: "uppercase",
+                    color: palette.inkMuted,
+                    paddingHorizontal: 2,
+                  }}
+                >
+                  Danger zone
+                </Text>
+                <AlenioList>
+                  {canLeaveGroup ? (
+                    <AlenioListRow
+                      leading={
+                        <IconTile tint="peach">
+                          <LogOut
+                            size={15}
+                            color={tintInk("peach")}
+                            strokeWidth={2.2}
+                          />
+                        </IconTile>
+                      }
+                      title="Leave group"
+                      subtitle="You’ll lose access to this conversation"
+                      chevron
+                      onPress={() => {
+                        setShowOptions(false);
+                        setTimeout(() => setShowLeaveConfirm(true), 300);
+                      }}
+                      testID="manage-group-leave"
+                    />
+                  ) : null}
+                  {canDeleteGroup ? (
+                    <AlenioListRow
+                      leading={
+                        <IconTile tint="peach">
+                          <Trash2
+                            size={15}
+                            color={tintInk("peach")}
+                            strokeWidth={2.2}
+                          />
+                        </IconTile>
+                      }
+                      title="Delete group"
+                      subtitle="Permanently delete for everyone"
+                      chevron
+                      onPress={() => {
+                        setShowOptions(false);
+                        setTimeout(() => setShowConvDeleteConfirm(true), 300);
+                      }}
+                      testID="manage-group-delete"
+                    />
+                  ) : null}
+                </AlenioList>
+              </View>
             ) : null}
-            {canManageGroupAdmins ? (
-              <AlenioSheetOption
-                icon={<Shield size={16} color="white" />}
-                iconColor="#7C3AED"
-                tint="purple"
-                title="Manage admins"
-                subtitle="Grant or revoke admin access"
-                onPress={() => openGroupManage("admins")}
-                testID="manage-group-admins"
-              />
-            ) : null}
-            {canDeleteGroup ? (
-              <AlenioSheetOption
-                icon={<Crown size={16} color="white" />}
-                tint="slate"
-                title="Transfer ownership"
-                subtitle="Make someone else the group owner"
-                onPress={() => openGroupManage("transfer")}
-                testID="manage-group-transfer"
-              />
-            ) : null}
-            {canLeaveGroup ? (
-              <AlenioSheetOption
-                icon={<LogOut size={16} color="white" />}
-                tint="slate"
-                title="Leave group"
-                subtitle="You will lose access to this conversation"
-                onPress={() => {
-                  setShowOptions(false);
-                  setTimeout(() => setShowLeaveConfirm(true), 300);
-                }}
-                testID="manage-group-leave"
-              />
-            ) : null}
-            {canDeleteGroup ? (
-              <AlenioSheetOption
-                icon={<Trash2 size={16} color="white" />}
-                destructive
-                title="Delete group"
-                subtitle="Permanently delete for everyone"
-                onPress={() => {
-                  setShowOptions(false);
-                  setTimeout(() => setShowConvDeleteConfirm(true), 300);
-                }}
-                testID="manage-group-delete"
-              />
-            ) : null}
-          </>
+          </View>
         ) : (
           <AlenioSheetOption
             icon={<Trash2 size={16} color="white" />}

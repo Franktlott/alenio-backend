@@ -27,6 +27,7 @@ import { buildDmPairKey } from "../lib/dm-pair-key";
 import {
   canDeleteGroup,
   canManageGroupAdmins,
+  canAddGroupMembers,
   canManageGroupMembers,
   canRemoveGroupParticipant,
   canTransferGroupOwnership,
@@ -49,6 +50,7 @@ import {
   copySenecaGenerationToChatMedia,
   SenecaChatMediaError,
 } from "../lib/seneca-chat-media";
+import { postConversationSystemMessage } from "../lib/conversation-system-message";
 import { ensureWorkspaceChatsForUser } from "../lib/workspace-chat";
 
 type Variables = {
@@ -1527,11 +1529,11 @@ dmsRouter.post("/:conversationId/members", async (c) => {
   if (actor.conversation.workspaceChatKey) {
     return c.json(workspaceChatForbidden(), 403);
   }
-  if (!canManageGroupMembers(actor.role)) {
+  if (!canAddGroupMembers(actor.role)) {
     return c.json(
       {
         error: {
-          message: "Only group owners and admins can add members",
+          message: "You must be in this group to add members",
           code: "FORBIDDEN",
         },
       },
@@ -1607,6 +1609,24 @@ dmsRouter.post("/:conversationId/members", async (c) => {
     data: { updatedAt: new Date() },
   });
 
+  const addedUsers = await prisma.user.findMany({
+    where: { id: { in: toAdd } },
+    select: { id: true, name: true },
+  });
+  for (const added of addedUsers) {
+    const label = added.name?.trim() || "Someone";
+    try {
+      await postConversationSystemMessage({
+        db: prisma,
+        conversationId,
+        actorUserId: added.id,
+        content: `${label} joined the group`,
+      });
+    } catch (err) {
+      console.warn("[dms] group join system message failed", err);
+    }
+  }
+
   const conversation = await prisma.conversation.findUnique({
     where: { id: conversationId },
     include: {
@@ -1673,6 +1693,23 @@ dmsRouter.delete("/:conversationId/members/:userId", async (c) => {
       },
       403,
     );
+  }
+
+  const removedUser = await prisma.user.findUnique({
+    where: { id: targetUserId },
+    select: { name: true },
+  });
+  const removedLabel = removedUser?.name?.trim() || "Someone";
+  try {
+    // Post while they are still a participant so the thread stays current.
+    await postConversationSystemMessage({
+      db: prisma,
+      conversationId,
+      actorUserId: targetUserId,
+      content: `${removedLabel} left the group`,
+    });
+  } catch (err) {
+    console.warn("[dms] group remove system message failed", err);
   }
 
   await prisma.conversationParticipant.delete({
@@ -1961,6 +1998,20 @@ dmsRouter.post("/:conversationId/leave", async (c) => {
           select: { mediaUrl: true },
         })
       : [];
+
+  if (conversation.isGroup && !isLastParticipant) {
+    const label = user.name?.trim() || "Someone";
+    try {
+      await postConversationSystemMessage({
+        db: prisma,
+        conversationId,
+        actorUserId: user.id,
+        content: `${label} left the group`,
+      });
+    } catch (err) {
+      console.warn("[dms] group leave system message failed", err);
+    }
+  }
 
   await prisma.$transaction(async (tx) => {
     await tx.conversationParticipant.delete({

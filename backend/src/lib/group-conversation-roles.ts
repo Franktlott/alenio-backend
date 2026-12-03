@@ -9,6 +9,14 @@ export type GroupParticipantWithRole = {
   role: ConversationParticipantRole;
 };
 
+/** Any group participant can invite people (owner / admin / member). */
+export function canAddGroupMembers(
+  role: ConversationParticipantRole | null | undefined,
+): boolean {
+  return role === "owner" || role === "admin" || role === "member";
+}
+
+/** Owner/admin only — photo, name, and removing people. */
 export function canManageGroupMembers(role: ConversationParticipantRole | null | undefined): boolean {
   return role === "owner" || role === "admin";
 }
