@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -11,16 +12,19 @@ import {
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Camera,
   Check,
   ChevronRight,
   Clock3,
   CreditCard,
   ExternalLink,
+  ImagePlus,
   Layers,
   Lock,
   Pencil,
   ShieldCheck,
   Target,
+  Trash2,
   Users,
   X,
 } from "lucide-react-native";
@@ -44,8 +48,11 @@ import {
 import { workspaceManagementCapabilities } from "@/lib/workspace-management";
 import {
   AlenioBottomSheet,
+  AlenioSheetOption,
   alenioSheetStyles,
 } from "@/components/AlenioBottomSheet";
+
+const ALENIO_ICON = require("../assets/alenio-icon.png");
 import { BillingPortalWebViewModal } from "@/components/BillingPortalWebViewModal";
 import {
   AlenioList,
@@ -108,6 +115,7 @@ export default function WorkspaceSettingsScreen() {
   const [uploadingImage, setUploadingImage] = useState(false);
   const [billingUrl, setBillingUrl] = useState<string | null>(null);
   const [nameEditorOpen, setNameEditorOpen] = useState(false);
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const [paidFeatureCallout, setPaidFeatureCallout] = useState<
     "standards" | null
   >(null);
@@ -132,7 +140,10 @@ export default function WorkspaceSettingsScreen() {
   const capabilities = workspaceManagementCapabilities(role);
   const isOwner = capabilities.canDelete;
   const isLeader = capabilities.canManageMembers;
+  /** Roster / invites / write-gated tools — locked when the plan is read-only. */
   const canManage = isLeader && access.canWrite;
+  /** Name + photo stay editable for owners/leaders even on a locked plan. */
+  const canEditIdentity = isLeader;
   const hasPaidWorkspaceFeatures = access.features.team && access.canWrite;
   const memberCount = team?._count?.members ?? team?.members?.length;
   const planLabel = workspacePlanLabel(access.plan);
@@ -228,13 +239,14 @@ export default function WorkspaceSettingsScreen() {
     mutationFn: (data: {
       name: string;
       image: string | null;
-      location: string | null;
+      location?: string | null;
       timezone?: string;
     }) =>
       api.patch<Team>(`/api/teams/${teamId}`, data),
     onSuccess: (updated) => {
       void queryClient.invalidateQueries({ queryKey: ["teams"] });
       void queryClient.invalidateQueries({ queryKey: ["team", updated.id] });
+      void queryClient.invalidateQueries({ queryKey: ["dms"] });
       setNameEditorOpen(false);
       toast({ title: "Workspace updated", preset: "done" });
     },
@@ -267,8 +279,8 @@ export default function WorkspaceSettingsScreen() {
     },
   });
 
-  const pickPhoto = async () => {
-    if (!canManage || !teamId) return;
+  const choosePhotoFromLibrary = async () => {
+    if (!canEditIdentity || !teamId) return;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsEditing: true,
@@ -301,16 +313,30 @@ export default function WorkspaceSettingsScreen() {
     updateMutation.mutate({
       name: team?.name ?? name.trim(),
       image: uploadedUrl,
-      location: team?.location ?? null,
     });
   };
 
+  const removePhoto = () => {
+    if (!canEditIdentity || !teamId) return;
+    setImage(null);
+    updateMutation.mutate({
+      name: team?.name ?? name.trim(),
+      image: null,
+    });
+  };
+
+  const pickPhoto = () => {
+    if (!canEditIdentity || !teamId || uploadingImage) return;
+    setPhotoPickerOpen(true);
+  };
+
+  const closePhotoPicker = () => setPhotoPickerOpen(false);
+
   const saveName = () => {
-    if (!canManage || !name.trim() || name.trim() === team?.name) return;
+    if (!canEditIdentity || !name.trim() || name.trim() === team?.name) return;
     updateMutation.mutate({
       name: name.trim(),
       image: team?.image ?? image,
-      location: team?.location ?? null,
     });
   };
 
@@ -347,6 +373,8 @@ export default function WorkspaceSettingsScreen() {
     setName(team?.name ?? "");
     setNameEditorOpen(false);
   };
+
+  const hasWorkspacePhoto = Boolean(image?.trim());
 
   const nestedOverlay = nameEditorOpen ? (
     <Pressable style={StyleSheet.absoluteFill} onPress={closeNameEditor}>
@@ -396,6 +424,69 @@ export default function WorkspaceSettingsScreen() {
               testID="save-workspace-name-button"
             />
           </View>
+        </Pressable>
+      </View>
+    </Pressable>
+  ) : photoPickerOpen ? (
+    <Pressable style={StyleSheet.absoluteFill} onPress={closePhotoPicker}>
+      <View style={styles.overlayBackdrop}>
+        <Pressable
+          onPress={(e) => e.stopPropagation()}
+          style={styles.overlayCard}
+          testID="workspace-photo-picker"
+        >
+          <View style={styles.photoPickerHeader}>
+            <Image
+              source={ALENIO_ICON}
+              style={styles.photoPickerLogo}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+            />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.overlayTitle}>Workspace photo</Text>
+              <Text style={styles.overlaySubtitle}>
+                {hasWorkspacePhoto
+                  ? "Update or remove the photo used in Chat and Workspace."
+                  : "Add a photo used in Chat and Workspace."}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.photoPickerOptions}>
+            <AlenioSheetOption
+              icon={<ImagePlus size={16} color="#FFFFFF" strokeWidth={2.2} />}
+              iconColor="#7C3AED"
+              tint="purple"
+              title={hasWorkspacePhoto ? "Change photo" : "Add photo"}
+              subtitle="Choose from your library"
+              onPress={() => {
+                closePhotoPicker();
+                void choosePhotoFromLibrary();
+              }}
+              testID="workspace-photo-change"
+            />
+            {hasWorkspacePhoto ? (
+              <AlenioSheetOption
+                icon={<Trash2 size={16} color="#FFFFFF" strokeWidth={2.2} />}
+                destructive
+                title="Remove photo"
+                subtitle="Use the default workspace mark"
+                onPress={() => {
+                  closePhotoPicker();
+                  removePhoto();
+                }}
+                testID="workspace-photo-remove"
+              />
+            ) : null}
+          </View>
+          <Button
+            variant="secondary"
+            size="md"
+            fullWidth
+            label="Cancel"
+            onPress={closePhotoPicker}
+            style={{ marginTop: 12 }}
+            testID="workspace-photo-cancel"
+          />
         </Pressable>
       </View>
     </Pressable>
@@ -474,11 +565,11 @@ export default function WorkspaceSettingsScreen() {
               <View style={styles.heroRow}>
                 <Pressable
                   onPress={pickPhoto}
-                  disabled={!canManage || uploadingImage}
+                  disabled={!canEditIdentity || uploadingImage}
                   style={styles.heroPhoto}
-                  accessibilityRole={canManage ? "button" : undefined}
+                  accessibilityRole={canEditIdentity ? "button" : undefined}
                   accessibilityLabel={
-                    canManage ? "Change workspace photo" : undefined
+                    canEditIdentity ? "Change workspace photo" : undefined
                   }
                   testID="workspace-settings-hero-photo"
                 >
@@ -493,6 +584,15 @@ export default function WorkspaceSettingsScreen() {
                       radius={14}
                     />
                   )}
+                  {canEditIdentity && !uploadingImage ? (
+                    <View
+                      style={styles.heroPhotoBadge}
+                      pointerEvents="none"
+                      testID="workspace-settings-photo-badge"
+                    >
+                      <Camera size={12} color="#FFFFFF" strokeWidth={2.4} />
+                    </View>
+                  ) : null}
                 </Pressable>
                 <View style={styles.heroCopy}>
                   <AppText
@@ -532,7 +632,7 @@ export default function WorkspaceSettingsScreen() {
                     </View>
                   </View>
                 </View>
-                {canManage ? (
+                {canEditIdentity ? (
                   <Pressable
                     onPress={() => {
                       setName(team.name);
@@ -882,6 +982,20 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: "#64748B",
   },
+  photoPickerHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    marginBottom: 14,
+  },
+  photoPickerLogo: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+  },
+  photoPickerOptions: {
+    gap: 8,
+  },
   heroRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -889,6 +1003,19 @@ const styles = StyleSheet.create({
   },
   heroPhoto: {
     position: "relative",
+  },
+  heroPhotoBadge: {
+    position: "absolute",
+    right: -4,
+    bottom: -4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: palette.violet,
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
   },
   heroPhotoLoading: {
     width: 56,

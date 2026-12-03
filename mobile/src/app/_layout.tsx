@@ -615,15 +615,14 @@ function RootLayoutNav() {
 
   useEffect(
     () =>
-      subscribeToWorkspaceReadOnly((teamId) => {
+      subscribeToWorkspaceReadOnly((_teamId) => {
+        // Toast only — don't yank the user into Plan & billing. Identity
+        // edits (name/photo) stay available on locked plans; other writes
+        // surface this message so they can open Plan & billing themselves.
         toast({
           title: "Workspace is read-only",
-          message: "Choose a plan to make changes.",
+          message: "Open Plan & billing to upgrade and make changes.",
           preset: "error",
-        });
-        router.push({
-          pathname: "/choose-plan",
-          params: teamId ? { teamId } : undefined,
         });
       }),
     [],

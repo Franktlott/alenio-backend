@@ -34,6 +34,20 @@ export function isWorkspaceEngagementExempt(path: string): boolean {
   );
 }
 
+/**
+ * Workspace name/photo PATCH on the team root. The route still rejects
+ * non-identity fields when the workspace is read-only.
+ */
+export function isWorkspaceIdentityPatchExempt(
+  method: string,
+  path: string,
+): boolean {
+  return (
+    method === "PATCH" &&
+    /^(?:\/web)?\/api\/teams\/[^/]+\/?$/.test(path)
+  );
+}
+
 /** Blocks workspace mutations after a trial/subscription becomes read-only. */
 export const workspaceReadOnlyMiddleware: MiddlewareHandler = async (c, next) => {
   if (!MUTATING_METHODS.has(c.req.method) || isBillingExempt(c.req.path)) {
@@ -42,6 +56,11 @@ export const workspaceReadOnlyMiddleware: MiddlewareHandler = async (c, next) =>
   }
 
   if (isWorkspaceEngagementExempt(c.req.path)) {
+    await next();
+    return;
+  }
+
+  if (isWorkspaceIdentityPatchExempt(c.req.method, c.req.path)) {
     await next();
     return;
   }

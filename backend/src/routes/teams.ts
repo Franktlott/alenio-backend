@@ -395,7 +395,7 @@ teamsRouter.get("/:teamId/former-members", async (c) => {
   return c.json({ data });
 });
 
-// PATCH /api/teams/:teamId - update team name
+// PATCH /api/teams/:teamId - update team name / photo / settings
 teamsRouter.patch("/:teamId", async (c) => {
   const user = c.get("user")!;
   const { teamId } = c.req.param();
@@ -410,6 +410,25 @@ teamsRouter.patch("/:teamId", async (c) => {
 
   const nameTrim = typeof body.name === "string" ? body.name.trim() : "";
   const hasTimezone = body.timezone !== undefined;
+  const hasLocation = body.location !== undefined;
+  const hasWorkplaceStandards = body.workplaceStandards !== undefined;
+  const hasGoFrontendSettings = body.goFrontendSettings !== undefined;
+  const hasCoverImage = body.coverImage !== undefined;
+  const hasIdentityOnly =
+    (nameTrim.length > 0 || body.image !== undefined) &&
+    !hasTimezone &&
+    !hasLocation &&
+    !hasWorkplaceStandards &&
+    !hasGoFrontendSettings &&
+    !hasCoverImage;
+
+  // Read-only workspaces may still update name/photo; other settings stay locked.
+  if (!hasIdentityOnly) {
+    const guard = await assertWorkspaceCanWrite(teamId);
+    if (!guard.ok) {
+      return c.json(workspaceReadOnlyError(guard.access), 403);
+    }
+  }
   if (hasTimezone && !canChangeWorkspaceTimeZone(membership?.role)) {
     return c.json(
       { error: { message: "Only the workspace owner can change its timezone", code: "FORBIDDEN" } },
@@ -423,7 +442,6 @@ teamsRouter.patch("/:teamId", async (c) => {
       400,
     );
   }
-  const hasLocation = body.location !== undefined;
   const normalizedLocation = hasLocation
     ? normalizeWorkspaceLocation(body.location)
     : null;
@@ -433,8 +451,6 @@ teamsRouter.patch("/:teamId", async (c) => {
       400,
     );
   }
-  const hasWorkplaceStandards = body.workplaceStandards !== undefined;
-  const hasGoFrontendSettings = body.goFrontendSettings !== undefined;
   let parsedStandards: ReturnType<typeof parseWorkplaceStandardsPatch> | null = null;
   if (hasWorkplaceStandards) {
     parsedStandards = parseWorkplaceStandardsPatch(body.workplaceStandards);

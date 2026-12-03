@@ -40,7 +40,6 @@ const BORDER = "#E8EAF0";
 /**
  * Overview quick actions under the workspace card.
  * Settings appears for owners/leaders only.
- * Labels stay on one line — no orphan second-line words.
  */
 export function WorkspaceOverviewQuickActions({
   onScheduleEvent,
@@ -79,7 +78,8 @@ export function WorkspaceOverviewQuickActions({
   if (canOpenSettings && onWorkspaceSettings) {
     actions.push({
       key: "settings",
-      label: "Settings",
+      // Two lines so the tile doesn't ellipsize to "Workplace…"
+      label: "Workplace\nsettings",
       Icon: Settings,
       onPress: onWorkspaceSettings,
     });
@@ -109,7 +109,10 @@ export function WorkspaceOverviewQuickActions({
                 <View style={styles.iconChip}>
                   <Icon size={14} color={ICON} strokeWidth={2.2} />
                 </View>
-                <Text style={styles.label} numberOfLines={1}>
+                <Text
+                  style={styles.label}
+                  numberOfLines={key === "settings" ? 2 : 1}
+                >
                   {label}
                 </Text>
               </View>
@@ -133,21 +136,20 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     flexBasis: 0,
     minWidth: 0,
-    maxWidth: 120,
   },
   pressable: {
     width: "100%",
   },
   tile: {
     width: "100%",
-    minHeight: 68,
+    minHeight: 72,
     borderRadius: 12,
     backgroundColor: TILE,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: BORDER,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
     paddingVertical: 10,
     shadowColor: "#1E1B4B",
     shadowOpacity: 0.05,

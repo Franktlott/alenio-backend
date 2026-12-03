@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { isWorkspaceEngagementExempt } from "./workspace-read-only";
+import {
+  isWorkspaceEngagementExempt,
+  isWorkspaceIdentityPatchExempt,
+} from "./workspace-read-only";
 
 describe("isWorkspaceEngagementExempt", () => {
   test("allows react and comment mutations", () => {
@@ -33,5 +36,23 @@ describe("isWorkspaceEngagementExempt", () => {
       isWorkspaceEngagementExempt("/api/teams/t1/activity/a1/hide"),
     ).toBe(false);
     expect(isWorkspaceEngagementExempt("/api/teams/t1/tasks")).toBe(false);
+  });
+});
+
+describe("isWorkspaceIdentityPatchExempt", () => {
+  test("allows team-root PATCH only", () => {
+    expect(isWorkspaceIdentityPatchExempt("PATCH", "/api/teams/t1")).toBe(true);
+    expect(isWorkspaceIdentityPatchExempt("PATCH", "/api/teams/t1/")).toBe(
+      true,
+    );
+    expect(
+      isWorkspaceIdentityPatchExempt("PATCH", "/web/api/teams/t1"),
+    ).toBe(true);
+    expect(
+      isWorkspaceIdentityPatchExempt("PATCH", "/api/teams/t1/members/u1/role"),
+    ).toBe(false);
+    expect(isWorkspaceIdentityPatchExempt("POST", "/api/teams/t1")).toBe(
+      false,
+    );
   });
 });

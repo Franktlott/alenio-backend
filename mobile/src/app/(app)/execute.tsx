@@ -4895,9 +4895,7 @@ export default function TasksScreen() {
                   canScheduleEvent={access.canWrite}
                   canCreateTask={access.canWrite}
                   canPostUpdate={access.canWrite}
-                  canOpenSettings={Boolean(
-                    activeTeamId && isOwnerOrLeader && access.canWrite,
-                  )}
+                  canOpenSettings={Boolean(activeTeamId && isOwnerOrLeader)}
                   onScheduleEvent={() => {
                     if (!access.canWrite) return;
                     if (isOwnerOrLeader) openEventModal();
@@ -4922,8 +4920,7 @@ export default function TasksScreen() {
                     });
                   }}
                   onWorkspaceSettings={() => {
-                    if (!activeTeamId || !isOwnerOrLeader || !access.canWrite)
-                      return;
+                    if (!activeTeamId || !isOwnerOrLeader) return;
                     router.push({
                       pathname: "/workspace-settings",
                       params: { teamId: activeTeamId },
