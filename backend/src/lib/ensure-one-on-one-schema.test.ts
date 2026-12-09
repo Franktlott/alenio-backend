@@ -10,6 +10,7 @@ describe("ensureOneOnOneSchema video provenance", () => {
         statements.push(statement);
         return 0;
       },
+      task: { findMany: async () => [] },
     } as unknown as PrismaClient;
 
     await ensureOneOnOneSchema(prisma);
@@ -20,10 +21,16 @@ describe("ensureOneOnOneSchema video provenance", () => {
     expect(sql).toContain('"OneOnOneMeeting_calendarEventId_idx"');
     expect(sql).toContain('"OneOnOneMeeting_calendarEventId_fkey"');
     expect(sql).toContain(
-      'REFERENCES "CalendarEvent"("id") ON DELETE SET NULL ON UPDATE CASCADE',
+      'REFERENCES "public"."CalendarEvent"("id") ON DELETE SET NULL ON UPDATE CASCADE',
     );
-    expect(sql).toContain(
+    const followUpRepairs = statements.filter((statement) =>
+      statement.includes('ADD CONSTRAINT "Task_oneOnOneMeetingId_fkey"'),
+    );
+    expect(followUpRepairs).toHaveLength(1);
+    expect(followUpRepairs[0]).toContain(
       'REFERENCES "public"."OneOnOneMeeting"("id") ON DELETE CASCADE ON UPDATE CASCADE',
     );
+    expect(followUpRepairs[0]).toContain(`confrelid = 'public."OneOnOneMeeting"'::regclass`);
+    expect(sql).not.toMatch(/(?:ON|REFERENCES|ALTER TABLE|CREATE TABLE IF NOT EXISTS|UPDATE) "(?:Task|OneOnOneMeeting|OneOnOneTemplate|CalendarEvent|Team|User)"(?:\s|\()/);
   });
 });

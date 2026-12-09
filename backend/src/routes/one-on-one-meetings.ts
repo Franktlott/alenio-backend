@@ -579,29 +579,10 @@ async function createFollowUpTasks(
       assignments: { create: [{ userId: task.assigneeUserId }] },
     };
 
-    try {
-      const created = await prisma.task.create({
-        data: {
-          ...baseData,
-          oneOnOneMeetingId: meetingId,
-        },
-      });
-      createdForPush.push({ id: created.id, title: created.title, assigneeUserId: task.assigneeUserId });
-    } catch (err) {
-      console.error("[one-on-one-meetings] linked task create failed, retrying link update:", err);
-      const created = await prisma.task.create({ data: baseData });
-      try {
-        await prisma.$executeRawUnsafe(
-          `UPDATE "Task" SET "oneOnOneMeetingId" = $1 WHERE "id" = $2`,
-          meetingId,
-          created.id,
-        );
-      } catch (linkErr) {
-        console.error("[one-on-one-meetings] task link update failed:", linkErr);
-        throw new Error("Could not link follow-up task to this check-in.");
-      }
-      createdForPush.push({ id: created.id, title: created.title, assigneeUserId: task.assigneeUserId });
-    }
+    const created = await prisma.task.create({
+      data: { ...baseData, oneOnOneMeetingId: meetingId },
+    });
+    createdForPush.push({ id: created.id, title: created.title, assigneeUserId: task.assigneeUserId });
   }
 
   for (const created of createdForPush) {
@@ -986,18 +967,11 @@ oneOnOneMeetingsRouter.post(
               creatorId: user.id,
               assignments: { create: [{ userId: task.assigneeUserId }] },
             };
-            try {
-              await tx.task.create({
-                data: { ...baseData, oneOnOneMeetingId: created.id },
-              });
-            } catch {
-              const taskRow = await tx.task.create({ data: baseData });
-              await tx.$executeRawUnsafe(
-                `UPDATE "Task" SET "oneOnOneMeetingId" = $1 WHERE "id" = $2`,
-                created.id,
-                taskRow.id,
-              );
-            }
+            // A failed PostgreSQL statement aborts this transaction; allow it to
+            // roll back both the check-in and its tasks with the original error.
+            await tx.task.create({
+              data: { ...baseData, oneOnOneMeetingId: created.id },
+            });
           }
         }
 
