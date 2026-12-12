@@ -20,6 +20,7 @@ import type { WorkspaceAccessState } from "./workspace-access";
 import { getWorkspaceAccess } from "./workspace-access";
 import { canAccessWorkspaceManagerInsights } from "./workspace-role-policy";
 import { getWorkspaceTimeZone } from "./workspace-timezone";
+import { resolveWorkspaceWeekStartsOn, type WorkspaceWeekStartsOn } from "./workspace-week-start";
 
 const ACTIVE_WINDOW_DAYS = 30 as const;
 const DAY_MS = 86_400_000;
@@ -126,6 +127,12 @@ export function calendarMonthRange(now: Date, rawTimeZone?: string | null) {
     start: instantFromCalendarDateAndTime(startDay, 0, 0, timeZone),
     end: instantFromCalendarDateAndTime(endDay, 0, 0, timeZone),
   };
+}
+
+export function calendarWeekStart(now: Date, timeZone: string, weekStartsOn: WorkspaceWeekStartsOn) {
+  const day = new Date(`${calendarDayFromInstant(now, timeZone)}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - (day.getUTCDay() - weekStartsOn + 7) % 7);
+  return instantFromCalendarDateAndTime(day.toISOString().slice(0, 10), 0, 0, timeZone);
 }
 
 function toMemberSummary(
@@ -245,6 +252,7 @@ export function buildMomentumDashboard(input: {
 export function buildTeamMomentumSummary(input: {
   teamId: string;
   now: Date;
+  weekStart?: Date;
   monthStart: Date;
   monthEnd: Date;
   previousMonthStart: Date;
@@ -256,9 +264,13 @@ export function buildTeamMomentumSummary(input: {
 }): TeamMomentumLeaderSummary {
   const historyUserIds = new Set(input.credits.map((credit) => credit.creditedUserId));
   const monthCounts = new Map<string, number>();
+  const weekCounts = new Map<string, number>();
   for (const credit of input.credits) {
     if (credit.completedAt >= input.monthStart && credit.completedAt < input.monthEnd) {
       monthCounts.set(credit.creditedUserId, (monthCounts.get(credit.creditedUserId) ?? 0) + 1);
+    }
+    if (input.weekStart && credit.completedAt >= input.weekStart && credit.completedAt <= input.now) {
+      weekCounts.set(credit.creditedUserId, (weekCounts.get(credit.creditedUserId) ?? 0) + 1);
     }
   }
   const lateByUser = new Map<string, { at: number; title: string | null; incognito: boolean }>();
@@ -282,14 +294,15 @@ export function buildTeamMomentumSummary(input: {
 
   const members = input.members
     .filter((item) => item.role !== "owner")
-    .map((member) =>
-      toMemberSummary(
+    .map((member) => ({
+      ...toMemberSummary(
         member,
         monthCounts.get(member.userId) ?? 0,
         overdueCounts.get(member.userId) ?? 0,
         lateByUser.get(member.userId),
       ),
-    )
+      ...(input.weekStart ? { starsThisWeek: weekCounts.get(member.userId) ?? 0 } : {}),
+    }))
     .sort((left, right) => {
       // Needs nudge first, then fewest stars, then name.
       if (left.needsNudge !== right.needsNudge) {
@@ -570,7 +583,10 @@ export async function getTeamMomentumSummary(
 ): Promise<TeamMomentumLeaderSummary> {
   const membership = await authorize(teamId, viewerUserId, now, db, "summary");
   const coachingVisible = canAccessWorkspaceManagerInsights(membership.role);
-  const timeZone = await getWorkspaceTimeZone(db, teamId);
+  const [timeZone, workspace] = await Promise.all([
+    getWorkspaceTimeZone(db, teamId),
+    db.team.findUnique({ where: { id: teamId }, select: { weekStartsOn: true } }),
+  ]);
   const month = calendarMonthRange(now, timeZone);
   const previousMonth = calendarMonthRange(new Date(month.start.getTime() - DAY_MS), timeZone);
   const members = await db.teamMember.findMany({
@@ -624,6 +640,7 @@ export async function getTeamMomentumSummary(
     buildTeamMomentumSummary({
       teamId,
       now,
+      weekStart: calendarWeekStart(now, timeZone, resolveWorkspaceWeekStartsOn(workspace?.weekStartsOn)),
       monthStart: month.start,
       monthEnd: month.end,
       previousMonthStart: previousMonth.start,

@@ -558,6 +558,11 @@ model Team {
   updatedAt             DateTime                           @updatedAt
   organization          Organization?                      @relation("OrgWorkspaces", fields: [organizationId], references: [id], onDelete: SetNull)
   orgDefaultFor         Organization?                      @relation("OrgDefaultTeam")
+  /**
+   * First weekday for workspace calendars and Operations Agenda.
+   * 0 = Sunday, 1 = Monday. Null resolves to Sunday for existing workspaces.
+   */
+  weekStartsOn          Int?
   members               TeamMember[]
   tasks                 Task[]
   messages              Message[]

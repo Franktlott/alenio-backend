@@ -371,6 +371,7 @@ export type TeamMomentumMemberSummary = {
   /** Active star count (eligible assigned completions). */
   currentStreak: number;
   currentStars: number;
+  starsThisWeek?: number;
   personalBestStreak: number;
   personalBestStars: number;
   nextMilestone: number;

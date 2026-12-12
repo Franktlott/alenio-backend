@@ -34,6 +34,16 @@ describe("canOpenWorkspaceTitleMenu", () => {
       }),
     ).toBe(true);
   });
+
+  test("opens Create / Join when the account has no workspace yet", () => {
+    expect(
+      canOpenWorkspaceTitleMenu({
+        enabled: true,
+        teamCount: 0,
+        activeRole: null,
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("workspaceManagementCapabilities", () => {

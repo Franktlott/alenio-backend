@@ -1,5 +1,6 @@
 import { fetch } from "expo/fetch";
 import * as FileSystem from "expo-file-system/legacy";
+import { Platform } from "react-native";
 import { getAuthHeaders, refreshSessionTokens } from "./auth/auth-client";
 import { readJsonSafe } from "./api/api";
 import { getBackendUrl } from "./backend-url";
@@ -115,12 +116,19 @@ async function postJsonUpload(body: JsonUploadBody): Promise<Response> {
   return response;
 }
 
-export async function uploadFile(
-  uri: string,
-  filename: string,
-  mimeType: string,
-  options?: { purpose?: UploadPurpose; teamId?: string },
-): Promise<UploadResult> {
+async function readUploadBase64(uri: string, filename: string, mimeType: string): Promise<string> {
+  if (Platform.OS === "web") {
+    const response = await globalThis.fetch(uri);
+    if (!response.ok) throw new Error("Could not read the selected file. Try again.");
+    const blob = await response.blob();
+    if (blob.size > uploadMaxBytes(mimeType)) throw new Error(uploadSizeLimitMessage(mimeType));
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? (reader.result.split(",", 2)[1] ?? "") : "");
+      reader.onerror = () => reject(new Error("Could not read the selected file. Try again."));
+      reader.readAsDataURL(blob);
+    });
+  }
   const uploadUri = await ensureUploadableUri(uri, filename, mimeType);
   const fileInfo = await FileSystem.getInfoAsync(uploadUri);
   if (
@@ -130,10 +138,18 @@ export async function uploadFile(
   ) {
     throw new Error(uploadSizeLimitMessage(mimeType));
   }
-  const base64 = await FileSystem.readAsStringAsync(uploadUri, {
+  return FileSystem.readAsStringAsync(uploadUri, {
     encoding: FileSystem.EncodingType.Base64,
   });
+}
 
+export async function uploadFile(
+  uri: string,
+  filename: string,
+  mimeType: string,
+  options?: { purpose?: UploadPurpose; teamId?: string },
+): Promise<UploadResult> {
+  const base64 = await readUploadBase64(uri, filename, mimeType);
   if (!base64?.length) {
     throw new Error("Could not read the selected file. Try again.");
   }

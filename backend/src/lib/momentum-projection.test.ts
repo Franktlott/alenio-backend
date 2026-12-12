@@ -53,7 +53,7 @@ describe("projectMomentum (Stars)", () => {
   });
 });
 
-describe("stars milestones (5/10/20/50)", () => {
+describe("stars milestones catalog", () => {
   test("next milestone thresholds", () => {
     expect(nextStarsMilestone(0)).toBe(5);
     expect(nextStarsMilestone(4)).toBe(5);
@@ -63,7 +63,8 @@ describe("stars milestones (5/10/20/50)", () => {
     expect(nextStarsMilestone(20)).toBe(50);
     expect(nextStarsMilestone(49)).toBe(50);
     expect(nextStarsMilestone(50)).toBe(100);
-    expect(nextStarsMilestone(100)).toBe(150);
+    expect(nextStarsMilestone(100)).toBe(250);
+    expect(nextStarsMilestone(5000)).toBe(5000);
   });
 
   test("segment for hollow to filled path", () => {
@@ -88,6 +89,7 @@ describe("stars milestones (5/10/20/50)", () => {
     expect(isStarsMilestone(20)).toBe(true);
     expect(isStarsMilestone(50)).toBe(true);
     expect(isStarsMilestone(100)).toBe(true);
+    expect(isStarsMilestone(150)).toBe(false);
     expect(isStarsMilestone(15)).toBe(false);
     expect(isStarsMilestone(7)).toBe(false);
   });
@@ -96,12 +98,19 @@ describe("stars milestones (5/10/20/50)", () => {
 describe("buildStarsJourney", () => {
   test("marks completed / active / locked from a star count", () => {
     const journey = buildStarsJourney(12);
-    expect(journey.map((step) => ({ title: step.title, status: step.status, progress: `${step.progressCurrent}/${step.progressTarget}` }))).toEqual([
+    expect(
+      journey.slice(0, 4).map((step) => ({
+        title: step.title,
+        status: step.status,
+        progress: `${step.progressCurrent}/${step.progressTarget}`,
+      })),
+    ).toEqual([
       { title: "Getting Started", status: "completed", progress: "5/5" },
       { title: "Finding Your Rhythm", status: "completed", progress: "10/10" },
       { title: "Building Momentum", status: "active", progress: "12/20" },
       { title: "Going Further", status: "locked", progress: "12/50" },
     ]);
+    expect(journey).toHaveLength(10);
   });
 
   test("starts at Getting Started when empty", () => {
@@ -114,11 +123,12 @@ describe("buildStarsJourney", () => {
     });
   });
 
-  test("continues past 50 in +50 steps", () => {
+  test("opens Making an Impact after 50", () => {
     const journey = buildStarsJourney(75);
-    expect(journey.at(-1)).toMatchObject({
+    const active = journey.find((step) => step.status === "active");
+    expect(active).toMatchObject({
       threshold: 100,
-      title: "Going Further +",
+      title: "Making an Impact",
       status: "active",
       progressCurrent: 75,
       progressTarget: 100,

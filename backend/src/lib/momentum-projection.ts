@@ -14,7 +14,17 @@ export type MomentumProjection = {
   momentumLastQualifiedAt: Date | null;
 };
 
-export type StarsJourneyIconKey = "star" | "bolt" | "mountain" | "trophy";
+export type StarsJourneyIconKey =
+  | "star"
+  | "bolt"
+  | "mountain"
+  | "trophy"
+  | "impact"
+  | "standard"
+  | "excellence"
+  | "leader"
+  | "legacy"
+  | "legend";
 
 export type StarsJourneyCatalogEntry = {
   id: string;
@@ -23,13 +33,22 @@ export type StarsJourneyCatalogEntry = {
   iconKey: StarsJourneyIconKey;
 };
 
-/** Named journey milestones from the Stars mockup. */
+/** Central achievement ladder — keep in sync with mobile/src/lib/stars.ts. */
 export const STARS_JOURNEY_CATALOG: readonly StarsJourneyCatalogEntry[] = [
   { id: "getting-started", threshold: 5, title: "Getting Started", iconKey: "star" },
   { id: "finding-rhythm", threshold: 10, title: "Finding Your Rhythm", iconKey: "bolt" },
   { id: "building-momentum", threshold: 20, title: "Building Momentum", iconKey: "mountain" },
   { id: "going-further", threshold: 50, title: "Going Further", iconKey: "trophy" },
+  { id: "making-an-impact", threshold: 100, title: "Making an Impact", iconKey: "impact" },
+  { id: "raising-the-standard", threshold: 250, title: "Raising the Standard", iconKey: "standard" },
+  { id: "pursuit-of-excellence", threshold: 500, title: "Pursuit of Excellence", iconKey: "excellence" },
+  { id: "leading-by-example", threshold: 1000, title: "Leading by Example", iconKey: "leader" },
+  { id: "legacy-builder", threshold: 2500, title: "Legacy Builder", iconKey: "legacy" },
+  { id: "beyond-excellence", threshold: 5000, title: "Beyond Excellence", iconKey: "legend" },
 ] as const;
+
+export const STARS_MAX_MILESTONE =
+  STARS_JOURNEY_CATALOG[STARS_JOURNEY_CATALOG.length - 1]?.threshold ?? 5000;
 
 export type StarsJourneyStatus = "completed" | "active" | "locked";
 
@@ -53,23 +72,22 @@ function newestFirst(a: MomentumOutcome, b: MomentumOutcome): number {
   return dateOrder !== 0 ? dateOrder : b.id.localeCompare(a.id);
 }
 
-/** Ladder after the named 50 tier continues every +50. */
 export function nextStarsMilestone(stars: number): number {
   const value = Math.max(0, Math.floor(stars));
-  if (value < 5) return 5;
-  if (value < 10) return 10;
-  if (value < 20) return 20;
-  if (value < 50) return 50;
-  return Math.floor(value / 50) * 50 + 50;
+  for (const entry of STARS_JOURNEY_CATALOG) {
+    if (value < entry.threshold) return entry.threshold;
+  }
+  return STARS_MAX_MILESTONE;
 }
 
 export function previousStarsMilestone(stars: number): number {
   const value = Math.max(0, Math.floor(stars));
-  if (value < 5) return 0;
-  if (value < 10) return 5;
-  if (value < 20) return 10;
-  if (value < 50) return 20;
-  return Math.floor(value / 50) * 50;
+  let previous = 0;
+  for (const entry of STARS_JOURNEY_CATALOG) {
+    if (value < entry.threshold) return previous;
+    previous = entry.threshold;
+  }
+  return previous;
 }
 
 export function starsMilestoneSegment(stars: number): {
@@ -81,6 +99,16 @@ export function starsMilestoneSegment(stars: number): {
   remainingToMilestone: number;
 } {
   const currentStars = Math.max(0, Math.floor(stars));
+  if (currentStars >= STARS_MAX_MILESTONE) {
+    return {
+      currentStars,
+      nextMilestone: STARS_MAX_MILESTONE,
+      previousMilestone: STARS_MAX_MILESTONE,
+      filledInSegment: 1,
+      segmentSize: 1,
+      remainingToMilestone: 0,
+    };
+  }
   const nextMilestone = nextStarsMilestone(currentStars);
   const previousMilestone = previousStarsMilestone(currentStars);
   const segmentSize = Math.max(1, nextMilestone - previousMilestone);
@@ -96,23 +124,21 @@ export function starsMilestoneSegment(stars: number): {
 }
 
 export function isStarsMilestone(value: number): boolean {
-  if (value === 5 || value === 10 || value === 20 || value === 50) return true;
-  return value > 50 && value % 50 === 0;
+  return STARS_JOURNEY_CATALOG.some((entry) => entry.threshold === value);
 }
 
 export function starsJourneyTitle(threshold: number): string {
   const named = STARS_JOURNEY_CATALOG.find((entry) => entry.threshold === threshold);
   if (named) return named.title;
-  if (threshold <= 50) return "Going Further";
-  return "Going Further +";
+  return "Beyond Excellence";
 }
 
 export function starsJourneyIconKey(threshold: number): StarsJourneyIconKey {
   const named = STARS_JOURNEY_CATALOG.find((entry) => entry.threshold === threshold);
-  return named?.iconKey ?? "trophy";
+  return named?.iconKey ?? "legend";
 }
 
-/** Build the visible journey list for a star total (named tiers + next locked/active). */
+/** Build the full achievement collection for a lifetime star total. */
 export function buildStarsJourney(stars: number): StarsJourneyStep[] {
   const currentStars = Math.max(0, Math.floor(stars));
   const steps: StarsJourneyStep[] = STARS_JOURNEY_CATALOG.map((entry) => {
@@ -141,34 +167,6 @@ export function buildStarsJourney(stars: number): StarsJourneyStep[] {
     };
   });
 
-  // After the named 50 tier, expose completed +50 steps and the next target.
-  if (currentStars >= 50) {
-    for (let threshold = 100; threshold <= currentStars; threshold += 50) {
-      steps.push({
-        id: `going-further-${threshold}`,
-        threshold,
-        title: starsJourneyTitle(threshold),
-        iconKey: "trophy",
-        status: "completed",
-        progressCurrent: threshold,
-        progressTarget: threshold,
-      });
-    }
-    const next = nextStarsMilestone(currentStars);
-    if (!steps.some((step) => step.threshold === next)) {
-      steps.push({
-        id: `going-further-${next}`,
-        threshold: next,
-        title: starsJourneyTitle(next),
-        iconKey: "trophy",
-        status: "active",
-        progressCurrent: Math.min(currentStars, next),
-        progressTarget: next,
-      });
-    }
-  }
-
-  // Exactly one active row: the soonest incomplete step.
   let sawActive = false;
   for (const step of steps) {
     if (step.status === "active") {
@@ -176,7 +174,7 @@ export function buildStarsJourney(stars: number): StarsJourneyStep[] {
       else sawActive = true;
     }
   }
-  if (!sawActive) {
+  if (!sawActive && currentStars < STARS_MAX_MILESTONE) {
     const locked = steps.find((step) => step.status === "locked");
     if (locked) {
       locked.status = "active";

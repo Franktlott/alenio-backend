@@ -1,7 +1,8 @@
-import { Image, StyleSheet, Text, View } from "react-native";
 import { ClipboardList, Plus } from "lucide-react-native";
-import { Button, buttonInk, EmptyState, tintInk } from "@/components/ui";
-import { palette } from "@/theme";
+import { Text, View } from "react-native";
+import { Button } from "@/components/ui";
+import { overviewChrome, overviewType } from "./workspace-ui";
+import type { WorkspaceColors } from "./workspace-colors";
 
 type Props = {
   title: string;
@@ -9,106 +10,72 @@ type Props = {
   subtitle?: string;
   actionLabel?: string;
   onAction?: () => void;
-  /** First-run blank list, not a filtered or search miss. */
+  theme: WorkspaceColors;
+  /** Kept for callers; layout matches Calendar empty (icon + copy, no art). */
   welcome?: boolean;
 };
 
-/** Empty list state — centers in the pane beside the detail empty. */
+/** Empty task list — same language as Calendar day empty: icon, copy, soft CTA. */
 export function TasksEmptyState({
   title,
   accentTitle,
   subtitle,
   actionLabel,
   onAction,
-  welcome = false,
+  theme,
 }: Props) {
-  if (welcome) {
-    return (
-      <View style={styles.welcome} testID="empty-state">
-        <View style={styles.welcomeBody}>
-          <Image
-            source={require("@/assets/alenio-empty-tasks.png")}
-            style={styles.art}
-            resizeMode="contain"
-            accessibilityIgnoresInvertColors
-            accessibilityLabel="A checklist"
-          />
-          <Text style={styles.title}>{title}</Text>
-          {subtitle ? <Text style={styles.body}>{subtitle}</Text> : null}
-          {onAction && actionLabel ? (
-            <Button
-              variant="primary"
-              size="sm"
-              label={actionLabel}
-              icon={
-                <Plus size={13} color={buttonInk("primary")} strokeWidth={2.5} />
-              }
-              onPress={onAction}
-              testID="empty-state-action"
-              style={styles.button}
-            />
-          ) : null}
-        </View>
-      </View>
-    );
-  }
-
   const combinedTitle = accentTitle
     ? `${title} ${accentTitle}`.replace(/\s+/g, " ").trim()
     : title;
 
   return (
-    <EmptyState
+    <View
       testID="empty-state"
-      tint="lavender"
-      icon={<ClipboardList size={18} color={tintInk("lavender")} strokeWidth={2.2} />}
-      title={combinedTitle}
-      body={subtitle}
-      actionLabel={actionLabel}
-      onAction={onAction}
       style={{
+        flexGrow: 1,
         alignSelf: "stretch",
-        paddingVertical: 22,
+        width: "100%",
+        minHeight: 200,
+        alignItems: "center",
+        justifyContent: "center",
+        paddingVertical: 28,
+        paddingHorizontal: overviewChrome.bodyPad,
+        gap: 8,
       }}
-    />
+    >
+      <View style={{
+        width: overviewChrome.headerIcon,
+        height: overviewChrome.headerIcon,
+        borderRadius: overviewChrome.headerIconRadius,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: theme.soft,
+      }}>
+        <ClipboardList size={18} color={theme.accent} strokeWidth={2.2} />
+      </View>
+      <Text style={{ ...overviewType.rowTitle, fontWeight: "600", color: theme.ink, textAlign: "center" }}>
+        {combinedTitle}
+      </Text>
+      {subtitle ? (
+        <Text style={{ ...overviewType.supporting, color: theme.secondary, textAlign: "center", maxWidth: 260 }}>
+          {subtitle}
+        </Text>
+      ) : null}
+      {actionLabel && onAction ? (
+        <Button
+          label={actionLabel}
+          onPress={onAction}
+          variant="soft"
+          size="sm"
+          icon={<Plus size={13} color={theme.accent} strokeWidth={2.6} />}
+          testID="empty-state-action"
+          style={{ alignSelf: "center", backgroundColor: theme.soft, borderRadius: 999 }}
+        >
+          <Text style={{ ...overviewType.supporting, fontWeight: "600", color: theme.accent }}>
+            {actionLabel}
+          </Text>
+        </Button>
+      ) : null}
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  welcome: {
-    alignSelf: "stretch",
-  },
-  welcomeBody: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 28,
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  art: {
-    width: 88,
-    height: 76,
-  },
-  title: {
-    marginTop: 8,
-    fontSize: 17,
-    lineHeight: 21,
-    fontWeight: "700",
-    letterSpacing: -0.2,
-    color: palette.ink,
-    textAlign: "center",
-  },
-  body: {
-    marginTop: 4,
-    maxWidth: 280,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "500",
-    color: palette.inkSecondary,
-    textAlign: "center",
-  },
-  button: {
-    alignSelf: "center",
-    marginTop: 12,
-  },
-});

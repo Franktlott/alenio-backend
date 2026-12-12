@@ -20,7 +20,7 @@ describe("task kind presentation", () => {
       kind: "reminder",
       canChooseKind: true,
       createLabel: "Create Task",
-      audienceLabel: "Just for me",
+      audienceLabel: "Reminder",
       privacyHint: "Only you can see this",
     });
   });
@@ -44,12 +44,12 @@ describe("task kind presentation", () => {
     expect(parseTaskKind("task")).toBeUndefined();
   });
 
-  test("leaders can choose location tasks with Stars excluded", () => {
+  test("labels the open workspace option without changing its stored kind or Stars behavior", () => {
     expect(
       resolveTaskCreationPresentation("owner", "location_task"),
     ).toMatchObject({
       kind: "location_task",
-      audienceLabel: "Location",
+      audienceLabel: "Workspace task",
       audienceHint: "Anyone can complete · Won’t fill Stars",
       privacyHint: null,
     });

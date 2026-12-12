@@ -1,33 +1,64 @@
 import { eventCalendarDayRange, calendarDateFromIsoDay } from "@/lib/calendar-grid";
+import { hasChosenClock } from "@/lib/schedule-time";
 import type { CalendarEvent, Task } from "@/lib/types";
 import type { USFederalHoliday } from "@/lib/us-federal-holidays";
 
-const SUNDAY_MONTH_WEEK_COUNT = 5;
+const MONTH_WEEK_COUNT = 5;
 
-/** Sunday-start month grid with five week rows. Six-week months keep a sixth row so dates are not dropped. */
-export function sundayMonthWeeks(year: number, month: number): Date[][] {
-  const firstDay = new Date(year, month, 1).getDay();
+/** Month grid locked to five week rows (never a sixth). `weekStartsOn`: 0=Sun, 1=Mon. */
+export function sundayMonthWeeks(
+  year: number,
+  month: number,
+  weekStartsOn: number = 0,
+): Date[][] {
+  const start = weekStartsOn === 1 ? 1 : 0;
+  const firstWeekday = new Date(year, month, 1).getDay();
+  const leading = (firstWeekday - start + 7) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const prevMonthDays = new Date(year, month, 0).getDate();
   const cells: Date[] = [];
-  for (let i = firstDay - 1; i >= 0; i--) {
+  for (let i = leading - 1; i >= 0; i--) {
     cells.push(new Date(year, month - 1, prevMonthDays - i));
   }
   for (let day = 1; day <= daysInMonth; day++) {
     cells.push(new Date(year, month, day));
   }
-  while (cells.length < SUNDAY_MONTH_WEEK_COUNT * 7) {
+  // Finish complete weeks first, then pad out to the locked five-row height.
+  while (cells.length % 7 !== 0 || cells.length < MONTH_WEEK_COUNT * 7) {
     const last = cells[cells.length - 1]!;
     cells.push(new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1));
   }
-  const weeks: Date[][] = [];
+  const allWeeks: Date[][] = [];
   for (let i = 0; i < cells.length; i += 7) {
-    weeks.push(cells.slice(i, i + 7));
+    allWeeks.push(cells.slice(i, i + 7));
   }
-  return weeks;
+  if (allWeeks.length <= MONTH_WEEK_COUNT) {
+    return allWeeks;
+  }
+  // Six-week months: five aligned rows, preferring a window that keeps the 1st.
+  let bestStart = 0;
+  let bestScore = -1;
+  const maxStart = allWeeks.length - MONTH_WEEK_COUNT;
+  for (let weekIndex = 0; weekIndex <= maxStart; weekIndex++) {
+    let inMonth = 0;
+    let hasFirst = false;
+    for (let w = weekIndex; w < weekIndex + MONTH_WEEK_COUNT; w++) {
+      for (const day of allWeeks[w]!) {
+        if (day.getMonth() !== month) continue;
+        inMonth += 1;
+        if (day.getDate() === 1) hasFirst = true;
+      }
+    }
+    const score = (hasFirst ? 1_000 : 0) + inMonth;
+    if (score > bestScore) {
+      bestScore = score;
+      bestStart = weekIndex;
+    }
+  }
+  return allWeeks.slice(bestStart, bestStart + MONTH_WEEK_COUNT);
 }
 
-function isDateOnlyOrUtcMidnight(iso: string): boolean {
+export function isDateOnlyOrUtcMidnight(iso: string): boolean {
   const day = iso.slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(iso.trim())) return true;
   return (
@@ -109,6 +140,48 @@ export function tasksOnLocalIso(tasks: Task[], iso: string): Task[] {
   return datedTasksOnly(tasks).filter(
     (task) => task.dueDate && datedItemLocalIso(task.dueDate) === iso,
   );
+}
+
+type CalendarDeadline = Pick<Task, "id" | "title" | "dueDate" | "status" | "completedAt" | "archivedAt">;
+
+/** First instant an unresolved task is late, using the calendar's local day. */
+export function calendarTaskOverdueAt(task: CalendarDeadline): number | null {
+  if (!task.dueDate || task.status !== "todo" || task.completedAt || task.archivedAt) return null;
+  const due = new Date(task.dueDate);
+  if (!Number.isFinite(due.getTime())) return null;
+  if (isDateOnlyOrUtcMidnight(task.dueDate) || !hasChosenClock(due)) {
+    const end = calendarDateFromIsoDay(datedItemLocalIso(task.dueDate));
+    end.setDate(end.getDate() + 1);
+    return end.getTime();
+  }
+  return due.getTime() + 1;
+}
+
+/** Partition already-visible task occurrences without changing their scheduled dates. */
+export function partitionCalendarTasks<T extends CalendarDeadline>(
+  tasks: T[],
+  selectedIso: string,
+  now: Date,
+): { overdue: T[]; agenda: T[] } {
+  const todayIso = holidayLocalIso(now);
+  const overdue: T[] = [];
+  const agenda: T[] = [];
+  for (const task of new Map(tasks.map((task) => [task.id, task])).values()) {
+    if (!task.dueDate || task.archivedAt) continue;
+    if (!Number.isFinite(Date.parse(task.dueDate))) continue;
+    const dueDay = datedItemLocalIso(task.dueDate);
+    const overdueAt = selectedIso === todayIso ? calendarTaskOverdueAt(task) : null;
+    if (overdueAt !== null && dueDay <= todayIso && overdueAt <= now.getTime()) {
+      overdue.push(task);
+    } else if (dueDay === selectedIso) {
+      agenda.push(task);
+    }
+  }
+  const compare = (a: T, b: T) =>
+    datedItemLocalIso(a.dueDate!).localeCompare(datedItemLocalIso(b.dueDate!)) ||
+    new Date(a.dueDate!).getTime() - new Date(b.dueDate!).getTime() ||
+    a.title.localeCompare(b.title);
+  return { overdue: overdue.sort(compare), agenda: agenda.sort(compare) };
 }
 
 export function dayHasDotActivity(args: {

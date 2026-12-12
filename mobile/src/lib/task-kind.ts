@@ -11,7 +11,7 @@ export type TaskCreationPresentation = {
   titlePlaceholder: "Task title...";
   /** Shown when the task is private to the viewer. */
   privacyHint: string | null;
-  audienceLabel: "People" | "Location" | "Just for me";
+  audienceLabel: "Assigned task" | "Workspace task" | "Reminder";
   audienceHint: string;
 };
 
@@ -49,12 +49,12 @@ export function resolveTaskCreationPresentation(
     titlePlaceholder: "Task title...",
     privacyHint: privateTask ? "Only you can see this" : null,
     audienceLabel: privateTask
-      ? "Just for me"
+      ? "Reminder"
       : locationTask
-        ? "Location"
-        : "People",
+        ? "Workspace task"
+        : "Assigned task",
     audienceHint: privateTask
-      ? "Private to you"
+      ? "Only you"
       : locationTask
         ? "Anyone can complete · Won’t fill Stars"
         : "Assign one or more",

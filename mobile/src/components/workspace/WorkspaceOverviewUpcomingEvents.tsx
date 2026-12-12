@@ -1,12 +1,17 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ArrowRight, ChevronRight } from "lucide-react-native";
+import { AppText } from "@/components/ui";
 import type { CalendarEvent } from "@/lib/types";
 import {
   eventShowsScheduledTime,
   formatEventTimeRange,
 } from "@/lib/format-event-time";
 import { resolveCalendarEventColor } from "@/lib/calendar-event-colors";
+import { eventCalendarDayRange } from "@/lib/calendar-grid";
+import { selectUpcomingWorkspaceEvents } from "@/lib/workspace-briefing";
 import { toLocalIso } from "@/components/workspace/workspace-utils";
+import { palette } from "@/theme";
+import { WS } from "./workspace-ui";
 
 type Props = {
   events: CalendarEvent[];
@@ -16,6 +21,9 @@ type Props = {
   limit?: number;
   /** Rows visible before the list scrolls. */
   visibleCount?: number;
+  /** Compact card for the classic overview; rows scroll with the page. */
+  classic?: boolean;
+  status?: "ready" | "loading" | "error";
 };
 
 const PURPLE = "#6d28d9";
@@ -57,9 +65,12 @@ export function WorkspaceOverviewUpcomingEvents({
   onEventPress,
   limit = DEFAULT_LIMIT,
   visibleCount = DEFAULT_VISIBLE,
+  classic = false,
+  status = "ready",
 }: Props) {
-  const todayIso = toLocalIso(new Date());
-  const upcoming = events
+  const now = new Date();
+  const todayIso = toLocalIso(now);
+  const upcoming = classic ? selectUpcomingWorkspaceEvents(events, now, limit) : events
     .filter((event) => event.startDate.slice(0, 10) >= todayIso)
     .slice()
     .sort(
@@ -70,11 +81,14 @@ export function WorkspaceOverviewUpcomingEvents({
 
   const scrollable = upcoming.length > visibleCount;
   const listMaxHeight = ROW_HEIGHT * visibleCount;
+  const List = classic ? View : ScrollView;
 
   return (
-    <View style={styles.card} testID="workspace-overview-upcoming-events">
-      <View style={styles.header}>
-        <Text style={styles.title}>Upcoming Events</Text>
+    <View style={[styles.card, classic && styles.classicCard]} testID="workspace-overview-upcoming-events">
+      <View style={[styles.header, classic && styles.classicHeader]}>
+        {classic ? (
+          <AppText accessibilityRole="header" variant="sectionTitle" style={styles.classicTitle}>Upcoming Events</AppText>
+        ) : <Text style={styles.title}>Upcoming Events</Text>}
         <Pressable
           onPress={onViewCalendar}
           hitSlop={8}
@@ -88,25 +102,45 @@ export function WorkspaceOverviewUpcomingEvents({
         >
           <View style={styles.viewLink}>
             <Text style={styles.viewLinkText}>View calendar</Text>
-            <ArrowRight size={14} color={PURPLE} strokeWidth={2.4} />
+            {classic ? <ChevronRight size={12} color={PURPLE} strokeWidth={2.4} /> : <ArrowRight size={14} color={PURPLE} strokeWidth={2.4} />}
           </View>
         </Pressable>
       </View>
 
-      {upcoming.length === 0 ? (
-        <Text style={styles.empty}>No upcoming events yet.</Text>
+      {status !== "ready" ? (
+        <View style={styles.status} accessibilityLiveRegion="polite" testID={`workspace-overview-events-${status}`}>
+          {status === "loading" ? <ActivityIndicator size="small" color={palette.violet} accessible={false} /> : null}
+          <AppText variant="supporting" color={palette.inkSecondary} style={styles.classicTitle}>
+            {status === "loading" ? "Loading upcoming events…" : "Couldn’t load upcoming events."}
+          </AppText>
+        </View>
+      ) : upcoming.length === 0 ? classic ? (
+        <AppText variant="supporting" color={palette.inkSecondary} testID="workspace-overview-events-empty">
+          No upcoming events yet.
+        </AppText>
       ) : (
-        <ScrollView
-          style={scrollable ? { maxHeight: listMaxHeight } : undefined}
-          contentContainerStyle={styles.list}
-          showsVerticalScrollIndicator={scrollable}
-          nestedScrollEnabled
-          scrollEnabled={scrollable}
-          bounces={scrollable}
+        <View style={styles.emptyBlock} testID="workspace-overview-events-empty">
+          <Text style={styles.emptyTitle}>No upcoming events</Text>
+          <Text style={styles.empty}>
+            Schedule something for the team to see it here.
+          </Text>
+        </View>
+      ) : null}
+      {upcoming.length > 0 ? (
+        <List
+          {...(classic ? { style: styles.list } : {
+            style: scrollable ? { maxHeight: listMaxHeight } : undefined,
+            contentContainerStyle: styles.list,
+            showsVerticalScrollIndicator: scrollable,
+            nestedScrollEnabled: true,
+            scrollEnabled: scrollable,
+            bounces: scrollable,
+          })}
         >
           {upcoming.map((event, index) => {
             const accent = resolveCalendarEventColor(event);
             const isLast = index === upcoming.length - 1;
+            const badgeDate = classic ? eventCalendarDayRange(event).start.toISOString() : event.startDate;
             return (
               <Pressable
                 key={event.id}
@@ -123,10 +157,10 @@ export function WorkspaceOverviewUpcomingEvents({
                 <View style={styles.row}>
                   <View style={styles.dateBadge}>
                     <Text style={styles.dateDow}>
-                      {weekdayShort(event.startDate)}
+                      {weekdayShort(badgeDate)}
                     </Text>
                     <Text style={styles.dateDay}>
-                      {dayNumber(event.startDate)}
+                      {dayNumber(badgeDate)}
                     </Text>
                   </View>
                   <View style={[styles.accent, { backgroundColor: accent }]} />
@@ -145,8 +179,8 @@ export function WorkspaceOverviewUpcomingEvents({
               </Pressable>
             );
           })}
-        </ScrollView>
-      )}
+        </List>
+      ) : null}
     </View>
   );
 }
@@ -163,6 +197,10 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
     overflow: "hidden",
   },
+  classicCard: { borderColor: WS.cardBorder, paddingTop: 8, paddingBottom: 12 },
+  classicHeader: { minHeight: 32, marginBottom: 4, gap: 8 },
+  classicTitle: { flex: 1, minWidth: 0 },
+  status: { flexDirection: "row", alignItems: "center", gap: 8 },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -193,10 +231,19 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: PURPLE,
   },
-  empty: {
-    paddingVertical: 14,
+  emptyBlock: {
+    paddingVertical: 12,
+  },
+  emptyTitle: {
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 17,
+    fontWeight: "700",
+    color: "#111827",
+  },
+  empty: {
+    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: "500",
     color: "#6B7280",
   },

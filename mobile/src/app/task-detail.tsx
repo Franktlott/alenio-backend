@@ -29,6 +29,7 @@ import {
   RefreshCw,
   X,
   Check,
+  ChevronRight,
   Plus,
   Square,
   CheckSquare,
@@ -38,7 +39,6 @@ import {
   CalendarDays,
   Clock3,
   CheckCircle2,
-  ChevronRight,
   Lock,
   MapPin,
   FileText,
@@ -51,6 +51,7 @@ import { useSession } from "@/lib/auth/use-session";
 import { toast } from "burnt";
 import type { Task, Team, Subtask, SubtaskCompletion } from "@/lib/types";
 import { taskAttachments } from "@/lib/task-attachments";
+import { AttachmentFilesSection } from "@/components/AttachmentFileCard";
 import { MediaViewer } from "@/components/MediaViewer";
 import { OneOnOneAssociateFeedbackForm } from "@/components/OneOnOneAssociateFeedbackForm";
 import type { OneOnOneAssociateFeedbackContext } from "@/lib/one-on-one-feedback-api";
@@ -90,8 +91,13 @@ import {
 } from "@/lib/plan-access-copy";
 import { useSubscriptionStore } from "@/lib/state/subscription-store";
 import { TaskNotesSection } from "@/components/tasks/TaskNotesSection";
+import {
+  ScheduleKindIcon,
+  WorkspaceTaskKindIcon,
+} from "@/components/schedule/ScheduleKindIcon";
 import { AssigneeStack } from "@/components/workspace/AssigneeStack";
 import { AssigneesSheet } from "@/components/workspace/AssigneesSheet";
+import { TaskCompleteButton } from "@/components/workspace/TaskCompleteButton";
 import { UserAvatar } from "@/components/UserAvatar";
 import { CONTENT_MAX_WIDTH } from "@/lib/adaptive-layout";
 import { HEADER_BRAND_COLOR } from "@/lib/header-brand";
@@ -109,6 +115,11 @@ import {
 } from "@/lib/subtask-completion";
 import { StreakCelebrationModal } from "@/components/StreakCelebrationModal";
 import { colors, palette, tints } from "@/theme";
+
+/** Quieter than brand purple — accent ink, soft wash, solid CTA. */
+const DETAIL_ACCENT = "#5C5870";
+const DETAIL_ACCENT_SOFT = "#F0EFF3";
+const DETAIL_CTA = "#4A4660";
 
 function sameCalendarDay(a: Date | null, b: Date | null): boolean {
   if (!a && !b) return true;
@@ -958,18 +969,6 @@ export function TaskDetail({
     ? "Edit task"
     : "Task details";
 
-  const sheetSubtitle = (() => {
-    if (isEditMode) return "Make your changes, then save";
-    if (isReminder) return "Private reminder";
-    if (isCompleted) return "Completed";
-    if (displayedDueOverdue) return "Overdue";
-    if (task.priority === "urgent" || task.priority === "high") {
-      return `${task.priority.charAt(0).toUpperCase()}${task.priority.slice(1)} priority`;
-    }
-    if (displayedDueToday) return "Due today";
-    return undefined;
-  })();
-
   const headerRight =
     isEditMode ? (
       <TouchableOpacity
@@ -992,13 +991,13 @@ export function TaskDetail({
           borderRadius: 16,
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: colors.brandSoft,
+          backgroundColor: DETAIL_ACCENT_SOFT,
         }}
         testID={isReminder ? "reminder-options-button" : "task-options-button"}
       >
         <MoreHorizontal
           size={18}
-          color={colors.brand}
+          color={DETAIL_ACCENT}
           strokeWidth={2.1}
         />
       </TouchableOpacity>
@@ -1011,7 +1010,7 @@ export function TaskDetail({
         disabled={updateMutation.isPending}
         style={[
           alenioSheetStyles.primaryButton,
-          { backgroundColor: colors.brand },
+          { backgroundColor: DETAIL_CTA },
           updateMutation.isPending ? alenioSheetStyles.primaryButtonDisabled : null,
         ]}
         testID="save-edit-button"
@@ -1042,30 +1041,11 @@ export function TaskDetail({
       ) : null}
     </View>
   ) : !showFocusedFeedbackTask && canComplete && access.canWrite ? (
-    <TouchableOpacity
+    <TaskCompleteButton
       onPress={handleMarkComplete}
-      disabled={updateMutation.isPending}
-      style={[
-        alenioSheetStyles.primaryButton,
-        {
-          backgroundColor: colors.brand,
-          flexDirection: "row",
-          gap: 8,
-        },
-        updateMutation.isPending ? alenioSheetStyles.primaryButtonDisabled : null,
-      ]}
+      loading={updateMutation.isPending}
       testID="mark-complete-button"
-      accessibilityRole="button"
-    >
-      {updateMutation.isPending ? (
-        <ActivityIndicator color="#FFFFFF" />
-      ) : (
-        <>
-          <Check size={17} color="#FFFFFF" strokeWidth={2.5} />
-          <Text style={alenioSheetStyles.primaryButtonText}>Mark complete</Text>
-        </>
-      )}
-    </TouchableOpacity>
+    />
   ) : !showFocusedFeedbackTask && canComplete && !access.canWrite ? (
     <View
       style={styles.readOnlyCompleteCard}
@@ -1085,7 +1065,7 @@ export function TaskDetail({
           onPress={() => router.push(workspacePlanHref(teamId))}
           style={[
             alenioSheetStyles.primaryButton,
-            { backgroundColor: colors.brand, marginTop: 12 },
+            { backgroundColor: DETAIL_CTA, marginTop: 12 },
           ]}
           testID="task-complete-choose-plan"
           accessibilityRole="button"
@@ -1098,39 +1078,46 @@ export function TaskDetail({
 
   const body = (
     <>
-        {!showFocusedFeedbackTask && isReminder ? (
-          <Text
-            style={{
-              marginTop: 18,
-              marginBottom: 7,
-              fontSize: 10,
-              fontWeight: "700",
-              color: colors.brand,
-              letterSpacing: 0.45,
-            }}
-          >
-            REMINDER
-          </Text>
-        ) : null}
-
         {/* Keep the navigation header stable; the task title belongs to the content. */}
         {!showFocusedFeedbackTask && !isEditMode ? (
           <View style={{ marginTop: 20, marginBottom: isReminder ? 7 : 12 }}>
-            {!isReminder ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 7,
+                marginBottom: 7,
+              }}
+            >
+              {isLocation ? (
+                <WorkspaceTaskKindIcon size={14} color={DETAIL_ACCENT} />
+              ) : (
+                <ScheduleKindIcon
+                  kind={isReminder ? "reminder" : "task"}
+                  size={14}
+                  color={DETAIL_ACCENT}
+                />
+              )}
               <Text
                 style={{
-                  marginBottom: 7,
+                  flex: 1,
                   fontSize: 10,
                   fontWeight: "800",
-                  color: colors.brand,
+                  color: DETAIL_ACCENT,
                   letterSpacing: 0.75,
                 }}
               >
-                {isLocation ? "LOCATION TASK" : "WORKSPACE TASK"} ·{" "}
-                {task.priority.toUpperCase()} PRIORITY
+                {isReminder
+                  ? "REMINDER"
+                  : isLocation
+                    ? "WORKSPACE TASK"
+                    : "ASSIGNED TASK"}
+                {!isReminder
+                  ? ` · ${task.priority.toUpperCase()} PRIORITY`
+                  : ""}
                 {task.recurrenceRule ? " · RECURRING" : ""}
               </Text>
-            ) : null}
+            </View>
             <Text
               style={{
                 fontSize: 25,
@@ -1156,7 +1143,7 @@ export function TaskDetail({
                 fontWeight: "700",
                 color: palette.ink,
                 borderBottomWidth: 1,
-                borderBottomColor: colors.brand,
+                borderBottomColor: DETAIL_ACCENT,
                 paddingBottom: 4,
               }}
               placeholder="Task title"
@@ -1506,12 +1493,12 @@ export function TaskDetail({
                     borderRadius: 9,
                     alignItems: "center",
                     justifyContent: "center",
-                    backgroundColor: colors.brandSoft,
+                    backgroundColor: DETAIL_ACCENT_SOFT,
                   }}
                 >
                   <Clock3
                     size={15}
-                    color={displayedDueOverdue ? colors.error : colors.brand}
+                    color={displayedDueOverdue ? colors.error : DETAIL_ACCENT}
                     strokeWidth={2.1}
                   />
                 </View>
@@ -1572,12 +1559,12 @@ export function TaskDetail({
                     borderRadius: 9,
                     alignItems: "center",
                     justifyContent: "center",
-                    backgroundColor: colors.brandSoft,
+                    backgroundColor: DETAIL_ACCENT_SOFT,
                   }}
                 >
                   <CalendarDays
                     size={15}
-                    color={colors.brand}
+                    color={DETAIL_ACCENT}
                     strokeWidth={2.1}
                   />
                 </View>
@@ -1971,7 +1958,7 @@ export function TaskDetail({
               borderColor: "#EEF2FF",
             }}
           >
-            <ActivityIndicator color="#7C3AED" />
+            <ActivityIndicator color={DETAIL_CTA} />
             <Text style={{ fontSize: 14, fontWeight: "600", color: "#64748B" }}>
               Loading your follow-up…
             </Text>
@@ -2004,7 +1991,7 @@ export function TaskDetail({
               onPress={() => setFeedbackRetryTick((tick) => tick + 1)}
               style={{
                 alignSelf: "flex-start",
-                backgroundColor: "#7C3AED",
+                backgroundColor: DETAIL_CTA,
                 borderRadius: 12,
                 paddingVertical: 12,
                 paddingHorizontal: 16,
@@ -2046,7 +2033,7 @@ export function TaskDetail({
               style={{
                 alignSelf: "flex-start",
                 marginTop: 4,
-                backgroundColor: "#7C3AED",
+                backgroundColor: DETAIL_CTA,
                 borderRadius: 12,
                 paddingVertical: 12,
                 paddingHorizontal: 16,
@@ -2072,143 +2059,18 @@ export function TaskDetail({
 
         {/* Attachments: up to 3 photos, or one PDF */}
         {attachmentFiles.length > 0 ? (
-          <View style={{ marginBottom: 18 }} testID="task-attachments">
-            <Text
-              style={{
-                fontSize: 11,
-                fontWeight: "700",
-                color: palette.inkSecondary,
-                letterSpacing: 0.5,
-                textTransform: "uppercase",
-                marginBottom: 8,
-                paddingHorizontal: 2,
+          <View style={{ marginBottom: 18 }}>
+            <AttachmentFilesSection
+              files={attachmentFiles}
+              onPressFile={(file) => {
+                if (file.type === "image") {
+                  setPreviewImageUrl(file.url);
+                  return;
+                }
+                void Linking.openURL(file.url);
               }}
-            >
-              {attachmentFiles.some((file) => file.type === "pdf")
-                ? "Attached document"
-                : attachmentFiles.length === 1
-                  ? "Attached photo"
-                  : "Attached photos"}
-            </Text>
-            {attachmentFiles.some((file) => file.type === "pdf")
-              ? attachmentFiles.map((file, index) =>
-                  file.type === "pdf" ? (
-                    <Pressable
-                      key={`${file.url}-${index}`}
-                      onPress={() => {
-                        void Linking.openURL(file.url);
-                      }}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 14,
-                        paddingVertical: 14,
-                        paddingHorizontal: 14,
-                        borderRadius: 16,
-                        borderWidth: 1.5,
-                        borderColor: "#C4B5FD",
-                        backgroundColor: "#F5F3FF",
-                      }}
-                      accessibilityRole="link"
-                      accessibilityLabel={`Open document ${file.name ?? "PDF"}`}
-                      testID="task-attachment-pdf"
-                    >
-                      <View
-                        style={{
-                          width: 52,
-                          height: 52,
-                          borderRadius: 14,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          backgroundColor: "#FFFFFF",
-                          borderWidth: 1,
-                          borderColor: "#DDD6FE",
-                        }}
-                      >
-                        <FileText size={24} color="#5B3FF0" strokeWidth={2.2} />
-                      </View>
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <View
-                          style={{
-                            alignSelf: "flex-start",
-                            paddingHorizontal: 7,
-                            paddingVertical: 2,
-                            borderRadius: 999,
-                            backgroundColor: "#5B3FF0",
-                            marginBottom: 5,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 10,
-                              fontWeight: "800",
-                              color: "#FFFFFF",
-                              letterSpacing: 0.4,
-                            }}
-                          >
-                            PDF
-                          </Text>
-                        </View>
-                        <Text
-                          style={{
-                            fontSize: 15,
-                            fontWeight: "700",
-                            color: palette.ink,
-                          }}
-                          numberOfLines={2}
-                        >
-                          {file.name?.trim() || "Document"}
-                        </Text>
-                        <Text
-                          style={{
-                            marginTop: 3,
-                            fontSize: 12,
-                            fontWeight: "600",
-                            color: "#5B3FF0",
-                          }}
-                        >
-                          Tap to open
-                        </Text>
-                      </View>
-                      <ChevronRight size={18} color="#5B3FF0" strokeWidth={2.4} />
-                    </Pressable>
-                  ) : null,
-                )
-              : (
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      gap: 8,
-                    }}
-                  >
-                    {attachmentFiles.map((file, index) => {
-                      const count = attachmentFiles.length;
-                      return (
-                        <Pressable
-                          key={`${file.url}-${index}`}
-                          onPress={() => setPreviewImageUrl(file.url)}
-                          style={{
-                            width: count === 1 ? "100%" : "31.5%",
-                            aspectRatio: count === 1 ? 4 / 3 : 1,
-                            borderRadius: 12,
-                            overflow: "hidden",
-                            backgroundColor: "#F1F5F9",
-                          }}
-                          accessibilityRole="imagebutton"
-                          accessibilityLabel="View photo larger"
-                          testID={`task-attachment-image-${index}`}
-                        >
-                          <Image
-                            source={{ uri: file.url }}
-                            style={{ width: "100%", height: "100%" }}
-                            resizeMode="cover"
-                          />
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                )}
+              testID="task-attachments"
+            />
           </View>
         ) : null}
 
@@ -2550,14 +2412,14 @@ export function TaskDetail({
                         {createSubtaskMutation.isPending ? (
                           <ActivityIndicator
                             size="small"
-                            color={colors.brand}
+                            color={DETAIL_ACCENT}
                           />
                         ) : (
                           <Plus
                             size={18}
                             color={
                               newSubtaskTitle.trim()
-                                ? colors.brand
+                                ? DETAIL_ACCENT
                                 : colors.textMuted
                             }
                           />
@@ -2579,12 +2441,12 @@ export function TaskDetail({
                       }}
                       testID="show-add-subtask-button"
                     >
-                      <Plus size={17} color={colors.brand} strokeWidth={2.3} />
+                      <Plus size={17} color={DETAIL_ACCENT} strokeWidth={2.3} />
                       <Text
                         style={{
                           fontSize: 14,
                           fontWeight: "700",
-                          color: colors.brand,
+                          color: DETAIL_ACCENT,
                         }}
                       >
                         Add subtask
@@ -2628,7 +2490,7 @@ export function TaskDetail({
                   borderRadius: 12,
                   alignItems: "center",
                   justifyContent: "center",
-                  backgroundColor: "#F0EFFF",
+                  backgroundColor: DETAIL_ACCENT_SOFT,
                 }}
               >
                 <MapPin size={16} color="#635BDB" strokeWidth={2.2} />
@@ -2660,7 +2522,7 @@ export function TaskDetail({
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                justifyContent: "space-between",
+                gap: 10,
                 marginBottom: 8,
                 paddingHorizontal: 2,
               }}
@@ -2685,12 +2547,12 @@ export function TaskDetail({
                     style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
                     testID="joint-task-indicator"
                   >
-                    <Handshake size={13} color={colors.brand} strokeWidth={2.2} />
+                    <Handshake size={13} color={DETAIL_ACCENT} strokeWidth={2.2} />
                     <Text
                       style={{
                         fontSize: 10,
                         fontWeight: "800",
-                        color: colors.brand,
+                        color: DETAIL_ACCENT,
                         letterSpacing: 0.4,
                       }}
                     >
@@ -2709,7 +2571,7 @@ export function TaskDetail({
                     style={{
                       fontSize: 13,
                       fontWeight: "700",
-                      color: colors.brand,
+                      color: DETAIL_ACCENT,
                     }}
                   >
                     Manage
@@ -2797,7 +2659,7 @@ export function TaskDetail({
             currentUserId={currentUserId}
             canWrite={
               access.canWrite &&
-              (isCreator || isSelfAssigned || isOwnerOrLeader)
+              (isLocation || isCreator || isSelfAssigned || isOwnerOrLeader)
             }
             canModerate={isCreator || isOwnerOrLeader}
           />
@@ -3724,38 +3586,9 @@ export function TaskDetail({
     </>
   );
 
-  if (!embedded) {
-    return (
-      <>
-        <View
-          testID="task-detail-screen"
-          style={{ flex: 1 }}
-          onLayout={(event) => setPaneWidth(event.nativeEvent.layout.width)}
-        >
-          <AlenioBottomSheet
-            asScreen
-            title={sheetTitle}
-            subtitle={sheetSubtitle}
-            onClose={close}
-            showCloseButton
-            showScrollIndicator
-            showMoreIndicator
-            bodyHeightRatio={0.82}
-            headerRight={headerRight}
-            footer={footerNode}
-            testID="task-detail-sheet"
-          >
-            {body}
-          </AlenioBottomSheet>
-        </View>
-        {overlays}
-      </>
-    );
-  }
-
   return (
     <SafeAreaView
-      edges={[]}
+      edges={embedded ? [] : ["top"]}
       testID="task-detail-screen"
       style={{ flex: 1, backgroundColor: "#FFFFFF" }}
       onLayout={(event) => setPaneWidth(event.nativeEvent.layout.width)}

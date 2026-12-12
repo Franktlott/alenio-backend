@@ -5,6 +5,7 @@ import {
   dayHasDotActivity,
   dayHasVisibleActivity,
   dedupeDatedTasksAgainstEvents,
+  partitionCalendarTasks,
   sundayMonthWeeks,
 } from "./calendar-month-view";
 import type { CalendarEvent, Task } from "./types";
@@ -45,9 +46,18 @@ describe("sundayMonthWeeks", () => {
     expect(sundayMonthWeeks(2026, 8)).toHaveLength(5);
   });
 
-  test("uses six weeks when the month spills into a sixth row", () => {
-    // May 2021 starts on Saturday.
-    expect(sundayMonthWeeks(2021, 4)).toHaveLength(6);
+  test("stays at five rows when the month would spill into a sixth", () => {
+    // May 2021 starts on Saturday; January 2027 starts on Friday.
+    for (const [year, month] of [
+      [2021, 4],
+      [2027, 0],
+    ] as const) {
+      const weeks = sundayMonthWeeks(year, month);
+      expect(weeks).toHaveLength(5);
+      for (const week of weeks) {
+        expect(week).toHaveLength(7);
+      }
+    }
   });
 
   test("keeps seven equal columns in every row", () => {
@@ -61,6 +71,63 @@ describe("datedItemLocalIso", () => {
   test("keeps UTC midnight date-only values on the stated calendar day", () => {
     expect(datedItemLocalIso("2026-09-12T00:00:00.000Z")).toBe("2026-09-12");
     expect(datedItemLocalIso("2026-09-12")).toBe("2026-09-12");
+  });
+});
+
+describe("calendar task sections", () => {
+  const today = "2026-09-12";
+  const now = new Date(`${today}T12:00:00`);
+  const occurrence = (id: string, dueDate: string, extra: Partial<Task> = {}) =>
+    task({ id, title: "Shift prep", dueDate, recurrenceSeriesId: "series", ...extra });
+
+  test("partitions visible occurrences once, oldest first, with date-only items due through today", () => {
+    const earlier = occurrence("earlier", `${today}T11:30:00`, { kind: "reminder" });
+    const first = occurrence("first", "2026-09-10T17:00:00");
+    const second = occurrence("second", "2026-09-11", { kind: "location_task" });
+    const dateOnly = occurrence("date-only", `${today}T00:00:00.000Z`);
+    const later = occurrence("later", `${today}T14:00:00`);
+    const completed = occurrence("completed", `${today}T09:00:00`, { status: "done" });
+    const archived = occurrence("dismissed", `${today}T09:00:00`, { archivedAt: now.toISOString() });
+    const result = partitionCalendarTasks(
+      [later, earlier, second, first, dateOnly, earlier, completed, archived],
+      today,
+      now,
+    );
+    expect(result.overdue).toEqual([first, second, earlier]);
+    expect(result.agenda.map(({ id }) => id)).toEqual(["date-only", "completed", "later"]);
+    expect(earlier.dueDate).toBe(`${today}T11:30:00`);
+  });
+
+  test("past and future selections only retain their scheduled occurrences", () => {
+    const past = occurrence("past", "2026-09-11T18:00:00");
+    const future = occurrence("future", "2026-09-13T08:00:00");
+    expect(partitionCalendarTasks([past, future], "2026-09-11", now)).toEqual({ overdue: [], agenda: [past] });
+    expect(partitionCalendarTasks([past, future], "2026-09-13", now)).toEqual({ overdue: [], agenda: [future] });
+  });
+
+  test("completion, deletion and rescheduling move only the affected occurrence", () => {
+    const previous = occurrence("previous", "2026-09-11T08:00:00");
+    const active = occurrence("active", `${today}T10:00:00`);
+    expect(partitionCalendarTasks([previous, active], today, now).overdue).toEqual([previous, active]);
+    const complete = { ...active, status: "done" as const };
+    expect(partitionCalendarTasks([previous, complete], today, now)).toEqual({ overdue: [previous], agenda: [complete] });
+    const moved = { ...active, dueDate: `${today}T13:00:00` };
+    expect(partitionCalendarTasks([moved], today, now)).toEqual({ overdue: [], agenda: [moved] });
+    const movedToTomorrow = { ...active, dueDate: "2026-09-13T13:00:00" };
+    expect(partitionCalendarTasks([movedToTomorrow], today, now)).toEqual({ overdue: [], agenda: [] });
+    expect(partitionCalendarTasks([movedToTomorrow], "2026-09-13", now)).toEqual({
+      overdue: [],
+      agenda: [movedToTomorrow],
+    });
+  });
+
+  test("uses the saved instant for timed deadlines and waits until midnight for end-of-day deadlines", () => {
+    const imminent = occurrence("imminent", now.toISOString());
+    const endOfDay = occurrence("end", `${today}T23:59:59`);
+    expect(partitionCalendarTasks([imminent], today, now).overdue).toEqual([]);
+    expect(partitionCalendarTasks([imminent], today, new Date(now.getTime() + 1)).overdue).toEqual([imminent]);
+    expect(partitionCalendarTasks([endOfDay], today, new Date(`${today}T23:59:59.999`)).overdue).toEqual([]);
+    expect(partitionCalendarTasks([endOfDay], "2026-09-13", new Date("2026-09-13T00:00:00")).overdue).toEqual([endOfDay]);
   });
 });
 

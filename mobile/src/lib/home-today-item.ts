@@ -1,23 +1,36 @@
+import type { ComponentType } from "react";
 import {
   CalendarDays,
+  Gift,
   SquareCheckBig,
-  Users,
   Video,
-  type LucideIcon,
 } from "lucide-react-native";
 import { router } from "expo-router";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
+import { CALENDAR_EVENT_COLORS } from "@/lib/calendar-event-colors";
 import type { HomeTodayItem, HomeTodayItemType, TaskPriority } from "@/lib/types";
+
+type TodayItemIcon = ComponentType<{
+  size?: number;
+  color?: string;
+  strokeWidth?: number;
+}>;
 
 export const TODAY_ITEM_PRESENTATION: Record<
   HomeTodayItemType,
-  { label: string; Icon: LucideIcon; color: string; surface: string }
+  { label: string; Icon: TodayItemIcon; color: string; surface: string }
 > = {
   task: { label: "Task", Icon: SquareCheckBig, color: "#6d28d9", surface: "#EFE9FF" },
   reminder: { label: "Task", Icon: SquareCheckBig, color: "#6d28d9", surface: "#EFE9FF" },
-  event: { label: "Event", Icon: CalendarDays, color: "#167C63", surface: "#EAF8F3" },
+  event: { label: "Event", Icon: CalendarDays, color: "#2563EB", surface: "#EAF1FE" },
   meeting: { label: "Meeting", Icon: Video, color: "#7550D9", surface: "#F1EDFF" },
-  check_in: { label: "Check-in", Icon: Users, color: "#23789B", surface: "#EAF7FB" },
-  holiday: { label: "Holiday", Icon: CalendarDays, color: "#A87312", surface: "#FFF7E5" },
+  check_in: {
+    label: "Check-in",
+    Icon: CheckInIcon,
+    color: CALENDAR_EVENT_COLORS.checkIn,
+    surface: "#ECFDF5",
+  },
+  holiday: { label: "Holiday", Icon: Gift, color: "#EF4444", surface: "#FEF2F2" },
   external: { label: "Outlook", Icon: CalendarDays, color: "#2563A9", surface: "#EAF2FC" },
 };
 

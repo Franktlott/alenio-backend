@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -12,6 +11,7 @@ import {
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  CalendarDays,
   Camera,
   Check,
   ChevronRight,
@@ -24,7 +24,6 @@ import {
   Pencil,
   ShieldCheck,
   Target,
-  Trash2,
   Users,
   X,
 } from "lucide-react-native";
@@ -32,6 +31,8 @@ import * as ImagePicker from "expo-image-picker";
 import { toast } from "burnt";
 import { api, ApiError } from "@/lib/api/api";
 import { uploadFile } from "@/lib/upload";
+import { pickWorkspaceCoverPhoto } from "@/lib/workspace-cover";
+import type { PickedFile } from "@/lib/file-picker";
 import { useSession } from "@/lib/auth/use-session";
 import { useTeamStore } from "@/lib/state/team-store";
 import type { Team } from "@/lib/types";
@@ -48,11 +49,9 @@ import {
 import { workspaceManagementCapabilities } from "@/lib/workspace-management";
 import {
   AlenioBottomSheet,
-  AlenioSheetOption,
   alenioSheetStyles,
 } from "@/components/AlenioBottomSheet";
-
-const ALENIO_ICON = require("../assets/alenio-icon.png");
+import { WorkspacePhotoDialog } from "@/components/workspace/WorkspacePhotoDialog";
 import { BillingPortalWebViewModal } from "@/components/BillingPortalWebViewModal";
 import {
   AlenioList,
@@ -67,6 +66,7 @@ import {
 import { postBillingPortal } from "@/lib/account-hub-api";
 import { isPlayCheckoutCanceled } from "@/lib/play-external-links";
 import { formatTimeZoneLabel, resolveTimeZone } from "@/lib/timezone";
+import { formatWorkspaceWeekStartsOnLabel } from "@/lib/workspace-week-start";
 
 type JoinRequestItem = {
   id: string;
@@ -237,13 +237,12 @@ export default function WorkspaceSettingsScreen() {
 
   const updateMutation = useMutation({
     mutationFn: (data: {
-      name: string;
-      image: string | null;
-      location?: string | null;
-      timezone?: string;
+      name?: string;
+      image?: string | null;
     }) =>
       api.patch<Team>(`/api/teams/${teamId}`, data),
-    onSuccess: (updated) => {
+    onSuccess: (updated, changes) => {
+      if (changes.image !== undefined) setImage(updated.image ?? null);
       void queryClient.invalidateQueries({ queryKey: ["teams"] });
       void queryClient.invalidateQueries({ queryKey: ["team", updated.id] });
       void queryClient.invalidateQueries({ queryKey: ["dms"] });
@@ -255,6 +254,44 @@ export default function WorkspaceSettingsScreen() {
       toast({ title: "Failed to update workspace", preset: "error" });
     },
   });
+  const photoBusy = uploadingImage || (updateMutation.isPending && updateMutation.variables?.image !== undefined);
+
+  const coverMutation = useMutation({
+    mutationFn: async ({ workspaceId, photo }: { workspaceId: string; photo: PickedFile | null }) => {
+      // Cover photos use their own upload, separate from workspace avatars.
+      const coverImage = photo ? (await uploadFile(photo.uri, photo.filename, photo.mimeType)).url : null;
+      return api.patch<Team>(`/api/teams/${workspaceId}`, { coverImage });
+    },
+    onSuccess: async (updated) => {
+      const teamKey = ["team", updated.id];
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: teamKey, exact: true }),
+        queryClient.cancelQueries({ queryKey: ["teams"], exact: true }),
+      ]);
+      queryClient.setQueryData<Team>(teamKey, (previous) =>
+        previous ? { ...previous, coverImage: updated.coverImage } : previous,
+      );
+      queryClient.setQueryData<Team[]>(["teams"], (previous) =>
+        previous?.map((row) => row.id === updated.id ? { ...row, coverImage: updated.coverImage } : row),
+      );
+      void queryClient.invalidateQueries({ queryKey: teamKey });
+      void queryClient.invalidateQueries({ queryKey: ["teams"] });
+      toast({ title: updated.coverImage ? "Workspace cover updated" : "Alenio Signature Cover restored", preset: "done" });
+    },
+    onError: (error) => {
+      toast({ title: "Couldn’t save the workspace cover", message: error instanceof Error ? error.message : undefined, preset: "error" });
+    },
+  });
+
+  const chooseCover = async () => {
+    if (!canManage || !teamId || coverMutation.isPending) return;
+    try {
+      const photo = await pickWorkspaceCoverPhoto();
+      if (photo) coverMutation.mutate({ workspaceId: teamId, photo });
+    } catch (error) {
+      toast({ title: "Couldn’t open that cover photo", message: error instanceof Error ? error.message : undefined, preset: "error" });
+    }
+  };
 
   const approveMutation = useMutation({
     mutationFn: (requestId: string) =>
@@ -281,25 +318,22 @@ export default function WorkspaceSettingsScreen() {
 
   const choosePhotoFromLibrary = async () => {
     if (!canEditIdentity || !teamId) return;
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
-    });
-    if (result.canceled || !result.assets[0]) return;
-
     setUploadingImage(true);
-    let uploadedUrl: string | null = null;
     try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+      if (result.canceled || !result.assets[0]) return;
       const uploaded = await uploadFile(
         result.assets[0].uri,
         "team-photo.jpg",
         "image/jpeg",
         { purpose: "team", teamId },
       );
-      uploadedUrl = uploaded.url;
-      setImage(uploadedUrl);
+      updateMutation.mutate({ image: uploaded.url });
     } catch (error) {
       toast({
         title: "Failed to upload photo",
@@ -309,24 +343,15 @@ export default function WorkspaceSettingsScreen() {
     } finally {
       setUploadingImage(false);
     }
-    if (!uploadedUrl) return;
-    updateMutation.mutate({
-      name: team?.name ?? name.trim(),
-      image: uploadedUrl,
-    });
   };
 
   const removePhoto = () => {
     if (!canEditIdentity || !teamId) return;
-    setImage(null);
-    updateMutation.mutate({
-      name: team?.name ?? name.trim(),
-      image: null,
-    });
+    updateMutation.mutate({ image: null });
   };
 
   const pickPhoto = () => {
-    if (!canEditIdentity || !teamId || uploadingImage) return;
+    if (!canEditIdentity || !teamId || photoBusy) return;
     setPhotoPickerOpen(true);
   };
 
@@ -334,10 +359,7 @@ export default function WorkspaceSettingsScreen() {
 
   const saveName = () => {
     if (!canEditIdentity || !name.trim() || name.trim() === team?.name) return;
-    updateMutation.mutate({
-      name: name.trim(),
-      image: team?.image ?? image,
-    });
+    updateMutation.mutate({ name: name.trim() });
   };
 
   if (!teamId) {
@@ -428,68 +450,18 @@ export default function WorkspaceSettingsScreen() {
       </View>
     </Pressable>
   ) : photoPickerOpen ? (
-    <Pressable style={StyleSheet.absoluteFill} onPress={closePhotoPicker}>
-      <View style={styles.overlayBackdrop}>
-        <Pressable
-          onPress={(e) => e.stopPropagation()}
-          style={styles.overlayCard}
-          testID="workspace-photo-picker"
-        >
-          <View style={styles.photoPickerHeader}>
-            <Image
-              source={ALENIO_ICON}
-              style={styles.photoPickerLogo}
-              resizeMode="contain"
-              accessibilityIgnoresInvertColors
-            />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.overlayTitle}>Workspace photo</Text>
-              <Text style={styles.overlaySubtitle}>
-                {hasWorkspacePhoto
-                  ? "Update or remove the photo used in Chat and Workspace."
-                  : "Add a photo used in Chat and Workspace."}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.photoPickerOptions}>
-            <AlenioSheetOption
-              icon={<ImagePlus size={16} color="#FFFFFF" strokeWidth={2.2} />}
-              iconColor="#7C3AED"
-              tint="purple"
-              title={hasWorkspacePhoto ? "Change photo" : "Add photo"}
-              subtitle="Choose from your library"
-              onPress={() => {
-                closePhotoPicker();
-                void choosePhotoFromLibrary();
-              }}
-              testID="workspace-photo-change"
-            />
-            {hasWorkspacePhoto ? (
-              <AlenioSheetOption
-                icon={<Trash2 size={16} color="#FFFFFF" strokeWidth={2.2} />}
-                destructive
-                title="Remove photo"
-                subtitle="Use the default workspace mark"
-                onPress={() => {
-                  closePhotoPicker();
-                  removePhoto();
-                }}
-                testID="workspace-photo-remove"
-              />
-            ) : null}
-          </View>
-          <Button
-            variant="secondary"
-            size="md"
-            fullWidth
-            label="Cancel"
-            onPress={closePhotoPicker}
-            style={{ marginTop: 12 }}
-            testID="workspace-photo-cancel"
-          />
-        </Pressable>
-      </View>
-    </Pressable>
+    <WorkspacePhotoDialog
+      hasPhoto={hasWorkspacePhoto}
+      onClose={closePhotoPicker}
+      onChoose={() => {
+        closePhotoPicker();
+        void choosePhotoFromLibrary();
+      }}
+      onRemove={() => {
+        closePhotoPicker();
+        removePhoto();
+      }}
+    />
   ) : paidFeatureCallout !== null ? (
     <Pressable
       style={StyleSheet.absoluteFill}
@@ -565,7 +537,7 @@ export default function WorkspaceSettingsScreen() {
               <View style={styles.heroRow}>
                 <Pressable
                   onPress={pickPhoto}
-                  disabled={!canEditIdentity || uploadingImage}
+                  disabled={!canEditIdentity || photoBusy}
                   style={styles.heroPhoto}
                   accessibilityRole={canEditIdentity ? "button" : undefined}
                   accessibilityLabel={
@@ -573,7 +545,7 @@ export default function WorkspaceSettingsScreen() {
                   }
                   testID="workspace-settings-hero-photo"
                 >
-                  {uploadingImage ? (
+                  {photoBusy ? (
                     <View style={styles.heroPhotoLoading}>
                       <ActivityIndicator size="small" color={palette.violet} />
                     </View>
@@ -584,7 +556,7 @@ export default function WorkspaceSettingsScreen() {
                       radius={14}
                     />
                   )}
-                  {canEditIdentity && !uploadingImage ? (
+                  {canEditIdentity && !photoBusy ? (
                     <View
                       style={styles.heroPhotoBadge}
                       pointerEvents="none"
@@ -649,6 +621,30 @@ export default function WorkspaceSettingsScreen() {
                 ) : null}
               </View>
             </Card>
+
+            {isLeader ? (
+              <View style={styles.sectionBlock}>
+                <SectionHeader label="Workspace cover" />
+                <AlenioList>
+                  <AlenioListRow
+                    leading={<IconTile tint="lavender"><ImagePlus size={16} color={tintInk("lavender")} /></IconTile>}
+                    title={team.coverImage?.trim() ? "Change cover" : "Upload custom cover"}
+                    subtitle={team.coverImage?.trim() ? "Custom cover" : "Alenio Signature Cover"}
+                    onPress={canManage && !coverMutation.isPending ? () => void chooseCover() : undefined}
+                    chevron={canManage && !coverMutation.isPending}
+                    trailing={coverMutation.isPending ? <ActivityIndicator size="small" color={palette.violet} /> : undefined}
+                    testID="workspace-settings-upload-cover"
+                  />
+                  {canManage && team.coverImage?.trim() ? (
+                    <AlenioListRow
+                      title="Reset to Alenio Signature Cover"
+                      onPress={!coverMutation.isPending ? () => coverMutation.mutate({ workspaceId: teamId, photo: null }) : undefined}
+                      testID="workspace-settings-reset-cover"
+                    />
+                  ) : null}
+                </AlenioList>
+              </View>
+            ) : null}
 
             {canManage && joinRequests.length > 0 ? (
               <View style={styles.sectionBlock}>
@@ -892,6 +888,35 @@ export default function WorkspaceSettingsScreen() {
                 <AlenioListRow
                   leading={
                     <IconTile tint="lavender">
+                      <CalendarDays
+                        size={16}
+                        color={tintInk("lavender")}
+                        strokeWidth={2.1}
+                      />
+                    </IconTile>
+                  }
+                  title="First day of the week"
+                  subtitle={formatWorkspaceWeekStartsOnLabel(team.weekStartsOn)}
+                  onPress={
+                    isOwner && access.canWrite
+                      ? () =>
+                          router.push({
+                            pathname: "/workspace-week-start",
+                            params: { teamId },
+                          })
+                      : undefined
+                  }
+                  chevron={isOwner && access.canWrite}
+                  style={
+                    isOwner && access.canWrite
+                      ? undefined
+                      : styles.rowDisabled
+                  }
+                  testID="workspace-week-start-setting"
+                />
+                <AlenioListRow
+                  leading={
+                    <IconTile tint="lavender">
                       <Layers
                         size={16}
                         color={tintInk("lavender")}
@@ -981,20 +1006,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: "#64748B",
-  },
-  photoPickerHeader: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    marginBottom: 14,
-  },
-  photoPickerLogo: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-  },
-  photoPickerOptions: {
-    gap: 8,
   },
   heroRow: {
     flexDirection: "row",

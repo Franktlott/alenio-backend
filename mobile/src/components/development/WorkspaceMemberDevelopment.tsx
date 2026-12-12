@@ -3,8 +3,8 @@ import { ChevronLeft } from "lucide-react-native";
 import { DevelopmentPlanTab } from "@/components/DevelopmentPlanTab";
 import { OneOnOneHistoryTab } from "@/components/OneOnOneHistoryTab";
 import { UserAvatar } from "@/components/UserAvatar";
+import { SegmentedControl } from "@/components/ui";
 import { WS } from "@/components/workspace/workspace-ui";
-import { colors } from "@/theme";
 import type { TeamMember } from "@/lib/types";
 import type { WorkspaceDevelopmentSection } from "@/lib/workspace-development-navigation";
 
@@ -91,8 +91,8 @@ export function WorkspaceMemberDevelopment({
             user={member.user}
             size={30}
             radius={15}
-            backgroundColor="#EEEAFE"
-            textColor="#684BFF"
+            backgroundColor="#F1F5F9"
+            textColor="#334155"
             fontSize={10}
           />
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -114,54 +114,20 @@ export function WorkspaceMemberDevelopment({
         </View>
       ) : null}
 
-      <View
+      <SegmentedControl
+        options={SECTIONS}
+        value={section}
+        onChange={onSectionChange}
+        variant="quiet"
+        testID="member-development-section-toggle"
+        testIDPrefix="member-development"
         style={{
           marginHorizontal: WS.pageGutter,
           marginTop: onBack ? 4 : 8,
           marginBottom: 6,
           height: 38,
-          padding: 3,
-          flexDirection: "row",
-          alignItems: "stretch",
-          backgroundColor: "#FFFFFF",
-          borderWidth: 1,
-          borderColor: colors.borderStrong,
-          borderRadius: 12,
         }}
-        accessibilityRole="tablist"
-      >
-        {SECTIONS.map(({ key, label }) => {
-          const selected = section === key;
-          return (
-            <Pressable
-              key={key}
-              onPress={() => onSectionChange(key)}
-              style={{
-                flex: 1,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 9,
-                backgroundColor: selected ? colors.brand : "transparent",
-              }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              accessibilityLabel={label}
-              testID={`member-development-${key}`}
-            >
-              <Text
-                style={{
-                  fontSize: 13,
-                  lineHeight: 16,
-                  fontWeight: selected ? "700" : "600",
-                  color: selected ? "#FFFFFF" : colors.textSecondary,
-                }}
-              >
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      />
 
       <View
         style={{

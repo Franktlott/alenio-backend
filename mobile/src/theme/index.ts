@@ -11,5 +11,8 @@ export {
   elevation,
   premiumType,
   tones,
+  masterDetailSelection,
+  masterDetailSelectionFor,
+  MASTER_DETAIL_SELECTION_RAIL,
   type Tone,
 } from "./tokens";

@@ -256,6 +256,7 @@ export function SnapshotGoalsSheet({
 
 type DevelopmentProps = {
   visible: boolean;
+  overdueCheckInsOnly?: boolean;
   checkInItems: NeedsAttentionItem[];
   goalItems: GoalCoverageItem[];
   loading: boolean;
@@ -268,6 +269,7 @@ type DevelopmentProps = {
 
 export function SnapshotDevelopmentSheet({
   visible,
+  overdueCheckInsOnly = false,
   checkInItems,
   goalItems,
   loading,
@@ -287,7 +289,7 @@ export function SnapshotDevelopmentSheet({
       setMemberFilter("attention");
     }
   }, [visible]);
-  const goalsNeedingAttention = goalsRequired
+  const goalsNeedingAttention = goalsRequired && !overdueCheckInsOnly
     ? goalItems.filter((item) => !item.requirementMet)
     : [];
   const checkInsByMember = new Map(
@@ -316,7 +318,7 @@ export function SnapshotDevelopmentSheet({
       ),
     );
   const allGoalsByMember = new Map(
-    goalItems.map((item) => [item.member.userId, item]),
+    (overdueCheckInsOnly ? [] : goalItems).map((item) => [item.member.userId, item]),
   );
   const allRows = Array.from(
     new Set([...allGoalsByMember.keys(), ...checkInsByMember.keys()]),
@@ -339,7 +341,7 @@ export function SnapshotDevelopmentSheet({
     );
   const total = attentionRows.length;
   const visibleRows =
-    memberFilter === "attention" ? attentionRows : allRows;
+    overdueCheckInsOnly || memberFilter === "attention" ? attentionRows : allRows;
   const normalizedSearch = search.trim().toLowerCase();
   const filteredDevelopmentRows = normalizedSearch
     ? visibleRows.filter((row) =>
@@ -352,11 +354,13 @@ export function SnapshotDevelopmentSheet({
   return (
     <AlenioBottomSheet
       visible={visible}
-      title="Development Needs Attention"
+      title={overdueCheckInsOnly ? "Overdue check-ins" : "Development Needs Attention"}
       subtitle={
         loading
           ? "Loading development status…"
-          : `${total} need attention · ${allRows.length} ${
+          : overdueCheckInsOnly
+            ? `${total} ${total === 1 ? "member" : "members"} overdue`
+            : `${total} need attention · ${allRows.length} ${
               allRows.length === 1 ? "member" : "members"
             }`
       }
@@ -394,12 +398,14 @@ export function SnapshotDevelopmentSheet({
       ) : allRows.length === 0 ? (
         <AlenioSheetCard tint="slate" compact>
           <Text style={{ fontSize: 12, color: "#64748B", textAlign: "center" }}>
-            There are no eligible workspace members yet.
+            {overdueCheckInsOnly
+              ? "No overdue check-ins."
+              : "There are no eligible workspace members yet."}
           </Text>
         </AlenioSheetCard>
       ) : (
         <View>
-          <View
+          {!overdueCheckInsOnly ? <View
             style={{
               height: 38,
               marginBottom: 7,
@@ -477,7 +483,7 @@ export function SnapshotDevelopmentSheet({
                 </Pressable>
               );
             })}
-          </View>
+          </View> : null}
           <View
             style={{
               height: 34,

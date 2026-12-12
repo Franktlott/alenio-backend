@@ -69,6 +69,12 @@ try {
       ADD COLUMN IF NOT EXISTS "epochAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
   `);
   console.log("predeploy-additive-schema: HomeWorkspaceSettings cadence ready");
+
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE public."Team"
+      ADD COLUMN IF NOT EXISTS "weekStartsOn" INTEGER
+  `);
+  console.log("predeploy-additive-schema: Team.weekStartsOn ready");
 } catch (err) {
   console.error(
     "predeploy-additive-schema: patch failed, continuing deploy for startup fallback:",

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -21,9 +21,11 @@ import {
   taskNotesQueryKey,
   updateTaskNote,
 } from "@/lib/task-notes-api";
+import { invalidateTaskCaches } from "@/lib/invalidate-task-caches";
+import { syncTaskNoteCount } from "@/lib/sync-task-note-count";
 import type { TaskNote } from "@/lib/types";
 import { UserAvatar } from "@/components/UserAvatar";
-import { colors, palette } from "@/theme";
+import { palette } from "@/theme";
 
 type Props = {
   teamId: string;
@@ -75,8 +77,26 @@ export function TaskNotesSection({
     refetchOnWindowFocus: true,
   });
 
-  const refreshNotes = () =>
-    queryClient.invalidateQueries({ queryKey: taskNotesQueryKey(teamId, taskId) });
+  useEffect(() => {
+    if (!notesQuery.isSuccess || notesQuery.data == null) return;
+    syncTaskNoteCount(queryClient, teamId, taskId, notesQuery.data.length);
+  }, [
+    notesQuery.isSuccess,
+    notesQuery.data,
+    queryClient,
+    teamId,
+    taskId,
+  ]);
+
+  const refreshNotes = () => {
+    void queryClient.invalidateQueries({
+      queryKey: taskNotesQueryKey(teamId, taskId),
+    });
+    invalidateTaskCaches(queryClient, teamId);
+    void queryClient.invalidateQueries({
+      queryKey: ["task", taskId, teamId],
+    });
+  };
 
   const saveMutation = useMutation({
     mutationFn: () => {
@@ -86,7 +106,7 @@ export function TaskNotesSection({
         : createTaskNote(teamId, taskId, body);
     },
     onSuccess: () => {
-      void refreshNotes();
+      refreshNotes();
       setComposerOpen(false);
       setEditingNote(null);
       setDraft("");
@@ -97,7 +117,7 @@ export function TaskNotesSection({
   const deleteMutation = useMutation({
     mutationFn: (noteId: string) => deleteTaskNote(teamId, taskId, noteId),
     onSuccess: () => {
-      void refreshNotes();
+      refreshNotes();
       setDeleteTarget(null);
     },
     onError: (error: Error) => toast({ title: error.message, preset: "error" }),
@@ -157,8 +177,8 @@ export function TaskNotesSection({
             testID="add-task-note-button"
             hitSlop={8}
           >
-            <Plus size={13} color={colors.brand} strokeWidth={2.5} />
-            <Text style={{ fontSize: 13, fontWeight: "700", color: colors.brand }}>
+            <Plus size={13} color="#5C5870" strokeWidth={2.5} />
+            <Text style={{ fontSize: 13, fontWeight: "700", color: "#5C5870" }}>
               Add note
             </Text>
           </Pressable>
@@ -168,7 +188,7 @@ export function TaskNotesSection({
       {notesQuery.isLoading ? (
         <View testID="task-notes-loading">
           <AlenioSheetCard tint="slate" style={{ paddingVertical: 20, alignItems: "center" }}>
-            <ActivityIndicator size="small" color={colors.brand} />
+            <ActivityIndicator size="small" color="#5C5870" />
           </AlenioSheetCard>
         </View>
       ) : notesQuery.isError ? (
@@ -193,10 +213,10 @@ export function TaskNotesSection({
               borderRadius: 11,
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: colors.brandSoft,
+              backgroundColor: "#F0EFF3",
             }}
           >
-            <MessageSquareText size={17} color={colors.brand} strokeWidth={2} />
+            <MessageSquareText size={17} color="#5C5870" strokeWidth={2} />
           </View>
             <Text style={{ fontSize: 13, fontWeight: "700", color: palette.ink }}>
               No notes yet

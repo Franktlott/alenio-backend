@@ -1,174 +1,186 @@
 import { StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { Flame, Star } from "lucide-react-native";
+import { Star } from "lucide-react-native";
 import {
+  highestEarnedStarsAchievement,
   STARS_GOLD,
-  starsHeroSegmentDisplay,
+  starsJourneyTitle,
   starsMilestoneSegment,
 } from "@/lib/stars";
-import { elevation, gradients, palette } from "@/theme";
+import { palette } from "@/theme";
 import { StarsHeroArt } from "./StarsHeroArt";
 
 type Props = {
   currentStars: number;
+  /** Kept for call-site compatibility; not shown on the hero. */
   dayStreak?: number;
   filledInSegment?: number;
   segmentSize?: number;
+  nextMilestone?: number;
+  remainingToMilestone?: number;
+  milestoneTitle?: string;
   testID?: string;
 };
 
+/**
+ * Achievement hero: dusk band + mountain art, large star total,
+ * and one full-width progress bar toward the next named milestone.
+ */
 export function StarsHeroCard({
   currentStars,
-  dayStreak = 0,
   filledInSegment: filledOverride,
   segmentSize: sizeOverride,
+  nextMilestone: nextOverride,
+  remainingToMilestone: remainingOverride,
+  milestoneTitle: titleOverride,
   testID = "stars-hero-card",
 }: Props) {
   const segment = starsMilestoneSegment(currentStars);
   const filledInSegment = filledOverride ?? segment.filledInSegment;
   const segmentSize = sizeOverride ?? segment.segmentSize;
-  const display =
-    filledOverride != null && sizeOverride != null
-      ? {
-          displaySize: Math.min(sizeOverride, 10),
-          displayFilled: Math.round(
-            (filledInSegment / Math.max(1, segmentSize)) *
-              Math.min(sizeOverride, 10),
-          ),
-        }
-      : starsHeroSegmentDisplay(currentStars);
+  const nextMilestone = nextOverride ?? segment.nextMilestone;
+  const remaining = remainingOverride ?? segment.remainingToMilestone;
+  const maxReached = segment.maxReached;
+  const highest = highestEarnedStarsAchievement(currentStars);
+  const milestoneTitle = maxReached
+    ? (highest?.title ?? "Beyond Excellence")
+    : (titleOverride ?? starsJourneyTitle(nextMilestone));
+  const progress = maxReached
+    ? 1
+    : segmentSize > 0
+      ? Math.min(1, Math.max(0, filledInSegment / segmentSize))
+      : 0;
+  const remainingLabel = maxReached
+    ? "Keep earning stars"
+    : remaining <= 0
+      ? "Milestone reached"
+      : `${remaining} star${remaining === 1 ? "" : "s"} to go`;
 
   return (
-    <LinearGradient
-      colors={[...gradients.band]}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={styles.card}
-      testID={testID}
-    >
+    <View style={styles.card} testID={testID}>
+      <LinearGradient
+        colors={[palette.night, palette.dusk, palette.plum]}
+        locations={[0, 0.6, 1]}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={StyleSheet.absoluteFill}
+      />
       <StarsHeroArt />
-      <View style={styles.topRow}>
-        <Text style={styles.label}>Your Progress</Text>
-        {dayStreak > 0 ? (
-          <View style={styles.streakPill} testID={`${testID}-streak`}>
-            <Flame size={12} color="#FDBA74" fill="#FDBA74" strokeWidth={0} />
-            <Text style={styles.streakText}>{dayStreak}-day streak</Text>
-          </View>
-        ) : (
-          <View style={styles.streakPillMuted} testID={`${testID}-streak`}>
-            <Flame size={12} color={palette.lilac} strokeWidth={2} />
-            <Text style={styles.streakTextMuted}>Start a streak</Text>
-          </View>
-        )}
+
+      <View style={styles.body}>
+        <Text style={styles.label}>Stars earned</Text>
+
+        <View style={styles.countRow}>
+          <Text style={styles.count} testID={`${testID}-count`}>
+            {currentStars}
+          </Text>
+          <Star
+            size={30}
+            color={STARS_GOLD}
+            fill={STARS_GOLD}
+            strokeWidth={0}
+          />
+        </View>
+
+        <View style={styles.milestoneBlock}>
+          <Text style={styles.milestoneEyebrow}>
+            {maxReached ? "Highest achievement" : "Next milestone"}
+          </Text>
+          <Text style={styles.milestoneTitle} numberOfLines={1}>
+            {milestoneTitle}
+          </Text>
+          <Text style={styles.remaining}>{remainingLabel}</Text>
+        </View>
       </View>
 
-      <View style={styles.countRow}>
-        <Text style={styles.count}>{currentStars}</Text>
-        <Star size={28} color={STARS_GOLD} fill={STARS_GOLD} strokeWidth={0} />
+      <View
+        style={styles.progressTrack}
+        accessibilityRole="progressbar"
+        accessibilityValue={{
+          min: 0,
+          max: segmentSize,
+          now: filledInSegment,
+        }}
+        testID={`${testID}-progress`}
+      >
+        <View style={[styles.progressFill, { width: `${progress * 100}%` }]} />
       </View>
-      <Text style={styles.sub}>stars toward your next milestone</Text>
-
-      <View style={styles.starRow} accessibilityRole="summary">
-        {Array.from({ length: display.displaySize }, (_, index) => {
-          const filled = index < display.displayFilled;
-          return (
-            <Star
-              key={index}
-              size={22}
-              color={filled ? STARS_GOLD : "rgba(196,181,253,0.45)"}
-              fill={filled ? STARS_GOLD : "transparent"}
-              strokeWidth={1.6}
-              testID={`${testID}-star-${index}-${filled ? "filled" : "hollow"}`}
-            />
-          );
-        })}
-      </View>
-    </LinearGradient>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    ...elevation.raised,
-    borderRadius: 20,
-    paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 18,
+    borderRadius: 16,
     overflow: "hidden",
-    minHeight: 200,
+    minHeight: 168,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(255,255,255,0.1)",
   },
-  topRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 10,
+  body: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 14,
+    gap: 10,
     zIndex: 1,
+    maxWidth: "62%",
   },
   label: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "rgba(237,233,254,0.88)",
-  },
-  streakPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: "rgba(251,146,60,0.22)",
-    borderWidth: 1,
-    borderColor: "rgba(253,186,116,0.35)",
-  },
-  streakText: {
-    fontSize: 12,
+    fontSize: 11,
+    lineHeight: 14,
     fontWeight: "700",
-    color: "#FED7AA",
-  },
-  streakPillMuted: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: "rgba(196,181,253,0.16)",
-    borderWidth: 1,
-    borderColor: "rgba(196,181,253,0.35)",
-  },
-  streakTextMuted: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: palette.lilac,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+    color: "rgba(237,233,254,0.86)",
   },
   countRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    zIndex: 1,
-    maxWidth: "58%",
   },
   count: {
-    fontSize: 52,
-    lineHeight: 56,
+    fontSize: 48,
+    lineHeight: 50,
     fontWeight: "800",
+    letterSpacing: -1.2,
     color: "#FFFFFF",
   },
-  sub: {
-    marginTop: 2,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "500",
-    color: "rgba(237,233,254,0.72)",
-    zIndex: 1,
-    maxWidth: "58%",
+  milestoneBlock: {
+    gap: 2,
   },
-  starRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginTop: 16,
+  milestoneEyebrow: {
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+    color: "rgba(237,233,254,0.72)",
+  },
+  milestoneTitle: {
+    fontSize: 15,
+    lineHeight: 19,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  remaining: {
+    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 15,
+    fontWeight: "500",
+    color: "rgba(237,233,254,0.86)",
+  },
+  progressTrack: {
+    marginHorizontal: 16,
+    marginBottom: 14,
+    height: 6,
+    borderRadius: 999,
+    overflow: "hidden",
+    backgroundColor: "rgba(255,255,255,0.14)",
     zIndex: 1,
-    maxWidth: "62%",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 999,
+    backgroundColor: STARS_GOLD,
   },
 });

@@ -9,12 +9,23 @@ import {
   TouchableOpacity,
   useColorScheme,
 } from "react-native";
-import { ChevronLeft, ChevronRight, Plus } from "lucide-react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import {
+  Bell,
+  Building2,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+} from "lucide-react-native";
 import type { CalendarEvent, Task, TeamMember } from "@/lib/types";
 import type { USFederalHoliday } from "@/lib/us-federal-holidays";
 import { eventCalendarDayRange } from "@/lib/calendar-grid";
+import { workspaceWeekdayLabels } from "@/lib/workspace-week-start";
 import { isSameDay, startOfWeekSunday, toLocalIso } from "./workspace-utils";
-import { WS } from "./workspace-ui";
+import { overviewChrome, overviewType, WS } from "./workspace-ui";
+import { calendarChrome, calendarSelectionGradient, calendarStyles } from "./calendar-chrome";
+import { workspaceColors, workspaceSelection } from "./workspace-colors";
 import { colors, elevation, radii, space, surfaces } from "@/theme";
 import {
   datedItemLocalIso,
@@ -26,6 +37,36 @@ import {
   calendarEventSoftBackground,
   resolveCalendarEventColor,
 } from "@/lib/calendar-event-colors";
+import { isLocationTask, isReminderTask } from "@/lib/task-kind";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
+import { AssignedTaskKindIcon } from "@/components/schedule/ScheduleKindIcon";
+import { HolidayPulseIcon } from "@/components/workspace/HolidayPulseIcon";
+
+/** Same ink TaskRow uses for kind icons on the task list. */
+const TASK_LIST_ICON = "#475569";
+
+/** Pulse-map marks — typed at a glance, no cell titles. */
+const PULSE_DOT = {
+  holiday: CALENDAR_EVENT_COLORS.holiday,
+  event: "#2563EB",
+  checkIn: CALENDAR_EVENT_COLORS.checkIn,
+  assigned: TASK_LIST_ICON,
+  workspace: TASK_LIST_ICON,
+  reminder: TASK_LIST_ICON,
+} as const;
+
+type PulseKind = keyof typeof PULSE_DOT;
+const DARK_PULSE_DOT: Record<PulseKind, string> = {
+  holiday: "#F49C9C",
+  event: "#89B1FF",
+  checkIn: "#6BD6AB",
+  assigned: workspaceColors.dark.muted,
+  workspace: workspaceColors.dark.muted,
+  reminder: workspaceColors.dark.muted,
+};
+const PULSE_ICON_SIZE = 9;
+/** Duo / tall month cells can spare a couple more points of clarity. */
+const PULSE_ICON_SIZE_EXPANDED = 12;
 
 type DayChip = {
   key: string;
@@ -36,8 +77,70 @@ type DayChip = {
   /** Left accent rail on titled chips. */
   accentColor: string;
   dotColor: string;
+  pulseKind?: PulseKind;
 };
-const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function CalendarPulseMark({
+  kind,
+  color,
+  size = PULSE_ICON_SIZE,
+}: {
+  kind: PulseKind;
+  color: string;
+  size?: number;
+}) {
+  if (kind === "assigned") {
+    return <AssignedTaskKindIcon size={size} color={color} />;
+  }
+  if (kind === "workspace") {
+    return <Building2 size={size} color={color} strokeWidth={2.4} />;
+  }
+  if (kind === "reminder") {
+    return <Bell size={size} color={color} strokeWidth={2.4} />;
+  }
+  if (kind === "holiday") {
+    return <HolidayPulseIcon size={size} color={color} />;
+  }
+  if (kind === "checkIn") {
+    return <CheckInIcon size={size} color={color} strokeWidth={2.4} />;
+  }
+  return <CalendarDays size={size} color={color} strokeWidth={2.4} />;
+}
+
+/** Stable left-to-right order so every date reads the same way. */
+const PULSE_KIND_ORDER: PulseKind[] = [
+  "holiday",
+  "event",
+  "checkIn",
+  "assigned",
+  "workspace",
+  "reminder",
+];
+
+const PULSE_LEGEND: { kind: PulseKind; label: string }[] = [
+  { kind: "event", label: "Event" },
+  { kind: "checkIn", label: "Check-in" },
+  { kind: "reminder", label: "Reminder" },
+  { kind: "holiday", label: "Holiday" },
+  { kind: "assigned", label: "Assigned task" },
+  { kind: "workspace", label: "Workspace task" },
+];
+
+/**
+ * One icon per activity type — the agenda header carries the real item count.
+ * Order is fixed so Dec 1 and Dec 15 never shuffle marks around.
+ */
+function uniquePulseChips(chips: DayChip[]): DayChip[] {
+  const byKind = new Map<PulseKind, DayChip>();
+  for (const chip of chips) {
+    if (!chip.pulseKind || byKind.has(chip.pulseKind)) continue;
+    byKind.set(chip.pulseKind, chip);
+  }
+  return PULSE_KIND_ORDER.flatMap((kind) => {
+    const chip = byKind.get(kind);
+    return chip ? [chip] : [];
+  });
+}
 const MONTH_NAMES = [
   "January",
   "February",
@@ -124,6 +227,18 @@ type Props = {
   insetHorizontal?: number;
   /** Opens the create flow for events, tasks, and related items. */
   onAddPress?: () => void;
+  /**
+   * Agenda-only Calendar tab: week range + New/nav, no Month/Week chips or
+   * day grid. Children fill the card as the scrolling schedule.
+   */
+  agendaOnly?: boolean;
+  /**
+   * Pulse month: typed activity dots only (no titles in cells), no Month/Week
+   * switch. Phone uses compact rows; Duo can still expand the grid.
+   */
+  pulse?: boolean;
+  /** 0 = Sunday, 1 = Monday. Defaults to Sunday. */
+  weekStartsOn?: number | null;
   children?: ReactNode;
 };
 
@@ -142,17 +257,22 @@ export function CalendarCard({
   expanded = false,
   insetHorizontal,
   onAddPress,
+  agendaOnly = false,
+  pulse = false,
+  weekStartsOn = 0,
   children,
 }: Props) {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === "dark";
+  const chrome = calendarChrome(isDark);
+  const pulseDot = isDark ? DARK_PULSE_DOT : PULSE_DOT;
   /**
    * Measured rather than assumed: how many titled chips fit depends on the
    * height the parent hands us, which changes with pose and device.
    */
   const [grid, setGrid] = useState({ width: 0, height: 0 });
-  const gridLine = isDark ? "rgba(148, 163, 184, 0.28)" : colors.borderStrong;
-  const mutedDate = isDark ? "#94A3B8" : colors.textMuted;
+  const gridLine = chrome.border;
+  const mutedDate = chrome.muted;
   /**
    * Without the month title in the card, the toolbar is mode + New + arrows.
    * Tighten only on very narrow panes so chips and buttons stay one row.
@@ -161,13 +281,19 @@ export function CalendarCard({
   const compactHeader = headerWidth > 0 && headerWidth < 280;
   const [ownDisplayMode, setOwnDisplayMode] =
     useState<CalendarDisplayMode>("month");
-  const displayMode = controlledDisplayMode ?? ownDisplayMode;
+  const displayMode: CalendarDisplayMode = pulse
+    ? "month"
+    : agendaOnly
+      ? "week"
+      : (controlledDisplayMode ?? ownDisplayMode);
   const selectDisplayMode = (mode: CalendarDisplayMode) => {
     if (controlledDisplayMode == null) setOwnDisplayMode(mode);
     onDisplayModeChange?.(mode);
   };
   const today = new Date();
-  const weeks = sundayMonthWeeks(viewYear, viewMonth);
+  const weekStartDay = weekStartsOn === 1 ? 1 : 0;
+  const dayLabels = workspaceWeekdayLabels(weekStartDay);
+  const weeks = sundayMonthWeeks(viewYear, viewMonth, weekStartDay);
 
   const taskDays = new Map<string, Task[]>();
   for (const task of tasks) {
@@ -194,7 +320,7 @@ export function CalendarCard({
   }
 
   const focusDay = selectedDay ? new Date(`${selectedDay}T00:00:00`) : today;
-  const weekStart = startOfWeekSunday(focusDay);
+  const weekStart = startOfWeekSunday(focusDay, weekStartDay);
   const weekDays: Date[] = [];
   for (let i = 0; i < 7; i++) {
     weekDays.push(
@@ -226,6 +352,14 @@ export function CalendarCard({
     }
     const next = new Date(viewYear, viewMonth + direction, 1);
     onViewMonthChange(next.getFullYear(), next.getMonth());
+  };
+  const viewingTodayPeriod =
+    displayMode === "week"
+      ? weekDays.some((day) => isSameDay(day, today))
+      : viewYear === today.getFullYear() && viewMonth === today.getMonth();
+  const goToday = () => {
+    onViewMonthChange(today.getFullYear(), today.getMonth());
+    onSelectDay(toLocalIso(today));
   };
   const swipeResponder = PanResponder.create({
     onMoveShouldSetPanResponder: (_event, gesture) => {
@@ -264,8 +398,9 @@ export function CalendarCard({
     return weekIdx < spare ? base + 1 : base;
   };
   const cellWidth = grid.width > 0 ? grid.width / 7 : 0;
-  const chipsPerCell =
-    !expanded || cellWidth < CELL_WIDTH_FOR_CHIPS
+  const chipsPerCell = pulse
+    ? 0
+    : !expanded || cellWidth < CELL_WIDTH_FOR_CHIPS
       ? 0
       : measuredRowHeight >= ROW_HEIGHT_FOR_TWO_CHIPS_AND_MORE
         ? 3
@@ -289,11 +424,13 @@ export function CalendarCard({
         backgroundColor: "#FFF1F2",
         textColor: "#9F1239",
         accentColor: "#FB7185",
-        dotColor: CALENDAR_EVENT_COLORS.holiday,
+        dotColor: PULSE_DOT.holiday,
+        pulseKind: "holiday",
       });
     }
     for (const ev of dayEvents) {
-      const accent = resolveCalendarEventColor(ev);
+      const pulseKind = !ev.isExternal && ev.isOneOnOne ? "checkIn" : "event";
+      const accent = pulse ? PULSE_DOT[pulseKind] : resolveCalendarEventColor(ev);
       chips.push({
         key: `event-${ev.id}`,
         label: ev.title,
@@ -302,17 +439,27 @@ export function CalendarCard({
         textColor: "#0F172A",
         accentColor: accent,
         dotColor: accent,
+        pulseKind,
       });
     }
     for (const task of dayTasks) {
+      const reminder = isReminderTask(task);
+      const location = isLocationTask(task);
+      const pulseKind: PulseKind = reminder
+        ? "reminder"
+        : location
+          ? "workspace"
+          : "assigned";
+      const taskDot = PULSE_DOT[pulseKind];
       chips.push({
         key: `task-${task.id}`,
         label: task.title,
         holiday: false,
         backgroundColor: "#ECFDF5",
         textColor: "#065F46",
-        accentColor: CALENDAR_EVENT_COLORS.task,
-        dotColor: CALENDAR_EVENT_COLORS.task,
+        accentColor: taskDot,
+        dotColor: taskDot,
+        pulseKind,
       });
     }
     return chips;
@@ -344,6 +491,7 @@ export function CalendarCard({
           const weekday = WEEK_DAY_NAMES[day.getDay()];
           const monthName = MONTH_NAMES[day.getMonth()];
           const chips = cellChips(iso);
+          const hasCheckIn = chips.some((chip) => chip.pulseKind === "checkIn");
           /** At most two titled labels per day; anything past that is the +N chip. */
           const visibleChipCount = Math.min(
             chips.length,
@@ -351,8 +499,12 @@ export function CalendarCard({
           );
           const hasOverflow = chips.length > visibleChipCount;
           const hiddenChipCount = chips.length - visibleChipCount;
-          /** Narrow cells: one accent dot per item, capped at three. */
-          const visibleDots = chips.slice(0, 3);
+          /** Narrow cells: dots, or one typed icon per activity kind in pulse. */
+          const visibleDots = pulse
+            ? uniquePulseChips(chips)
+            : chips.slice(0, 3);
+          const useExpandedPulse = pulse && expanded && (rowHeight ?? 0) >= 56;
+          const pulseIconSize = useExpandedPulse ? PULSE_ICON_SIZE_EXPANDED : PULSE_ICON_SIZE;
 
           return (
             <Pressable
@@ -367,13 +519,13 @@ export function CalendarCard({
               accessibilityState={{ selected: isSelected }}
               accessibilityLabel={`${weekday}, ${monthName} ${day.getDate()}${
                 hasHoliday ? ", holiday" : ""
-              }${hasActivity ? ", has items" : ""}${isToday ? ", today" : ""}`}
+              }${hasCheckIn ? ", has check-in" : hasActivity ? ", has items" : ""}${isToday ? ", today" : ""}`}
               style={[
                 styles.dayCell,
                 expanded ? styles.dayCellExpanded : null,
                 colIdx === 6 ? styles.dayCellLast : null,
-                showTodayRing ? styles.dayCellToday : null,
-                isSelected ? styles.dayCellSelected : null,
+                showTodayRing ? { backgroundColor: chrome.tile } : null,
+                isSelected ? { backgroundColor: chrome.selected } : null,
                 { borderRightColor: gridLine },
               ]}
             >
@@ -381,16 +533,25 @@ export function CalendarCard({
                 style={[
                   styles.dayNumber,
                   expanded ? styles.dayNumberExpanded : null,
-                  showTodayRing ? styles.dayToday : null,
+                  showTodayRing ? { borderColor: chrome.accent } : null,
                   isSelected ? styles.daySelected : null,
                 ]}
               >
+                {isSelected ? (
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={calendarSelectionGradient}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                ) : null}
                 <Text
                   maxFontSizeMultiplier={1.35}
                   style={[
                     styles.dayNumberText,
-                    !inMonth ? { color: mutedDate } : null,
-                    showTodayRing ? styles.dayTodayText : null,
+                    { color: inMonth ? chrome.ink : mutedDate },
+                    showTodayRing ? { color: chrome.accent, fontWeight: "700" } : null,
                     isSelected ? styles.daySelectedText : null,
                   ]}
                 >
@@ -420,11 +581,11 @@ export function CalendarCard({
                     </View>
                   ))}
                   {hasOverflow ? (
-                    <View style={styles.overflowChip}>
+                    <View style={[styles.overflowChip, { backgroundColor: chrome.neutral, borderLeftColor: chrome.track }]}>
                       <Text
                         numberOfLines={1}
                         maxFontSizeMultiplier={1.1}
-                        style={styles.moreChipText}
+                        style={[styles.moreChipText, { color: chrome.secondary }]}
                       >
                         +{hiddenChipCount}
                       </Text>
@@ -432,16 +593,43 @@ export function CalendarCard({
                   ) : null}
                 </View>
               ) : (
-                <View style={styles.dotSlot}>
-                  {visibleDots.map((chip) => (
-                    <View
-                      key={`${chip.key}-dot`}
-                      style={[
-                        styles.activityDot,
-                        { backgroundColor: chip.dotColor },
-                      ]}
-                    />
-                  ))}
+                <View
+                  style={[
+                    styles.dotSlot,
+                    pulse ? styles.pulseSlot : null,
+                    useExpandedPulse ? styles.pulseSlotExpanded : null,
+                  ]}
+                >
+                  {visibleDots.map((chip) =>
+                    pulse && chip.pulseKind ? (
+                      <View
+                        key={`${chip.key}-pulse`}
+                        style={[
+                          styles.pulseMark,
+                          {
+                            width: pulseIconSize,
+                            height: pulseIconSize,
+                          },
+                        ]}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                      >
+                        <CalendarPulseMark
+                          kind={chip.pulseKind}
+                          color={pulseDot[chip.pulseKind]}
+                          size={pulseIconSize}
+                        />
+                      </View>
+                    ) : (
+                      <View
+                        key={`${chip.key}-dot`}
+                        style={[
+                          styles.activityDot,
+                          { backgroundColor: chip.dotColor },
+                        ]}
+                      />
+                    ),
+                  )}
                 </View>
               )}
             </Pressable>
@@ -456,92 +644,147 @@ export function CalendarCard({
       ? weekRangeLabel
       : `${MONTH_NAMES[viewMonth]} ${viewYear}`;
 
+  const fillsArea = agendaOnly || displayMode === "week" || expanded;
+  // Pulse uses the same attached header whether the month grid expands or not.
+  const attachedHeader = pulse;
+
   return (
     <View
       {...swipeResponder.panHandlers}
       style={{
-        flex: displayMode === "week" || expanded ? 1 : 0,
-        flexGrow: displayMode === "week" || expanded ? 1 : 0,
-        flexShrink: displayMode === "week" || expanded ? 1 : 0,
-        minHeight: displayMode === "week" || expanded ? 0 : undefined,
+        flex: fillsArea ? 1 : 0,
+        flexGrow: fillsArea ? 1 : 0,
+        flexShrink: fillsArea ? 1 : 0,
+        minHeight: fillsArea ? 0 : undefined,
         marginHorizontal: insetHorizontal ?? WS.pageGutter,
-        marginTop: 2,
+        marginTop: pulse ? 0 : 2,
         marginBottom: 0,
       }}
     >
-      <Text
-        style={styles.periodTitle}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.82}
-        maxFontSizeMultiplier={1.35}
-        testID="workspace-calendar-period-label"
-      >
-        {periodLabel}
-      </Text>
+      {pulse ? null : (
+        <Text
+          style={[styles.periodTitle, { color: chrome.ink }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.82}
+          maxFontSizeMultiplier={1.35}
+          testID="workspace-calendar-period-label"
+        >
+          {periodLabel}
+        </Text>
+      )}
 
       <View
         style={{
           ...surfaces.groupedCard,
           ...elevation.card,
-          borderWidth: 0,
-          borderColor: "transparent",
-          borderRadius: 18,
-          // The grid sits inside the padding, so nothing needs clipping, and
-          // clipping would drop the card shadow on iOS.
-          overflow: "visible",
-          flex: displayMode === "week" || expanded ? 1 : 0,
-          flexGrow: displayMode === "week" || expanded ? 1 : 0,
-          flexShrink: displayMode === "week" || expanded ? 1 : 0,
-          minHeight: displayMode === "week" || expanded ? 0 : undefined,
+          ...calendarStyles.card,
+          borderColor: chrome.border,
+          backgroundColor: chrome.surface,
+          shadowOpacity: 0,
+          elevation: 0,
+          overflow: attachedHeader ? "hidden" : "visible",
+          flex: fillsArea ? 1 : 0,
+          flexGrow: fillsArea ? 1 : 0,
+          flexShrink: fillsArea ? 1 : 0,
+          minHeight: fillsArea ? 0 : undefined,
           paddingHorizontal: space.md,
-          paddingTop: space.sm,
-          paddingBottom: splitFooter ? 4 : space.sm,
+          paddingTop: attachedHeader ? 0 : pulse ? 8 : space.sm,
+          paddingBottom: splitFooter
+            ? 4
+            : pulse
+              ? expanded
+                ? 6
+                : 8
+              : space.sm,
           borderBottomLeftRadius: splitFooter ? 0 : undefined,
           borderBottomRightRadius: splitFooter ? 0 : undefined,
         }}
       >
       <View
-        style={styles.header}
+        style={[
+          styles.header,
+          calendarStyles.header,
+          pulse && styles.pulseHeader,
+          attachedHeader && [
+            calendarStyles.attachedHeader,
+            // Let only the header fill the card; keep the month grid gutters.
+            { marginHorizontal: -space.md, borderBottomColor: chrome.border },
+          ],
+        ]}
         onLayout={(event) => {
-          const next = Math.round(event.nativeEvent.layout.width);
+          const next = Math.round(event.nativeEvent.layout.width - (attachedHeader ? 2 * space.md : 0));
           setHeaderWidth((current) => (current === next ? current : next));
         }}
       >
-        <View style={styles.modeSwitch} testID="workspace-calendar-mode-switch">
-          {(["month", "week"] as CalendarDisplayMode[]).map((mode) => {
-            const selected = displayMode === mode;
-            return (
-              <TouchableOpacity
-                key={mode}
-                onPress={() => selectDisplayMode(mode)}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${mode} view`}
-                style={[
-                  styles.modeChip,
-                  compactHeader && styles.modeChipCompact,
-                  selected ? styles.modeChipOn : null,
-                ]}
-                testID={`workspace-calendar-mode-${mode}`}
-              >
-                <Text
+        <LinearGradient
+          pointerEvents="none"
+          colors={chrome.header}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+        {pulse && !agendaOnly && (!compactHeader || viewingTodayPeriod) ? (
+          <View style={[calendarStyles.tile, { backgroundColor: chrome.control }]}>
+            <CalendarDays size={overviewChrome.headerGlyph} color={chrome.accent} />
+          </View>
+        ) : null}
+        {agendaOnly ? (
+          <Text
+            style={[styles.agendaEyebrow, { color: chrome.accent }]}
+            maxFontSizeMultiplier={1.2}
+            testID="workspace-calendar-agenda-label"
+          >
+            Agenda
+          </Text>
+        ) : pulse ? (
+          <Text
+            style={[styles.pulseMonthTitle, { color: chrome.ink }]}
+            accessibilityRole="header"
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.85}
+            maxFontSizeMultiplier={1.3}
+            testID="workspace-calendar-period-label"
+          >
+            {periodLabel}
+          </Text>
+        ) : (
+          <View style={[styles.modeSwitch, { backgroundColor: chrome.neutral }]} testID="workspace-calendar-mode-switch">
+            {(["month", "week"] as CalendarDisplayMode[]).map((mode) => {
+              const selected = displayMode === mode;
+              return (
+                <TouchableOpacity
+                  key={mode}
+                  onPress={() => selectDisplayMode(mode)}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={`${mode} view`}
                   style={[
-                    styles.modeChipLabel,
-                    compactHeader && styles.modeChipLabelCompact,
-                    selected ? styles.modeChipLabelOn : null,
+                    styles.modeChip,
+                    compactHeader && styles.modeChipCompact,
+                    selected ? { backgroundColor: chrome.soft } : null,
                   ]}
-                  maxFontSizeMultiplier={1.2}
+                  testID={`workspace-calendar-mode-${mode}`}
                 >
-                  {mode === "month" ? "Month" : "Week"}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+                  <Text
+                    style={[
+                      styles.modeChipLabel,
+                      compactHeader && styles.modeChipLabelCompact,
+                      { color: selected ? chrome.accent : chrome.secondary },
+                    ]}
+                    maxFontSizeMultiplier={1.2}
+                  >
+                    {mode === "month" ? "Month" : "Week"}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
 
-        <View style={styles.headerSpacer} />
+        {pulse ? null : <View style={styles.headerSpacer} />}
 
         <View style={styles.navRow}>
           {onAddPress ? (
@@ -557,7 +800,7 @@ export function CalendarCard({
               accessibilityLabel="New"
               testID="workspace-calendar-add"
             >
-              <Plus size={compactHeader ? 14 : 15} color="#FFFFFF" strokeWidth={2.6} />
+              <Plus size={compactHeader ? 14 : 15} color={workspaceSelection.ink} strokeWidth={2.6} />
               {compactHeader ? null : (
                 <Text style={styles.addBtnLabel} maxFontSizeMultiplier={1.2}>
                   New
@@ -565,11 +808,29 @@ export function CalendarCard({
               )}
             </TouchableOpacity>
           ) : null}
+          {!viewingTodayPeriod ? (
+            <TouchableOpacity
+              onPress={goToday}
+              activeOpacity={0.82}
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+              style={[styles.todayBtn, compactHeader && styles.todayBtnCompact, { backgroundColor: chrome.control }]}
+              accessibilityRole="button"
+              accessibilityLabel="Go to today"
+              testID="workspace-calendar-today"
+            >
+              <Text
+                style={[styles.todayBtnLabel, { color: chrome.plum }]}
+                maxFontSizeMultiplier={1.2}
+              >
+                Today
+              </Text>
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
             onPress={() => moveCalendar(-1)}
             activeOpacity={0.82}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            style={[styles.navBtn, compactHeader && styles.navBtnCompact]}
+            style={[calendarStyles.tile, { backgroundColor: chrome.control }]}
             accessibilityLabel={
               displayMode === "week" ? "Previous week" : "Previous month"
             }
@@ -577,7 +838,7 @@ export function CalendarCard({
           >
             <ChevronLeft
               size={16}
-              color={colors.textPrimary}
+              color={chrome.plum}
               strokeWidth={2.2}
             />
           </TouchableOpacity>
@@ -585,7 +846,7 @@ export function CalendarCard({
             onPress={() => moveCalendar(1)}
             activeOpacity={0.82}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            style={[styles.navBtn, compactHeader && styles.navBtnCompact]}
+            style={[calendarStyles.tile, { backgroundColor: chrome.control }]}
             accessibilityLabel={
               displayMode === "week" ? "Next week" : "Next month"
             }
@@ -593,53 +854,88 @@ export function CalendarCard({
           >
             <ChevronRight
               size={16}
-              color={colors.textPrimary}
+              color={chrome.plum}
               strokeWidth={2.2}
             />
           </TouchableOpacity>
         </View>
       </View>
 
-      <View style={styles.weekdayRow}>
-        {DAY_LABELS.map((label) => (
-          <Text key={label} style={styles.weekday} maxFontSizeMultiplier={1.2}>
-            {label}
-          </Text>
-        ))}
-      </View>
+      {agendaOnly ? null : (
+        <>
+          <View style={styles.weekdayRow}>
+            {dayLabels.map((label) => (
+              <Text key={label} style={[styles.weekday, { color: chrome.secondary }]} maxFontSizeMultiplier={1.2}>
+                {label}
+              </Text>
+            ))}
+          </View>
 
-      <View
-        style={[
-          styles.grid,
-          expanded && displayMode === "month" ? styles.gridExpanded : null,
-          { borderColor: gridLine },
-        ]}
-        onLayout={
-          expanded
-            ? (event) => {
-                const { width: w, height: h } = event.nativeEvent.layout;
-                setGrid((current) =>
-                  current.width === w && current.height === h
-                    ? current
-                    : { width: w, height: h },
-                );
-              }
-            : undefined
-        }
-        testID={
-          displayMode === "week"
-            ? "workspace-calendar-week-view"
-            : "workspace-calendar-month-grid"
-        }
-      >
-        {displayMode === "week"
-          ? renderWeekRow(weekDays, 0, true)
-          : weeks.map((week, weekIdx) =>
-              renderWeekRow(week, weekIdx, weekIdx === weeks.length - 1),
-            )}
-      </View>
-      {displayMode === "week" ? (
-        <View style={{ flex: 1, minHeight: 0, marginTop: 8 }}>{children}</View>
+          <View
+            style={[
+              styles.grid,
+              expanded && displayMode === "month" ? styles.gridExpanded : null,
+              { borderColor: gridLine },
+            ]}
+            onLayout={
+              expanded
+                ? (event) => {
+                    const { width: w, height: h } = event.nativeEvent.layout;
+                    setGrid((current) =>
+                      current.width === w && current.height === h
+                        ? current
+                        : { width: w, height: h },
+                    );
+                  }
+                : undefined
+            }
+            testID={
+              displayMode === "week"
+                ? "workspace-calendar-week-view"
+                : "workspace-calendar-month-grid"
+            }
+          >
+            {displayMode === "week"
+              ? renderWeekRow(weekDays, 0, true)
+              : weeks.map((week, weekIdx) =>
+                  renderWeekRow(week, weekIdx, weekIdx === weeks.length - 1),
+                )}
+          </View>
+        </>
+      )}
+
+      {pulse ? (
+        <View
+          style={[
+            styles.pulseLegend,
+            expanded ? styles.pulseLegendBelow : null,
+          ]}
+          testID="workspace-calendar-pulse-legend"
+        >
+          {PULSE_LEGEND.map(({ kind, label }) => (
+            <View key={kind} style={styles.pulseLegendItem}>
+              <CalendarPulseMark kind={kind} color={pulseDot[kind]} size={11} />
+              <Text
+                style={[styles.pulseLegendLabel, { color: chrome.secondary }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.1}
+              >
+                {label}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {agendaOnly || displayMode === "week" ? (
+        <View
+          style={{
+            flex: 1,
+            minHeight: 0,
+            marginTop: agendaOnly ? 4 : 8,
+          }}
+        >
+          {children}
+        </View>
       ) : null}
       </View>
     </View>
@@ -652,15 +948,53 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
     fontSize: 20,
     fontWeight: "700",
-    color: colors.textPrimary,
     letterSpacing: -0.4,
+  },
+  agendaEyebrow: {
+    fontSize: 13,
+    fontWeight: "700",
+    letterSpacing: -0.1,
+  },
+  pulseMonthTitle: {
+    ...overviewType.heading,
+    flex: 1,
+    minWidth: 0,
   },
   /** One line always: the controls give up size before they give up the row. */
   header: {
+    marginBottom: 6,
+    borderRadius: overviewChrome.headerIconRadius,
+    overflow: "hidden",
+  },
+  pulseHeader: {
+    marginBottom: 4,
+  },
+  pulseLegend: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "center",
+    columnGap: 10,
+    rowGap: 4,
+    marginTop: 6,
+    marginBottom: 0,
+    paddingTop: 0,
+  },
+  /** Extra air under a tall wide grid. */
+  pulseLegendBelow: {
+    marginTop: 8,
+  },
+  pulseLegendItem: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 6,
+    gap: 4,
+    flexShrink: 1,
+  },
+  pulseLegendLabel: {
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: "600",
+    letterSpacing: -0.1,
   },
   headerSpacer: {
     flex: 1,
@@ -671,7 +1005,6 @@ const styles = StyleSheet.create({
     flexShrink: 0,
     padding: 2,
     borderRadius: radii.full,
-    backgroundColor: colors.surfaceSecondary,
   },
   modeChip: {
     paddingHorizontal: 10,
@@ -684,19 +1017,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     minHeight: 26,
   },
-  modeChipOn: {
-    backgroundColor: colors.brandSoft,
-  },
   modeChipLabel: {
     fontSize: 12,
     fontWeight: "700",
-    color: colors.textMuted,
   },
   modeChipLabelCompact: {
     fontSize: 11,
-  },
-  modeChipLabelOn: {
-    color: colors.brand,
   },
   navRow: {
     flexDirection: "row",
@@ -712,7 +1038,7 @@ const styles = StyleSheet.create({
     minHeight: 36,
     paddingHorizontal: 12,
     borderRadius: radii.full,
-    backgroundColor: colors.brand,
+    backgroundColor: workspaceColors.light.accent,
   },
   addBtnCompact: {
     width: 30,
@@ -723,21 +1049,23 @@ const styles = StyleSheet.create({
   addBtnLabel: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: workspaceSelection.ink,
     letterSpacing: -0.1,
   },
-  navBtn: {
-    width: 36,
-    height: 36,
+  todayBtn: {
+    minHeight: overviewChrome.touchMin,
+    paddingHorizontal: 10,
     borderRadius: radii.full,
-    backgroundColor: colors.surfaceSecondary,
     alignItems: "center",
     justifyContent: "center",
   },
-  /** Still past Apple's 44pt target via hitSlop, which the row keeps. */
-  navBtnCompact: {
-    width: 30,
-    height: 30,
+  todayBtnCompact: {
+    minHeight: 30,
+    paddingHorizontal: 8,
+  },
+  todayBtnLabel: {
+    ...overviewType.supporting,
+    fontWeight: "600",
   },
   weekdayRow: {
     flexDirection: "row",
@@ -745,11 +1073,9 @@ const styles = StyleSheet.create({
     paddingBottom: 2,
   },
   weekday: {
+    ...overviewType.meta,
     flex: 1,
     textAlign: "center",
-    fontSize: 11,
-    fontWeight: "600",
-    color: colors.textMuted,
   },
   grid: {
     flexGrow: 0,
@@ -793,26 +1119,21 @@ const styles = StyleSheet.create({
     height: "100%",
     alignItems: "stretch",
     justifyContent: "flex-start",
-    paddingTop: 3,
-    paddingHorizontal: 3,
+    paddingTop: 2,
+    paddingHorizontal: 2,
+    paddingBottom: 2,
     /** A day with more chips than fit clips rather than pushing its row taller. */
     overflow: "hidden",
   },
   dayCellLast: {
     borderRightWidth: 0,
   },
-  dayCellToday: {
-    backgroundColor: "rgba(109, 40, 217, 0.05)",
-  },
-  dayCellSelected: {
-    backgroundColor: "rgba(109, 40, 217, 0.09)",
-  },
   chipStack: {
     marginTop: 4,
     gap: 3,
     alignSelf: "stretch",
   },
-  /** Soft fill + accent rail — brand purple stays on + New and selection. */
+  /** Keep event chip fills and rails tied to their categories. */
   chip: {
     height: CHIP_HEIGHT,
     borderRadius: 6,
@@ -836,15 +1157,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F1F5F9",
     borderLeftWidth: 2.5,
-    borderLeftColor: "#CBD5E1",
   },
   moreChipText: {
     fontSize: 10,
     lineHeight: 12,
     fontWeight: "700",
-    color: "#64748B",
     letterSpacing: -0.1,
   },
   dayNumber: {
@@ -860,24 +1178,18 @@ const styles = StyleSheet.create({
   dayNumberExpanded: {
     alignSelf: "flex-start",
   },
-  dayToday: {
-    borderColor: colors.brand,
-  },
   daySelected: {
-    backgroundColor: colors.brand,
-    borderColor: colors.brand,
+    borderWidth: 0,
+    borderRadius: 7,
+    overflow: "hidden",
   },
   dayNumberText: {
     fontSize: 12,
     fontWeight: "600",
-    color: colors.textPrimary,
-  },
-  dayTodayText: {
-    color: colors.brand,
-    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   daySelectedText: {
-    color: "#FFFFFF",
+    color: workspaceSelection.ink,
     fontWeight: "700",
   },
   dotSlot: {
@@ -886,6 +1198,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 3,
+  },
+  pulseSlot: {
+    width: "100%",
+    height: 20,
+    flexWrap: "wrap",
+    gap: 2,
+    marginTop: 1,
+  },
+  /** Wide cells: marks sit on the floor so the date keeps the top. */
+  pulseSlotExpanded: {
+    height: 27,
+    gap: 3,
+    marginTop: "auto",
+    marginBottom: 1,
+    alignSelf: "center",
+  },
+  pulseMark: {
+    alignItems: "center",
+    justifyContent: "center",
   },
   activityDot: {
     width: ACTIVITY_DOT_SIZE,

@@ -1,4 +1,13 @@
-import { Pressable, Text, View, Image } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  Image,
+} from "react-native";
 import {
   CalendarDays,
   Clock3,
@@ -6,6 +15,7 @@ import {
   Pencil,
   UserRound,
   Video,
+  X,
 } from "lucide-react-native";
 import {
   AlenioBottomSheet,
@@ -24,7 +34,7 @@ import {
   formatWorkspaceTimeZoneContext,
   workspaceTimeZoneDiffersFromDevice,
 } from "@/lib/workspace-event-time";
-import { canShowAgendaVideoJoin } from "@/lib/video-meeting-join";
+import { canShowVideoJoin } from "@/lib/video-meeting-join";
 import { colors } from "@/theme";
 
 type Props = {
@@ -32,9 +42,12 @@ type Props = {
   event: CalendarEvent | null;
   workspaceTimeZone?: string | null;
   isOwnerOrLeader?: boolean;
+  embedded?: boolean;
+  deleting?: boolean;
   onClose: () => void;
   onEdit?: () => void;
   onJoin?: () => void;
+  onDelete?: () => void;
 };
 
 function formatEventDate(event: CalendarEvent): string {
@@ -74,33 +87,38 @@ function DetailRow({
       style={{
         flexDirection: "row",
         alignItems: "center",
-        gap: 10,
-        paddingVertical: 8,
+        gap: 8,
+        paddingVertical: 4,
       }}
     >
       <View
         style={{
-          width: 30,
-          height: 30,
-          borderRadius: 9,
+          width: 24,
+          height: 24,
+          borderRadius: 7,
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: colors.brandSoft,
+          backgroundColor: "#EEF2FF",
         }}
       >
-        <Icon size={15} color={colors.brand} strokeWidth={2.1} />
+        <Icon size={13} color="#111111" strokeWidth={2.2} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text
-          style={{ fontSize: 10, fontWeight: "700", color: colors.textMuted }}
+          style={{
+            fontSize: 9,
+            lineHeight: 11,
+            fontWeight: "700",
+            color: colors.textMuted,
+          }}
         >
           {label.toUpperCase()}
         </Text>
         <Text
           style={{
-            marginTop: 1,
-            fontSize: 13,
-            lineHeight: 17,
+            marginTop: 0,
+            fontSize: 12,
+            lineHeight: 15,
             fontWeight: "600",
             color: colors.textPrimary,
           }}
@@ -117,16 +135,28 @@ export function EventPreviewSheet({
   visible,
   event,
   workspaceTimeZone,
+  isOwnerOrLeader = false,
+  embedded = false,
+  deleting = false,
   onClose,
   onEdit,
   onJoin,
+  onDelete,
 }: Props) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [event?.id, visible]);
+
   if (!event) return null;
+  if (!visible && !embedded) return null;
 
   const isExternal = event.isExternal === true;
   const isPrivate = isExternal || event.isHidden === true;
   const isCheckIn = event.isOneOnOne === true;
-  const isVideo = event.isVideoMeeting === true && !isCheckIn;
+  const isVideo = event.isVideoMeeting === true;
+  const deleteLabel = isCheckIn ? "Delete check-in" : "Delete event";
   const kindLabel = isExternal
     ? "Outlook event"
     : isCheckIn
@@ -162,56 +192,105 @@ export function EventPreviewSheet({
   const showJoin =
     Boolean(onJoin) &&
     isVideo &&
-    canShowAgendaVideoJoin(event.startDate, event.endDate, Date.now());
+    canShowVideoJoin(
+      event.startDate,
+      event.endDate,
+      Date.now(),
+      isOwnerOrLeader,
+    );
 
-  return (
-    <AlenioBottomSheet
-      visible={visible}
-      title={event.title}
-      subtitle={headerSubtitle}
-      onClose={onClose}
-      compact
-      showCloseButton
-      testID="workspace-event-preview"
-      headerRight={
-        onEdit ? (
-          <Pressable
-            onPress={onEdit}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel={isCheckIn ? "Edit schedule" : "Edit event"}
-            testID="workspace-event-preview-edit"
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: 14,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Pencil size={16} color="#6d28d9" strokeWidth={2.2} />
-          </Pressable>
-        ) : null
-      }
-      footer={
-        showJoin ? (
-          <Pressable
-            onPress={onJoin}
-            style={alenioSheetStyles.primaryButton}
-            accessibilityRole="button"
-            accessibilityLabel={`Join ${event.title}`}
-            testID="workspace-event-preview-join"
-          >
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: 7 }}
-            >
-              <Video size={14} color="#FFFFFF" strokeWidth={2.3} />
-              <Text style={alenioSheetStyles.primaryButtonText}>Join call</Text>
-            </View>
-          </Pressable>
-        ) : undefined
-      }
+  const headerRight = onEdit ? (
+    <Pressable
+      onPress={onEdit}
+      hitSlop={12}
+      accessibilityRole="button"
+      accessibilityLabel={isCheckIn ? "Edit schedule" : "Edit event"}
+      testID="workspace-event-preview-edit"
+      style={styles.iconBtn}
     >
+      <Pencil size={16} color="#4361EE" strokeWidth={2.2} />
+    </Pressable>
+  ) : null;
+
+  const footer =
+    showJoin || onDelete ? (
+      <View style={{ width: "100%", gap: 8 }}>
+        {confirmDelete && onDelete ? (
+          <View style={styles.deleteConfirm}>
+            <Text style={styles.deleteConfirmTitle}>
+              {isCheckIn ? "Delete this check-in?" : "Delete this event?"}
+            </Text>
+            <Text style={styles.deleteConfirmBody}>
+              “{event.title}” will be removed from the calendar. This cannot be
+              undone.
+            </Text>
+            <View style={styles.deleteConfirmActions}>
+              <Pressable
+                onPress={() => setConfirmDelete(false)}
+                disabled={deleting}
+                style={styles.deleteKeepBtn}
+                accessibilityRole="button"
+                testID="workspace-event-preview-delete-cancel"
+              >
+                <Text style={styles.deleteKeepText}>Keep it</Text>
+              </Pressable>
+              <Pressable
+                onPress={onDelete}
+                disabled={deleting}
+                style={[
+                  styles.deleteConfirmBtn,
+                  deleting ? { opacity: 0.7 } : null,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={deleteLabel}
+                testID="workspace-event-preview-delete-confirm"
+              >
+                {deleting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.deleteConfirmBtnText}>Delete</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <>
+            {showJoin ? (
+              <Pressable
+                onPress={onJoin}
+                style={alenioSheetStyles.primaryButton}
+                accessibilityRole="button"
+                accessibilityLabel={`Join ${event.title}`}
+                testID="workspace-event-preview-join"
+              >
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 7 }}
+                >
+                  <Video size={14} color="#FFFFFF" strokeWidth={2.3} />
+                  <Text style={alenioSheetStyles.primaryButtonText}>
+                    Join call
+                  </Text>
+                </View>
+              </Pressable>
+            ) : null}
+            {onDelete ? (
+              <Pressable
+                onPress={() => setConfirmDelete(true)}
+                style={alenioSheetStyles.cancelButton}
+                accessibilityRole="button"
+                accessibilityLabel={deleteLabel}
+                testID="workspace-event-preview-delete"
+              >
+                <Text style={styles.deleteLink}>{deleteLabel}</Text>
+              </Pressable>
+            ) : null}
+          </>
+        )}
+      </View>
+    ) : null;
+
+  const body = (
+    <>
       {event.image ? (
         <View
           style={{
@@ -251,10 +330,10 @@ export function EventPreviewSheet({
         {workspaceTimeContext ? (
           <Text
             style={{
-              marginLeft: 40,
-              marginTop: -4,
-              fontSize: 10.5,
-              lineHeight: 14,
+              marginLeft: 32,
+              marginTop: -2,
+              fontSize: 10,
+              lineHeight: 13,
               color: colors.textMuted,
             }}
             testID="workspace-event-timezone-context"
@@ -267,13 +346,14 @@ export function EventPreviewSheet({
       {event.description?.trim() ? (
         <AlenioSheetCard compact tint="slate">
           <View
-            style={{ flexDirection: "row", alignItems: "flex-start", gap: 9 }}
+            style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}
           >
-            <FileText size={15} color={colors.textSecondary} strokeWidth={2} />
+            <FileText size={13} color={colors.textSecondary} strokeWidth={2} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 style={{
-                  fontSize: 10,
+                  fontSize: 9,
+                  lineHeight: 11,
                   fontWeight: "700",
                   color: colors.textMuted,
                 }}
@@ -282,9 +362,9 @@ export function EventPreviewSheet({
               </Text>
               <Text
                 style={{
-                  marginTop: 4,
+                  marginTop: 2,
                   fontSize: 12,
-                  lineHeight: 17,
+                  lineHeight: 16,
                   color: colors.textSecondary,
                 }}
               >
@@ -298,22 +378,24 @@ export function EventPreviewSheet({
       {event.createdBy ? (
         <View
           style={{
-            marginTop: 10,
+            marginTop: 6,
             flexDirection: "row",
             alignItems: "center",
-            gap: 9,
+            gap: 8,
+            paddingVertical: 4,
           }}
         >
           <UserAvatar
             user={event.createdBy}
-            size={30}
-            radius={15}
+            size={24}
+            radius={12}
             resetKey={event.createdBy.id}
           />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text
               style={{
-                fontSize: 10,
+                fontSize: 9,
+                lineHeight: 11,
                 fontWeight: "700",
                 color: colors.textMuted,
               }}
@@ -322,8 +404,9 @@ export function EventPreviewSheet({
             </Text>
             <Text
               style={{
-                marginTop: 1,
+                marginTop: 0,
                 fontSize: 12,
+                lineHeight: 15,
                 fontWeight: "600",
                 color: colors.textPrimary,
               }}
@@ -331,9 +414,174 @@ export function EventPreviewSheet({
               {event.createdBy.name}
             </Text>
           </View>
-          <UserRound size={15} color={colors.textMuted} />
+          <UserRound size={13} color={colors.textMuted} />
         </View>
       ) : null}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <View style={styles.pane} testID="workspace-event-preview">
+        <View style={styles.paneHeader}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.paneTitle} numberOfLines={2}>
+              {event.title}
+            </Text>
+            <Text style={styles.paneSubtitle} numberOfLines={2}>
+              {headerSubtitle}
+            </Text>
+          </View>
+          {headerRight}
+          <Pressable
+            onPress={onClose}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+            style={styles.iconBtn}
+          >
+            <X size={18} color="#64748B" strokeWidth={2.25} />
+          </Pressable>
+        </View>
+        <ScrollView
+          style={{ flex: 1, minHeight: 0 }}
+          contentContainerStyle={styles.paneBody}
+          showsVerticalScrollIndicator={false}
+        >
+          {body}
+        </ScrollView>
+        {footer ? <View style={styles.paneFooter}>{footer}</View> : null}
+      </View>
+    );
+  }
+
+  return (
+    <AlenioBottomSheet
+      visible={visible}
+      title={event.title}
+      subtitle={headerSubtitle}
+      onClose={onClose}
+      compact
+      showCloseButton
+      showMoreIndicator
+      testID="workspace-event-preview"
+      headerRight={headerRight}
+      footer={footer ?? undefined}
+    >
+      {body}
     </AlenioBottomSheet>
   );
 }
+
+const styles = StyleSheet.create({
+  pane: {
+    flex: 1,
+    minHeight: 0,
+  },
+  paneHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: "#E2E8F0",
+  },
+  paneTitle: {
+    fontSize: 17,
+    lineHeight: 21,
+    fontWeight: "800",
+    color: colors.textPrimary,
+    letterSpacing: -0.35,
+  },
+  paneSubtitle: {
+    marginTop: 2,
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: "600",
+    color: colors.textMuted,
+  },
+  paneBody: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 18,
+    gap: 8,
+  },
+  paneFooter: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
+    paddingBottom: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "#E2E8F0",
+  },
+  iconBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  deleteLink: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#DC2626",
+  },
+  deleteConfirm: {
+    width: "100%",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    backgroundColor: "#FFF7F7",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  deleteConfirmTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#0F172A",
+    textAlign: "center",
+  },
+  deleteConfirmBody: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "500",
+    color: "#64748B",
+    textAlign: "center",
+  },
+  deleteConfirmActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 2,
+  },
+  deleteKeepBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  deleteKeepText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#64748B",
+  },
+  deleteConfirmBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#DC2626",
+  },
+  deleteConfirmBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+});

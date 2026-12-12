@@ -1,10 +1,4 @@
 import { View } from "react-native";
-import {
-  CalendarDays,
-  LayoutGrid,
-  ListChecks,
-  Users,
-} from "lucide-react-native";
 import { SegmentedControl, type SegmentOption } from "@/components/ui";
 import {
   CONTENT_MAX_WIDTH,
@@ -23,36 +17,37 @@ type Props = {
   mode: WorkspaceViewMode;
   onChange: (mode: WorkspaceViewMode) => void;
   calendarBadge?: number;
-  tasksBadge?: number;
 };
+
+const OPTIONS: SegmentOption<WorkspaceViewMode>[] = [
+  { key: "overview", label: "Overview" },
+  { key: "calendar", label: "Calendar" },
+  { key: "tasks", label: "Tasks" },
+  { key: "development", label: "Members" },
+];
 
 export function WorkspaceViewToggle({
   mode,
   onChange,
   calendarBadge = 0,
-  tasksBadge = 0,
 }: Props) {
-  const { columnWidth, iconRailEdge } = useAdaptiveLayout();
+  const { columnWidth } = useAdaptiveLayout();
   const cluster = useStatusClusterInset();
-  const options: SegmentOption<WorkspaceViewMode>[] = [
-    { key: "overview", label: "Overview", Icon: LayoutGrid },
-    { key: "calendar", label: "Calendar", Icon: CalendarDays, badge: calendarBadge },
-    { key: "tasks", label: "Tasks", Icon: ListChecks, badge: tasksBadge },
-    // The roster was always a workspace mode; it just had no tab of its own.
-    { key: "development", label: "Members", Icon: Users },
-  ];
-  /** Sheet already clears the Duo dock — don't double-pad that edge. */
-  const padLeft =
-    (iconRailEdge === "left" ? 0 : WS.pageGutter) + cluster.left;
-  const padRight =
-    (iconRailEdge === "right" ? 0 : WS.pageGutter) + cluster.right;
+  /** Sheet clears the rail; keep a page gutter so the control is not flush. */
+  const padLeft = WS.pageGutter + cluster.left;
+  const padRight = WS.pageGutter + cluster.right;
+  const maxWidth = Math.min(columnWidth, CONTENT_MAX_WIDTH);
+  const options: SegmentOption<WorkspaceViewMode>[] = OPTIONS.map((option) => {
+    if (option.key === "calendar") return { ...option, badge: calendarBadge };
+    return option;
+  });
 
   return (
     <View
       style={{
         alignSelf: "center",
         width: "100%",
-        maxWidth: Math.min(columnWidth, CONTENT_MAX_WIDTH),
+        maxWidth,
         marginTop: 8,
         marginBottom: 4,
         paddingLeft: padLeft,
@@ -63,6 +58,8 @@ export function WorkspaceViewToggle({
         options={options}
         value={mode}
         onChange={onChange}
+        variant="quiet"
+        fit="single-row"
         testID="workspace-view-toggle"
         testIDPrefix="workspace-view"
       />

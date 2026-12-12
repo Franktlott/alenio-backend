@@ -64,16 +64,29 @@ export type DiscoverArticleDetail = DiscoverArticleSummary & {
   viewCount: number;
 };
 
+/** Home Explore carousel: featured articles first, topped up with the newest. */
 export async function fetchHomeDiscoverArticles(): Promise<DiscoverArticleSummary[]> {
+  const LIMIT = 5;
   try {
-    const featured = await api.get<DiscoverArticleSummary[]>(
-      "/api/discover/articles?featured=1&limit=1",
-    );
-    if (featured.length > 0) return featured.slice(0, 1);
-    const recent = await api.get<DiscoverArticleSummary[]>(
-      "/api/discover/articles?limit=1",
-    );
-    return recent.slice(0, 1);
+    const [featured, recent] = await Promise.all([
+      api
+        .get<DiscoverArticleSummary[]>(
+          `/api/discover/articles?featured=1&limit=${LIMIT}`,
+        )
+        .catch(() => [] as DiscoverArticleSummary[]),
+      api
+        .get<DiscoverArticleSummary[]>(`/api/discover/articles?limit=${LIMIT}`)
+        .catch(() => [] as DiscoverArticleSummary[]),
+    ]);
+    const seen = new Set<string>();
+    const merged: DiscoverArticleSummary[] = [];
+    for (const article of [...featured, ...recent]) {
+      if (seen.has(article.slug)) continue;
+      seen.add(article.slug);
+      merged.push(article);
+      if (merged.length >= LIMIT) break;
+    }
+    return merged;
   } catch {
     return [];
   }

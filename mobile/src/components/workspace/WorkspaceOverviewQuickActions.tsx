@@ -1,172 +1,170 @@
+import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import {
-  CalendarDays,
-  CheckSquare,
-  Settings,
-  type LucideIcon,
-} from "lucide-react-native";
+import { Megaphone, Users } from "lucide-react-native";
+import { ScheduleKindIcon } from "@/components/schedule/ScheduleKindIcon";
 
-type ActionKey = "event" | "task" | "settings";
+type ActionKey = "task" | "checkIn" | "event" | "post";
 
 type Action = {
   key: ActionKey;
   label: string;
-  Icon: LucideIcon;
+  icon: ReactNode;
   onPress: () => void;
   disabled?: boolean;
 };
 
 type Props = {
-  onScheduleEvent: () => void;
   onCreateTask: () => void;
-  onWorkspaceSettings?: () => void;
-  canScheduleEvent?: boolean;
+  onCreateCheckIn: () => void;
+  onScheduleEvent: () => void;
+  onPostUpdate: () => void;
   canCreateTask?: boolean;
-  /** Owners/leaders: show Workspace settings tile. */
-  canOpenSettings?: boolean;
+  canCreateCheckIn?: boolean;
+  canScheduleEvent?: boolean;
+  canPostUpdate?: boolean;
+  showTask?: boolean;
+  showCheckIn?: boolean;
+  showEvent?: boolean;
+  showPost?: boolean;
 };
 
-/** Soft white tiles + muted brand icon chips — premium without loud purple fills. */
-const ICON = "#5B21B6";
-const LABEL = "#1F2937";
-const TILE = "#FFFFFF";
-const TILE_PRESSED = "#F8FAFC";
-const CHIP = "#F5F3FF";
-const BORDER = "#E8EAF0";
+const ICON = "#7C3AED";
+const LABEL = "#111827";
+const CHIP = "#EDE9FE";
 
 /**
- * Overview quick actions under the workspace card.
- * Settings appears for owners/leaders only.
+ * Overview quick actions — only surfaces the current user can use.
  */
 export function WorkspaceOverviewQuickActions({
-  onScheduleEvent,
   onCreateTask,
-  onWorkspaceSettings,
-  canScheduleEvent = true,
+  onCreateCheckIn,
+  onScheduleEvent,
+  onPostUpdate,
   canCreateTask = true,
-  canOpenSettings = false,
+  canCreateCheckIn = true,
+  canScheduleEvent = true,
+  canPostUpdate = true,
+  showTask = true,
+  showCheckIn = true,
+  showEvent = true,
+  showPost = true,
 }: Props) {
-  const actions: Action[] = [
-    {
-      key: "event",
-      label: "New event",
-      Icon: CalendarDays,
-      onPress: onScheduleEvent,
-      disabled: !canScheduleEvent,
-    },
-    {
+  const actions: Action[] = [];
+  if (showTask) {
+    actions.push({
       key: "task",
       label: "New task",
-      Icon: CheckSquare,
+      icon: <ScheduleKindIcon kind="task" size={18} color="#475569" />,
       onPress: onCreateTask,
       disabled: !canCreateTask,
-    },
-  ];
-
-  if (canOpenSettings && onWorkspaceSettings) {
+    });
+  }
+  if (showCheckIn) {
     actions.push({
-      key: "settings",
-      // Two lines so the tile doesn't ellipsize to "Workplace…"
-      label: "Workplace\nsettings",
-      Icon: Settings,
-      onPress: onWorkspaceSettings,
+      key: "checkIn",
+      label: "Check-in",
+      icon: <Users size={18} color={ICON} strokeWidth={2.2} />,
+      onPress: onCreateCheckIn,
+      disabled: !canCreateCheckIn,
+    });
+  }
+  if (showEvent) {
+    actions.push({
+      key: "event",
+      label: "Event",
+      icon: <ScheduleKindIcon kind="event" size={18} color="#4F5FC7" />,
+      onPress: onScheduleEvent,
+      disabled: !canScheduleEvent,
+    });
+  }
+  if (showPost) {
+    actions.push({
+      key: "post",
+      label: "Update",
+      icon: <Megaphone size={18} color={ICON} strokeWidth={2.2} />,
+      onPress: onPostUpdate,
+      disabled: !canPostUpdate,
     });
   }
 
+  if (actions.length === 0) return null;
+
   return (
-    <View style={styles.row} testID="workspace-overview-quick-actions">
-      {actions.map(({ key, label, Icon, onPress, disabled }) => (
-        <View key={key} style={styles.cell}>
+    <View style={styles.wrap} testID="workspace-overview-quick-actions">
+      <Text style={styles.heading}>Quick Actions</Text>
+      <View style={styles.row}>
+        {actions.map(({ key, label, icon, onPress, disabled }) => (
           <Pressable
+            key={key}
             onPress={onPress}
             disabled={disabled}
             accessibilityRole="button"
             accessibilityLabel={label}
             accessibilityState={{ disabled: !!disabled }}
             testID={`workspace-overview-action-${key}`}
-            style={styles.pressable}
+            style={({ pressed }) => [
+              styles.tile,
+              disabled ? styles.tileDisabled : null,
+              pressed && !disabled ? styles.tilePressed : null,
+            ]}
           >
-            {({ pressed }) => (
-              <View
-                style={[
-                  styles.tile,
-                  disabled ? styles.tileDisabled : null,
-                  pressed && !disabled ? styles.tilePressed : null,
-                ]}
-              >
-                <View style={styles.iconChip}>
-                  <Icon size={14} color={ICON} strokeWidth={2.2} />
-                </View>
-                <Text
-                  style={styles.label}
-                  numberOfLines={key === "settings" ? 2 : 1}
-                >
-                  {label}
-                </Text>
-              </View>
-            )}
+            <View style={styles.iconChip}>{icon}</View>
+            <Text style={styles.label} numberOfLines={1}>
+              {label}
+            </Text>
           </Pressable>
-        </View>
-      ))}
+        ))}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
+  wrap: {
     width: "100%",
-    flexDirection: "row",
-    alignItems: "stretch",
-    gap: 6,
+    paddingTop: 4,
+    paddingBottom: 2,
   },
-  cell: {
+  heading: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: "800",
+    letterSpacing: -0.2,
+    color: LABEL,
+    marginBottom: 12,
+  },
+  row: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  tile: {
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: 0,
     minWidth: 0,
-  },
-  pressable: {
-    width: "100%",
-  },
-  tile: {
-    width: "100%",
-    minHeight: 72,
-    borderRadius: 12,
-    backgroundColor: TILE,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: BORDER,
     alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 4,
-    paddingVertical: 10,
-    shadowColor: "#1E1B4B",
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 1,
+    gap: 8,
   },
   tilePressed: {
-    backgroundColor: TILE_PRESSED,
-    shadowOpacity: 0.03,
+    opacity: 0.85,
   },
   tileDisabled: {
     opacity: 0.4,
   },
   iconChip: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
+    width: 48,
+    height: 48,
+    borderRadius: 14,
     backgroundColor: CHIP,
     alignItems: "center",
     justifyContent: "center",
   },
   label: {
-    marginTop: 6,
-    width: "100%",
     fontSize: 12,
-    lineHeight: 14,
-    fontWeight: "600",
-    letterSpacing: -0.1,
+    lineHeight: 15,
+    fontWeight: "700",
     color: LABEL,
     textAlign: "center",
   },

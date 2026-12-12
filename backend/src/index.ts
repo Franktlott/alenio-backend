@@ -201,6 +201,7 @@ import { publicGoWalksRouter } from "./routes/public-go-walks";
 import { walksRouter } from "./routes/walks";
 import { teamHealthHistoryRouter } from "./routes/team-health-history";
 import { teamMomentumRouter } from "./routes/team-momentum";
+import { teamWeatherRouter } from "./routes/team-weather";
 import { captureMissingDailyTeamHealthSnapshots } from "./lib/team-health-snapshots";
 import { isValidTimeZone } from "./lib/timezone";
 import { redeemPendingInvitesForUser } from "./lib/team-invites";
@@ -1251,11 +1252,7 @@ async function handleFileUpload(
           403,
         );
       }
-      const team = await prisma.team.findUnique({
-        where: { id: teamIdRaw },
-        select: { image: true },
-      });
-      await deleteStorageObjectByUrlIfOwned(team?.image ?? undefined);
+      // The PATCH that saves this new URL retires the previous photo.
       const uploaded = await uploadFileToFirebaseStorage({
         userId: user.id,
         file,
@@ -2766,6 +2763,7 @@ app.route("/api/teams/:teamId/seneca/focus", senecaFocusRouter);
 app.route("/api/teams/:teamId/seneca-studio", senecaStudioRouter as any);
 app.route("/api/teams/:teamId/tasks", tasksRouter);
 app.route("/api/teams/:teamId/health-history", teamHealthHistoryRouter);
+app.route("/api/teams/:teamId/weather", teamWeatherRouter);
 app.route("/api/teams/:teamId/stars", teamMomentumRouter);
 app.route("/api/teams/:teamId/momentum", teamMomentumRouter);
 app.route("/api/teams/:teamId/messages", messagesRouter);

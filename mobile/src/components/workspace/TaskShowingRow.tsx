@@ -1,29 +1,26 @@
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { Plus, Search, SlidersHorizontal } from "lucide-react-native";
+import { Search, SlidersHorizontal } from "lucide-react-native";
 import type { WorkspaceFiltersState } from "./workspace-types";
-import { WS } from "./workspace-ui";
-import { colors } from "@/theme";
+import { overviewChrome, overviewType } from "./workspace-ui";
+import type { WorkspaceColors } from "./workspace-colors";
 
 type Props = {
   filters: WorkspaceFiltersState;
   searchQuery: string;
   onChangeSearch: (value: string) => void;
   onOpenFilterView: () => void;
-  canCreateTask: boolean;
-  onCreateTask: () => void;
-  createLabel?: "Task";
+  theme: WorkspaceColors;
 };
 
-const CONTROL_HEIGHT = 28;
+const CONTROL_HEIGHT = overviewChrome.touchMin;
+const CONTROL_RADIUS = overviewChrome.headerIconRadius;
 
 export function TaskShowingRow({
   filters,
   searchQuery,
   onChangeSearch,
   onOpenFilterView,
-  canCreateTask,
-  onCreateTask,
-  createLabel = "Task",
+  theme,
 }: Props) {
   const filtersActive =
     filters.dueDate !== "all" ||
@@ -35,17 +32,17 @@ export function TaskShowingRow({
   return (
     <View testID="task-showing-row">
       <View style={styles.row}>
-        <View style={styles.search} testID="task-search-control">
-          <Search size={12} color="#8A96A8" strokeWidth={2.1} />
+        <View style={[styles.search, { backgroundColor: theme.neutral, borderColor: theme.border }]} testID="task-search-control">
+          <Search size={14} color={theme.secondary} strokeWidth={2.1} />
           <TextInput
             value={searchQuery}
             onChangeText={onChangeSearch}
             placeholder="Search tasks..."
-            placeholderTextColor="#8A96A8"
+            placeholderTextColor={theme.muted}
             returnKeyType="search"
             clearButtonMode="while-editing"
             autoCorrect={false}
-            style={styles.searchInput}
+            style={[styles.searchInput, { color: theme.ink }]}
             accessibilityLabel="Search tasks"
             testID="task-search-input"
           />
@@ -55,34 +52,19 @@ export function TaskShowingRow({
           onPress={onOpenFilterView}
           style={[
             styles.filter,
-            filtersActive ? styles.filterActive : null,
+            { backgroundColor: filtersActive ? theme.soft : theme.control, borderColor: theme.border },
           ]}
           accessibilityRole="button"
           accessibilityLabel="Open task filters"
           testID="task-filter-button"
         >
           <SlidersHorizontal
-            size={12}
-            color={filtersActive ? WS.ink : WS.muted}
+            size={14}
+            color={filtersActive ? theme.accent : theme.secondary}
             strokeWidth={2.2}
           />
-          <Text style={styles.filterLabel}>Filters</Text>
+          <Text style={[styles.filterLabel, { color: filtersActive ? theme.accent : theme.ink }]}>Filters</Text>
         </Pressable>
-
-        {canCreateTask ? (
-          <Pressable
-            onPress={onCreateTask}
-            style={styles.newButton}
-            accessibilityRole="button"
-            accessibilityLabel={`New ${createLabel}`}
-            testID="task-new-button"
-          >
-            <Plus size={12} color="#FFFFFF" strokeWidth={2.6} />
-            <Text style={styles.newLabel} numberOfLines={1}>
-              New
-            </Text>
-          </Pressable>
-        ) : null}
       </View>
     </View>
   );
@@ -100,10 +82,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 8,
-    borderRadius: 8,
+    borderRadius: CONTROL_RADIUS,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E4E7EC",
-    backgroundColor: "#FFFFFF",
   },
   searchInput: {
     flex: 1,
@@ -114,7 +94,6 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 16,
     textAlignVertical: "center",
-    color: WS.ink,
   },
   filter: {
     height: CONTROL_HEIGHT,
@@ -122,34 +101,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    borderRadius: 8,
+    borderRadius: CONTROL_RADIUS,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E4E7EC",
-    backgroundColor: "#FFFFFF",
-  },
-  filterActive: {
-    borderColor: "#D0D5DD",
-    backgroundColor: "#F5F7FA",
   },
   filterLabel: {
-    fontSize: 12,
+    ...overviewType.supporting,
     fontWeight: "600",
-    color: WS.ink,
-  },
-  newButton: {
-    height: CONTROL_HEIGHT,
-    paddingHorizontal: 9,
-    borderRadius: 8,
-    backgroundColor: colors.brand,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  newLabel: {
-    marginLeft: 3,
-    fontSize: 12,
-    lineHeight: 14,
-    fontWeight: "700",
-    color: "#FFFFFF",
   },
 });

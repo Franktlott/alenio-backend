@@ -3,6 +3,7 @@ import { View, Text, Image, Pressable, type ViewStyle } from "react-native";
 import { ChevronRight } from "lucide-react-native";
 import type { Team } from "@/lib/types";
 import { resolveUserImageUrl, teamInitials } from "@/lib/user-avatar";
+import { tones } from "@/theme";
 
 export const WORKSPACE_SWITCH_HINT = "Tap a workspace to switch.";
 
@@ -44,8 +45,8 @@ export function WorkspaceTeamAvatar({
   team,
   size = 48,
   active = false,
-  backgroundColor = "#EEF2FF",
-  textColor = "#4361EE",
+  backgroundColor = tones.accent.bg,
+  textColor = tones.accent.fg,
   borderColor,
   radius,
 }: {

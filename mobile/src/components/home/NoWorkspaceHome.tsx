@@ -340,7 +340,7 @@ export function NoWorkspaceHome({
               <View style={[styles.insightColumn, { width: columnWidth }]}>
                 <View style={styles.insightGrow}>{insightCard(true, true)}</View>
                 <View style={[styles.exploreSlot, { width: columnWidth }]}>
-                  <HomeDiscover width={columnWidth} />
+                  <HomeDiscover width={columnWidth} fill />
                 </View>
               </View>
             </View>
@@ -613,13 +613,11 @@ const styles = StyleSheet.create({
   },
   todayColumn: {
     alignSelf: "stretch",
+    gap: CARD_GAP,
   },
   todayFill: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
+    flex: 1,
+    minHeight: 0,
   },
   insightColumn: {
     alignSelf: "stretch",
@@ -632,14 +630,18 @@ const styles = StyleSheet.create({
   },
   /** Insight fills leftover height above the content-sized Explore card. */
   insightGrow: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
     minHeight: 0,
     alignSelf: "stretch",
     width: "100%",
   },
   exploreSlot: {
-    flexGrow: 0,
-    flexShrink: 0,
+    flexGrow: 1.3,
+    flexShrink: 1,
+    flexBasis: 0,
+    minHeight: 0,
     alignSelf: "stretch",
     width: "100%",
   },
@@ -660,6 +662,7 @@ const styles = StyleSheet.create({
   },
   todaySlot: {
     marginTop: CARD_GAP,
+    gap: CARD_GAP,
   },
   belowPair: {
     marginTop: CARD_GAP,

@@ -102,10 +102,11 @@ describe("nextMilestoneTarget", () => {
     expect(nextMilestoneTarget(20)).toBe(50);
   });
 
-  test("moves in fifties once the journey passes 50", () => {
+  test("follows the extended catalog past 50", () => {
     expect(nextMilestoneTarget(50)).toBe(100);
     expect(nextMilestoneTarget(75)).toBe(100);
-    expect(nextMilestoneTarget(100)).toBe(150);
+    expect(nextMilestoneTarget(100)).toBe(250);
+    expect(nextMilestoneTarget(5000)).toBe(5000);
   });
 });
 

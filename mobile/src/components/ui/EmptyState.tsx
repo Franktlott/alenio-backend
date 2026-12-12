@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
 import { elevation } from "@/theme";
 import { AppText } from "./AppText";
-import { Button } from "./Button";
+import { Button, type ButtonVariant } from "./Button";
 import { IconTile, type TintName } from "./IconTile";
 
 /**
@@ -16,6 +16,7 @@ export function EmptyState({
   body,
   actionLabel,
   actionIcon,
+  actionVariant = "soft",
   onAction,
   card = false,
   style,
@@ -27,6 +28,7 @@ export function EmptyState({
   body?: string;
   actionLabel?: string;
   actionIcon?: ReactNode;
+  actionVariant?: ButtonVariant;
   onAction?: () => void;
   card?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -59,7 +61,7 @@ export function EmptyState({
       ) : null}
       {onAction && actionLabel ? (
         <Button
-          variant="soft"
+          variant={actionVariant}
           size="sm"
           label={actionLabel}
           icon={actionIcon}

@@ -6,13 +6,13 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { WorkspaceOverviewCard } from "@/components/workspace/WorkspaceOverviewCard";
+import { WorkspaceOverviewHeader } from "@/components/workspace/WorkspaceOverviewHeader";
 import { useAdaptiveLayout } from "@/lib/adaptive-layout";
 import type { Team } from "@/lib/types";
 import { WS } from "@/components/workspace/workspace-ui";
 
 type Props = {
-  team: Pick<Team, "name" | "image" | "coverImage"> | null;
+  team: Pick<Team, "name" | "image"> | null;
 };
 
 const BONE = "#EDE9FE";
@@ -20,27 +20,28 @@ const BONE_SOFT = "#F5F3FF";
 
 /**
  * Shown only while a newly selected workspace has nothing on screen yet.
- * Hero stays solid; only the grey placeholders breathe so the purple/white
- * page never shows through translucent cards on Duo.
+ * The identity header stays steady while the placeholders breathe.
  */
 export function WorkspaceOpeningState({ team }: Props) {
   const name = team?.name?.trim() || "Workspace";
   const breath = useBreath();
   const adaptive = useAdaptiveLayout();
-  const padLeft =
-    adaptive.iconRailEdge === "left"
-      ? 0
-      : adaptive.iconRailEdge
-        ? Math.max(WS.pageGutter, adaptive.contentPadLeft)
-        : adaptive.contentPadLeft + WS.pageGutter;
-  const padRight =
-    adaptive.iconRailEdge === "right"
-      ? 0
-      : adaptive.iconRailEdge
-        ? Math.max(WS.pageGutter, adaptive.contentPadRight)
-        : adaptive.contentPadRight + WS.pageGutter;
-  const coverUri = team?.coverImage?.trim() || team?.image?.trim() || null;
-
+  const railClearsLeft =
+    adaptive.iconRailEdge === "left" ||
+    (adaptive.showRail && adaptive.railEdge === "left");
+  const railClearsRight =
+    adaptive.iconRailEdge === "right" ||
+    (adaptive.showRail && adaptive.railEdge === "right");
+  const padLeft = railClearsLeft
+    ? 0
+    : adaptive.iconRailEdge || adaptive.showRail
+      ? Math.max(WS.pageGutter, adaptive.contentPadLeft)
+      : adaptive.contentPadLeft + WS.pageGutter;
+  const padRight = railClearsRight
+    ? 0
+    : adaptive.iconRailEdge || adaptive.showRail
+      ? Math.max(WS.pageGutter, adaptive.contentPadRight)
+      : adaptive.contentPadRight + WS.pageGutter;
   return (
     <ScrollView
       style={styles.scroll}
@@ -53,9 +54,9 @@ export function WorkspaceOpeningState({ team }: Props) {
       accessibilityLabel={`Opening ${name}`}
       testID="workspace-opening"
     >
-      <WorkspaceOverviewCard
+      <WorkspaceOverviewHeader
         workspaceName={name}
-        coverSource={coverUri ? { uri: coverUri } : undefined}
+        markUri={team?.image}
       />
       <View
         style={styles.stack}

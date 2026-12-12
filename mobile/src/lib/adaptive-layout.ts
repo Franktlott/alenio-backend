@@ -98,9 +98,10 @@ export function splitPaneWidths(
   rowX: number,
   rowWidth: number,
   hingeX: number,
+  paneGap = PANE_GAP,
 ): { gridPaneWidth: number; detailPaneWidth: number; onHinge: boolean } {
-  const area = Math.max(0, rowWidth - PANE_GAP);
-  const centeredGrid = hingeX - rowX - PANE_GAP / 2;
+  const area = Math.max(0, rowWidth - paneGap);
+  const centeredGrid = hingeX - rowX - paneGap / 2;
   const centeredDetail = area - centeredGrid;
   const onHinge =
     centeredGrid >= GRID_MIN_FOR_CENTERED_DIVIDER &&

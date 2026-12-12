@@ -4,6 +4,7 @@ import type {
   ActivityFeedType,
   ActivityReactions,
 } from "@/components/activity/types";
+import { nextStarsMilestone } from "@/lib/stars";
 import type { PersonalRecognition } from "@/lib/types";
 
 /**
@@ -42,22 +43,15 @@ export function joinedMemberName(item: ActivityFeedItem): string {
   return fromMetadata || item.actor?.name?.trim() || "A new teammate";
 }
 
-/** Stars celebrates 5, 10, 20, 50, then every +50 assigned completions. */
-const MILESTONE_STEPS = [5, 10, 20, 50] as const;
-
 export function milestoneStreakCount(count: number | null | undefined): number {
   return typeof count === "number" && count > 0 ? Math.floor(count) : 0;
 }
 
 /**
- * The next streak the backend will celebrate. Mirrors isStarsMilestone /
- * nextStarsMilestone — keep the two in step.
+ * The next streak the backend will celebrate. Mirrors nextStarsMilestone.
  */
 export function nextMilestoneTarget(count: number | null | undefined): number {
-  const streak = milestoneStreakCount(count);
-  const step = MILESTONE_STEPS.find((value) => value > streak);
-  if (step) return step;
-  return Math.floor(streak / 50) * 50 + 50;
+  return nextStarsMilestone(milestoneStreakCount(count));
 }
 
 /** Milestone counts are total assigned completions that filled a star. */

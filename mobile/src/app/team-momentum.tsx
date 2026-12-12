@@ -7,9 +7,10 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   CircleAlert,
   LockKeyhole,
@@ -21,9 +22,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api/api";
 import { useSession } from "@/lib/auth/use-session";
-import { StarsHeroCard } from "@/components/stars/StarsHeroCard";
-import { StarsJourneyList } from "@/components/stars/StarsJourneyList";
-import { StarsNextMilestoneRow } from "@/components/stars/StarsNextMilestoneRow";
+import { StarsPersonalBoard } from "@/components/stars/StarsPersonalBoard";
 import { StarsTeamHeroCard } from "@/components/stars/StarsTeamHeroCard";
 import { StarsTeamRoster } from "@/components/stars/StarsTeamRoster";
 import {
@@ -146,19 +145,25 @@ export default function TeamStarsScreen() {
   const defaultedLeaderTab = useRef(false);
   const { data: teams, isLoading: teamsLoading } = useQuery({
     queryKey: ["teams"],
-    queryFn: () => api.get<Array<{ id: string; role?: string }>>("/api/teams"),
+    queryFn: () =>
+      api.get<Array<{ id: string; name?: string; role?: string }>>("/api/teams"),
     enabled: !!teamId,
   });
-  const myRole = teams?.find((team) => team.id === teamId)?.role;
+  const activeTeam = teams?.find((team) => team.id === teamId);
+  const myRole = activeTeam?.role;
+  const workspaceName = activeTeam?.name?.trim() || null;
   const canSeeTeam = isLeaderRole(myRole);
   const [selectedMember, setSelectedMember] =
     useState<TeamMomentumMemberSummary | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
-  const journeyActiveY = useRef(0);
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { columnWidth } = useAdaptiveLayout();
   const statusCluster = useStatusClusterInset();
+  // Hug short My Stars content; allow taller Team roster to scroll.
+  const scrollMaxHeight = Math.round(windowHeight * 0.58);
   const columnPad = {
     alignSelf: "center" as const,
     width: "100%" as const,
@@ -192,16 +197,29 @@ export default function TeamStarsScreen() {
   );
 
   // Leaders land on Team; everyone else stays on My Stars.
+  // Deep link with memberUserId opens that person’s board.
   useEffect(() => {
     if (defaultedLeaderTab.current || teamsLoading) return;
     if (!canSeeTeam) return;
     defaultedLeaderTab.current = true;
-    if (!memberUserId) setMode("team");
-  }, [canSeeTeam, teamsLoading, memberUserId]);
+    if (!memberUserId || memberUserId === currentUserId) {
+      if (!memberUserId) setMode("team");
+      else setMode("mine");
+      return;
+    }
+    setMode("team");
+  }, [canSeeTeam, teamsLoading, memberUserId, currentUserId]);
 
   useEffect(() => {
     if (!canSeeTeam && mode === "team") setMode("mine");
   }, [canSeeTeam, mode]);
+
+  useEffect(() => {
+    if (!memberUserId || memberUserId === currentUserId) return;
+    if (!canSeeTeam || roster.length === 0) return;
+    const row = roster.find((item) => item.userId === memberUserId);
+    if (row) setSelectedMember(row);
+  }, [memberUserId, currentUserId, canSeeTeam, roster]);
 
   useEffect(() => {
     if (openedPersonalFallback.current || mode !== "team") return;
@@ -230,9 +248,9 @@ export default function TeamStarsScreen() {
         nextMilestone: detail.nextMilestone,
         remainingToMilestone: detail.remainingToMilestone,
         dayStreak: detail.dayStreak ?? 0,
-        journey: detail.journey?.length
-          ? detail.journey
-          : buildStarsJourney(memberStars(detail.member)),
+        // Always build from the lifetime star total so the catalog stays
+        // authoritative even when an older API journey payload is returned.
+        journey: buildStarsJourney(memberStars(detail.member)),
       }
     : null;
   const activeJourney = path?.journey.find((step) => step.status === "active");
@@ -248,8 +266,19 @@ export default function TeamStarsScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <SafeAreaView style={styles.safe} edges={["bottom"]}>
+    <View style={styles.overlay}>
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={closeSheet}
+        accessibilityLabel="Dismiss Stars"
+      />
+      <View
+        style={[
+          styles.sheet,
+          { paddingBottom: Math.max(insets.bottom, 12) },
+        ]}
+      >
+        <View style={styles.handle} />
         <View style={[styles.header, columnPad]}>
           <Image
             source={require("@/assets/alenio-icon.png")}
@@ -259,6 +288,7 @@ export default function TeamStarsScreen() {
           />
           <View style={styles.headerCopy}>
             <Text style={styles.title}>Stars</Text>
+            <Text style={styles.subtitle}>Assigned work earns stars.</Text>
           </View>
           <Pressable
             onPress={() => setShowInfo(true)}
@@ -298,7 +328,9 @@ export default function TeamStarsScreen() {
 
         <ScrollView
           ref={scrollRef}
+          style={{ maxHeight: scrollMaxHeight }}
           contentContainerStyle={[styles.scroll, styles.scrollAlign]}
+          bounces={mode === "team"}
           refreshControl={
             <RefreshControl refreshing={isPullRefreshing} onRefresh={onRefresh} />
           }
@@ -329,43 +361,33 @@ export default function TeamStarsScreen() {
                 </Pressable>
               </View>
             ) : detail && path ? (
-              <View testID="my-stars-page" style={styles.mineStack}>
-                <StarsHeroCard
-                  currentStars={path.currentStars}
-                  dayStreak={path.dayStreak}
-                  filledInSegment={path.filledInSegment}
-                  segmentSize={path.segmentSize}
-                />
-                <StarsNextMilestoneRow
-                  title={nextMilestoneTitle}
-                  remaining={path.remainingToMilestone}
-                  onPress={() => {
-                    scrollRef.current?.scrollTo({
-                      y: Math.max(0, journeyActiveY.current - 24),
-                      animated: true,
-                    });
-                  }}
-                />
-                <View
-                  onLayout={(event) => {
-                    journeyActiveY.current = event.nativeEvent.layout.y;
-                  }}
-                >
-                  <StarsJourneyList steps={path.journey} />
-                </View>
-                <Text style={styles.footerNote}>
-                  Assigned workspace tasks fill a star. Private tasks do not.
-                </Text>
-              </View>
+              <StarsPersonalBoard
+                testID="my-stars-page"
+                currentStars={path.currentStars}
+                dayStreak={path.dayStreak}
+                filledInSegment={path.filledInSegment}
+                segmentSize={path.segmentSize}
+                nextMilestone={path.nextMilestone}
+                remainingToMilestone={path.remainingToMilestone}
+                milestoneTitle={nextMilestoneTitle}
+                journey={path.journey}
+                completions={detail.currentRun?.completions ?? []}
+                truncated={detail.currentRun?.truncated ?? false}
+                totalCount={detail.currentRun?.totalCount}
+                workspaceName={workspaceName}
+              />
             ) : (
-              <View testID="my-stars-page" style={styles.mineStack}>
-                <StarsHeroCard currentStars={0} dayStreak={0} />
-                <StarsNextMilestoneRow title="Getting Started" remaining={5} />
-                <StarsJourneyList steps={buildStarsJourney(0)} />
-                <Text style={styles.footerNote}>
-                  Assigned workspace tasks fill a star. Private tasks do not.
-                </Text>
-              </View>
+              <StarsPersonalBoard
+                testID="my-stars-page"
+                currentStars={0}
+                dayStreak={0}
+                milestoneTitle="Getting Started"
+                remainingToMilestone={5}
+                nextMilestone={5}
+                journey={buildStarsJourney(0)}
+                completions={[]}
+                workspaceName={workspaceName}
+              />
             )
           ) : accessState ? (
             <BrandedState
@@ -415,12 +437,10 @@ export default function TeamStarsScreen() {
         >
           <AlenioSheetCard>
             <Text style={styles.infoBody}>
-              Complete an assigned workspace task and a hollow star fills in.
-              Your journey hits Getting Started (5), Finding Your Rhythm (10),
-              Building Momentum (20), and Going Further (50), then continues every
-              50. Keep completing on consecutive calendar days to grow your day
-              streak — missing a day resets the streak, not your stars. Private
-              reminders don’t count. Only uncompleting a task can remove a star.
+              Complete an assigned workspace task to earn a star. Stars
+              accumulate for life and unlock achievements from Getting Started
+              (5) through Beyond Excellence (5,000). Private reminders don’t
+              count. Only uncompleting a task can remove a star.
             </Text>
           </AlenioSheetCard>
         </AlenioBottomSheet>
@@ -428,7 +448,11 @@ export default function TeamStarsScreen() {
         <AlenioBottomSheet
           visible={!!selectedMember}
           title={selectedMember?.name || "Member stars"}
+          subtitle="Achievement board"
           onClose={() => setSelectedMember(null)}
+          showMoreIndicator
+          compact
+          bodyHeightRatio={0.58}
           testID="team-stars-detail-sheet"
         >
           {selectedMember ? (
@@ -441,40 +465,69 @@ export default function TeamStarsScreen() {
                   segment.remainingToMilestone;
                 const next =
                   selectedMember.nextMilestone ?? segment.nextMilestone;
+                const memberDetail =
+                  detail?.member?.userId === selectedMember.userId
+                    ? detail
+                    : null;
+                const memberDayStreak = memberDetail?.dayStreak ?? 0;
+                const memberJourney = buildStarsJourney(stars);
                 return (
-                  <View style={styles.memberSheet}>
-                    <StarsHeroCard
-                      currentStars={stars}
-                      dayStreak={0}
-                      filledInSegment={segment.filledInSegment}
-                      segmentSize={segment.segmentSize}
-                    />
-                    <StarsNextMilestoneRow
-                      title={starsJourneyTitle(next)}
-                      remaining={remaining}
-                    />
-                    <StarsJourneyList steps={buildStarsJourney(stars)} />
-                  </View>
+                  <StarsPersonalBoard
+                    testID="member-stars-board"
+                    currentStars={stars}
+                    dayStreak={memberDayStreak}
+                    filledInSegment={
+                      memberDetail?.filledInSegment ?? segment.filledInSegment
+                    }
+                    segmentSize={
+                      memberDetail?.segmentSize ?? segment.segmentSize
+                    }
+                    nextMilestone={next}
+                    remainingToMilestone={remaining}
+                    milestoneTitle={starsJourneyTitle(next)}
+                    journey={memberJourney}
+                    completions={memberDetail?.currentRun?.completions ?? []}
+                    truncated={memberDetail?.currentRun?.truncated ?? false}
+                    totalCount={memberDetail?.currentRun?.totalCount}
+                    workspaceName={workspaceName}
+                    showFooterNote={false}
+                  />
                 );
               })()}
             </AlenioSheetCard>
           ) : null}
         </AlenioBottomSheet>
-      </SafeAreaView>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
+  overlay: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
   },
-  safe: { flex: 1 },
+  sheet: {
+    width: "100%",
+    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    overflow: "hidden",
+  },
+  handle: {
+    alignSelf: "center",
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#CBD5E1",
+    marginTop: 10,
+    marginBottom: 4,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
-    paddingTop: 10,
+    paddingTop: 6,
     paddingBottom: 8,
     gap: 8,
   },
@@ -492,6 +545,13 @@ const styles = StyleSheet.create({
     fontSize: 18,
     lineHeight: 22,
     fontWeight: "800",
+  },
+  subtitle: {
+    marginTop: 1,
+    fontSize: 12,
+    lineHeight: 15,
+    fontWeight: "500",
+    color: "#475569",
   },
   infoHit: { paddingHorizontal: 8, paddingVertical: 6 },
   infoHitLabel: {
@@ -511,43 +571,32 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   scroll: {
-    paddingBottom: 40,
+    paddingTop: 4,
+    paddingBottom: 16,
+    flexGrow: 0,
   },
   scrollAlign: {
     alignItems: "center",
   },
   scrollColumn: {
-    gap: 12,
+    gap: 14,
+    width: "100%",
+    paddingBottom: 4,
   },
   mineStack: {
-    gap: 12,
-  },
-  memberSheet: {
-    gap: 12,
+    gap: 14,
   },
   teamHeader: {
     gap: 2,
   },
   journeyHeading: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: "#0F172A",
-  },
-  sectionTitle: {
     fontSize: 16,
     fontWeight: "800",
     color: "#0F172A",
   },
   sectionSub: {
     fontSize: 13,
-    color: "#64748B",
-  },
-  footerNote: {
-    marginTop: 16,
-    textAlign: "center",
-    fontSize: 12,
-    lineHeight: 16,
-    color: "#94A3B8",
+    color: "#475569",
   },
   centerState: {
     alignItems: "center",

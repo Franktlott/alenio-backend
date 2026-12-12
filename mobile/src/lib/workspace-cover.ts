@@ -1,4 +1,4 @@
-import { Image } from "react-native";
+import { Image, Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import {
@@ -9,13 +9,13 @@ import {
 } from "@/lib/file-picker";
 
 /**
- * Overview hero card shape (width ÷ height). Matches WorkspaceOverviewCard.
- * Wider than 16:9 so the short banner fills without letterboxing.
+ * Suggested upload crop (width ÷ height). The responsive banner uses cover
+ * fitting to adapt the saved photo to its actual width.
  */
-export const WORKSPACE_COVER_ASPECT = 2.75;
+export const WORKSPACE_COVER_ASPECT = 3.2;
 
-/** Integer pair for the system crop UI (~2.75:1). */
-export const WORKSPACE_COVER_PICKER_ASPECT: [number, number] = [11, 4];
+/** Integer pair for the system crop UI (~3.2:1). */
+export const WORKSPACE_COVER_PICKER_ASPECT: [number, number] = [16, 5];
 
 const COVER_MAX_WIDTH = 2400;
 const ASPECT_TOLERANCE = 0.04;
@@ -72,11 +72,13 @@ function centerCoverCrop(
  * ratio, then center-crops and downsizes if the result is still too big or off-shape.
  */
 export async function pickWorkspaceCoverPhoto(): Promise<PickedFile | null> {
-  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) {
-    throw new Error(
-      "Photo library access is required. Enable it in your device Settings.",
-    );
+  if (Platform.OS !== "web") {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      throw new Error(
+        "Photo library access is required. Enable it in your device Settings.",
+      );
+    }
   }
 
   const result = await ImagePicker.launchImageLibraryAsync({

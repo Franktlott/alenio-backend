@@ -365,6 +365,7 @@ tasksRouter.get("/", async (c) => {
           createdBy: { select: { id: true, name: true, email: true, image: true } },
         },
       },
+      _count: { select: { notes: true } },
     },
     orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }],
     take: limit,
@@ -374,7 +375,15 @@ tasksRouter.get("/", async (c) => {
   const lastTask = tasks.length === limit ? tasks[tasks.length - 1] : undefined;
   const nextCursor = lastTask?.id ?? null;
 
-  return c.json({ data: { tasks, nextCursor } });
+  return c.json({
+    data: {
+      tasks: tasks.map(({ _count, ...task }) => ({
+        ...task,
+        noteCount: _count.notes,
+      })),
+      nextCursor,
+    },
+  });
 });
 
 // POST /api/teams/:teamId/tasks
@@ -1061,7 +1070,10 @@ tasksRouter.post("/:taskId/notes", async (c) => {
     return c.json({ error: { message: "Only the reminder creator can add notes", code: REMINDER_CREATOR_REQUIRED } }, 403);
   }
 
+  // Workspace (location) tasks are open to the whole team — any member can note.
+  const isOpenWorkspaceTask = task.kind === "location_task";
   const isParticipant =
+    isOpenWorkspaceTask ||
     task.creatorId === user.id ||
     task.assignments.some((assignment) => assignment.userId === user.id) ||
     canManageWorkspaceTasks(membership.role);
@@ -1197,6 +1209,7 @@ tasksRouter.get("/:taskId", async (c) => {
       subtasks: subtasksInclude,
       recurrenceRule: true,
       creator: { select: { id: true, name: true, email: true, image: true } },
+      _count: { select: { notes: true } },
     },
   });
 
@@ -1205,7 +1218,8 @@ tasksRouter.get("/:taskId", async (c) => {
     return c.json({ error: { message: "Task not found", code: "NOT_FOUND" } }, 404);
   }
 
-  return c.json({ data: task });
+  const { _count, ...taskData } = task;
+  return c.json({ data: { ...taskData, noteCount: _count.notes } });
 });
 
 // PATCH /api/teams/:teamId/tasks/:taskId

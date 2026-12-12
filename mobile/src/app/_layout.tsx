@@ -685,25 +685,48 @@ function RootLayoutNav() {
             }}
           />
           <Stack.Screen name="create-event" />
-          <Stack.Screen name="plan-one-on-one" />
+          <Stack.Screen
+            name="plan-one-on-one"
+            options={{
+              presentation: "transparentModal",
+              animation: taskDetailAsSheet ? "fade" : "slide_from_bottom",
+              headerShown: false,
+              contentStyle: { backgroundColor: "transparent" },
+            }}
+          />
           <Stack.Screen
             name="task-detail"
             options={{
-              presentation: "transparentModal",
+              presentation: "card",
               headerShown: false,
-              contentStyle: { backgroundColor: "transparent" },
-              animation: taskDetailAsSheet ? "fade" : "slide_from_bottom",
-              gestureDirection: taskDetailAsSheet ? "horizontal" : "vertical",
+              animation: "slide_from_right",
             }}
           />
           <Stack.Screen name="member-profile" />
           <Stack.Screen
             name="team-momentum"
             options={{
-              presentation: "formSheet",
+              // Full-bleed Alenio sheet (not iOS formSheet — that floats with side/bottom gaps).
+              presentation: "transparentModal",
+              animation: "slide_from_bottom",
               headerShown: false,
-              sheetAllowedDetents: [0.92],
-              sheetGrabberVisible: true,
+              contentStyle: { backgroundColor: "transparent" },
+            }}
+          />
+          <Stack.Screen
+            name="guided-walks"
+            options={{
+              presentation: "card",
+              animation: "slide_from_right",
+              headerShown: false,
+            }}
+          />
+          <Stack.Screen
+            name="guided-walk-run"
+            options={{
+              presentation: "card",
+              animation: "slide_from_right",
+              headerShown: false,
             }}
           />
           <Stack.Screen name="workspace" />
@@ -738,6 +761,13 @@ function RootLayoutNav() {
           />
           <Stack.Screen
             name="workspace-timezone"
+            options={{
+              headerShown: false,
+              animation: "slide_from_right",
+            }}
+          />
+          <Stack.Screen
+            name="workspace-week-start"
             options={{
               headerShown: false,
               animation: "slide_from_right",

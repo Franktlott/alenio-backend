@@ -12,10 +12,10 @@ import {
   Gift,
   Info,
   Video,
-  UserRound,
   X,
 } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
 import { CALENDAR_EVENT_COLORS } from "@/lib/calendar-event-colors";
 
 type KeyItem = {
@@ -143,7 +143,7 @@ function KeyPreview({ kind }: { kind: KeyItem["preview"] }) {
   if (kind === "checkIn") {
     return (
       <IconBadge backgroundColor="#ECFDF5">
-        <UserRound
+        <CheckInIcon
           size={12}
           color={CALENDAR_EVENT_COLORS.checkIn}
           strokeWidth={2.25}

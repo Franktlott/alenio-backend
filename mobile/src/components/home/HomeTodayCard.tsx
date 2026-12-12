@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   Pressable,
   ScrollView,
@@ -8,7 +8,6 @@ import {
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import Svg, { Path } from "react-native-svg";
 import {
   CalendarCheck,
   CalendarDays,
@@ -31,9 +30,11 @@ import type { CalendarEvent, HomeTodayItem } from "@/lib/types";
 import { CheckBurst } from "@/components/schedule/CheckBurst";
 import { TimelineRow } from "@/components/schedule/TimelineRow";
 import { EventPreviewSheet } from "@/components/workspace/EventPreviewSheet";
+import { workspaceColors } from "@/components/workspace/workspace-colors";
+import { overviewChrome, overviewType } from "@/components/workspace/workspace-ui";
 import { videoCallHref } from "@/lib/meeting-navigation";
 import { cardSurface } from "@/components/home/home-card-styles";
-import { Button, buttonInk, PanelHeader } from "@/components/ui";
+import { Button, buttonInk } from "@/components/ui";
 import { useTeamStore } from "@/lib/state/team-store";
 import { colors, palette } from "@/theme";
 
@@ -49,6 +50,7 @@ type Props = {
   fill?: boolean;
   /** When the member has 2+ workspaces, show which one each row belongs to. */
   showWorkspace?: boolean;
+  weather?: ReactNode;
 };
 
 type RowState = "past" | "late" | "next" | "later";
@@ -56,6 +58,7 @@ type Lane = "past" | "late" | "open";
 
 const PURPLE = palette.violet;
 const LATE = "#9F1239";
+const headerTheme = workspaceColors.light;
 
 /** On a phone the card shows this many rows, then the rest scroll. */
 const VISIBLE_ROWS = 3;
@@ -67,6 +70,7 @@ export function HomeTodayCard({
   fill = false,
   variant = "default",
   showWorkspace = false,
+  weather,
 }: Props) {
   const queryClient = useQueryClient();
   const [previewEvent, setPreviewEvent] = useState<CalendarEvent | null>(null);
@@ -83,11 +87,6 @@ export function HomeTodayCard({
     .sort(byTime);
   const activeLanes = active.map((item) => laneFor(item, now));
   const nextIndex = nextUpIndex(active, activeLanes, now);
-  const dateLabel = new Date().toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
 
   const closePreview = () => {
     previewRequest.current = null;
@@ -181,9 +180,8 @@ export function HomeTodayCard({
     return itemRow(item, index, key === firstKey, key === lastKey);
   });
 
-  if (!pending && active.length === 0) {
-    return <EmptyTodayCard fill={fill} />;
-  }
+  const empty = !pending && active.length === 0;
+  const compactEmpty = empty && !fill;
 
   return (
     <View
@@ -191,17 +189,14 @@ export function HomeTodayCard({
         styles.card,
         variant === "alenio" ? styles.cardAlenio : null,
         fill ? styles.cardWide : null,
+        compactEmpty ? styles.compactEmptyCard : null,
       ]}
-      testID="home-today-section"
+      testID={empty ? "home-today-empty" : "home-today-section"}
     >
-      <PanelHeader
-        title="Today"
-        subtitle={dateLabel}
-        icon={<CalendarDays size={16} color={PURPLE} strokeWidth={2.2} />}
-        style={styles.header}
-      />
+      <TodayCardHeader compactEmpty={compactEmpty} weather={weather} />
 
-      {pending ? null : active.length > 0 ? (
+      {empty && fill ? <EmptyTodayBody /> : null}
+      {!pending && active.length > 0 ? (
         <View style={fill ? styles.timelineFill : undefined}>
             {scrolls ? (
               <ScrollView
@@ -244,9 +239,7 @@ export function HomeTodayCard({
         </View>
       ) : null}
 
-      {fill ? <Hills /> : null}
-
-      <EventPreviewSheet
+      {!empty ? <EventPreviewSheet
         visible={!!previewEvent}
         event={previewEvent}
         onClose={closePreview}
@@ -259,7 +252,7 @@ export function HomeTodayCard({
               }
             : undefined
         }
-      />
+      /> : null}
     </View>
   );
 }
@@ -272,6 +265,40 @@ function todayDateLabel() {
   });
 }
 
+function TodayCardHeader({
+  compactEmpty,
+  weather,
+}: {
+  compactEmpty: boolean;
+  weather?: ReactNode;
+}) {
+  return (
+    <LinearGradient
+      colors={headerTheme.header}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={[styles.header, compactEmpty && styles.compactEmptyHeader]}
+    >
+      <View style={styles.headerIcon}>
+        <CalendarDays size={overviewChrome.headerGlyph} color={headerTheme.accent} strokeWidth={2.2} />
+      </View>
+      <View style={styles.headerCopy}>
+        <Text accessibilityRole="header" numberOfLines={1} style={styles.headerTitle}>
+          Today
+        </Text>
+        <Text numberOfLines={2} style={styles.headerSubtitle}>
+          {compactEmpty ? "Your day is clear" : todayDateLabel()}
+        </Text>
+      </View>
+      {weather ?? (compactEmpty ? (
+        <View pointerEvents="none" style={styles.emptyCheck}>
+          <Check size={14} color="#FFFFFF" strokeWidth={2.8} />
+        </View>
+      ) : null)}
+    </LinearGradient>
+  );
+}
+
 function todayIsoDate() {
   const now = new Date();
   const month = String(now.getMonth() + 1).padStart(2, "0");
@@ -279,7 +306,7 @@ function todayIsoDate() {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-function EmptyTodayCard({ fill = false }: { fill?: boolean }) {
+function EmptyTodayBody() {
   const activeTeamId = useTeamStore((state) => state.activeTeamId);
   const addToToday = () => {
     if (!activeTeamId) return;
@@ -293,94 +320,23 @@ function EmptyTodayCard({ fill = false }: { fill?: boolean }) {
     });
   };
 
-  if (fill) {
-    return (
-      <View style={styles.emptyTall} testID="home-today-empty">
-        <PanelHeader
-          title="Today"
-          subtitle={todayDateLabel()}
-          icon={<CalendarDays size={16} color={PURPLE} strokeWidth={2.2} />}
-          style={styles.header}
-        />
-        <View style={styles.emptyTallBody}>
-          <View style={styles.emptyMark}>
-            <CalendarCheck size={26} color={PURPLE} strokeWidth={2.1} />
-          </View>
-          <Text style={styles.emptyCaughtTitle}>You're all caught up</Text>
-          <Text style={styles.emptyCaughtBody}>
-            No activities or check-ins scheduled for today.
-          </Text>
-          <Button
-            variant="soft"
-            label="Add to today"
-            onPress={addToToday}
-            icon={<Plus size={14} color={buttonInk("soft")} strokeWidth={2.4} />}
-            testID="home-today-add"
-            style={styles.emptyAdd}
-          />
-        </View>
-        <Hills />
-      </View>
-    );
-  }
-
   return (
-    <LinearGradient
-      colors={["#FBFAFF", "#F5F1FF", "#EEE9FF"]}
-      start={{ x: 0, y: 0.5 }}
-      end={{ x: 1, y: 0.5 }}
-      style={styles.emptyCard}
-      testID="home-today-empty"
-    >
-      <View style={styles.emptyCalendar}>
-        <CalendarDays size={15} color={PURPLE} strokeWidth={2.2} />
+    <View style={styles.emptyTallBody}>
+      <View style={styles.emptyMark}>
+        <CalendarCheck size={26} color={PURPLE} strokeWidth={2.1} />
       </View>
-      <View style={styles.emptyCopy}>
-        <Text style={styles.emptyTitle}>Today</Text>
-        <Text style={styles.emptyText}>Your day is clear</Text>
-      </View>
-      <View pointerEvents="none" style={styles.emptyArtwork}>
-        <Svg width="100%" height="100%" viewBox="0 0 132 62">
-          <Path
-            d="M2 62 C18 57 25 47 38 43 C48 49 54 54 62 56 C72 51 82 31 94 28 C104 39 113 52 130 57 L132 62 Z"
-            fill="#DCD2FF"
-            opacity={0.58}
-          />
-          <Path
-            d="M18 62 C35 57 46 48 57 51 C66 55 72 58 80 58 C89 50 99 42 107 43 C116 50 122 56 132 58 L132 62 Z"
-            fill="#BCA9FF"
-            opacity={0.46}
-          />
-        </Svg>
-        <View style={styles.emptyCheck}>
-          <Check size={14} color="#FFFFFF" strokeWidth={2.8} />
-        </View>
-      </View>
-    </LinearGradient>
-  );
-}
-
-/** Height of the hills strip at the bottom of the wide Today card. The list stops above it. */
-const HILLS_HEIGHT = 72;
-/** The list may run this far into the hills box: the wave crest sits lower than its top edge. */
-const HILLS_OVERLAP = 12;
-
-/** Soft lavender hills pinned to the bottom of the wide Today card. */
-function Hills() {
-  return (
-    <View pointerEvents="none" style={styles.hills}>
-      <Svg width="100%" height="100%" viewBox="0 0 360 90" preserveAspectRatio="none">
-        <Path
-          d="M0 58 C40 46 70 70 120 62 C170 54 200 28 250 34 C300 40 330 58 360 48 L360 90 L0 90 Z"
-          fill="#E7E0FF"
-          opacity={0.85}
-        />
-        <Path
-          d="M0 72 C50 60 90 78 150 70 C210 62 250 48 300 56 C330 62 348 68 360 64 L360 90 L0 90 Z"
-          fill="#D9CFFF"
-          opacity={0.7}
-        />
-      </Svg>
+      <Text style={styles.emptyCaughtTitle}>You're all caught up</Text>
+      <Text style={styles.emptyCaughtBody}>
+        No activities or check-ins scheduled for today.
+      </Text>
+      <Button
+        variant="soft"
+        label="Add to today"
+        onPress={addToToday}
+        icon={<Plus size={14} color={buttonInk("soft")} strokeWidth={2.4} />}
+        testID="home-today-add"
+        style={styles.emptyAdd}
+      />
     </View>
   );
 }
@@ -611,26 +567,16 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   cardAlenio: {},
-  /**
-   * No overflow clipping on the cards themselves: iOS drops the shadow of a
-   * view that clips, so the artwork at the corners rounds itself instead.
-   */
-  emptyCard: {
-    ...cardSurface,
-    minHeight: 68,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingLeft: 14,
-    paddingRight: 118,
-    paddingVertical: 10,
-  },
-  cardWide: {
-    flex: 1,
+  compactEmptyCard: {
     paddingBottom: 0,
   },
-  emptyTall: {
-    ...cardSurface,
+  compactEmptyHeader: {
+    minHeight: 66,
+    borderBottomWidth: 0,
+    borderBottomLeftRadius: overviewChrome.cardRadius - 1,
+    borderBottomRightRadius: overviewChrome.cardRadius - 1,
+  },
+  cardWide: {
     flex: 1,
   },
   emptyTallBody: {
@@ -638,12 +584,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 22,
-    paddingBottom: 56,
+    paddingBottom: 8,
   },
   timelineFill: {
     flex: 1,
     minHeight: 0,
-    marginBottom: HILLS_HEIGHT - HILLS_OVERLAP,
   },
   timelineScroll: {
     flex: 1,
@@ -678,64 +623,46 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     marginTop: 16,
   },
-  hills: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: HILLS_HEIGHT,
-    overflow: "hidden",
-    borderBottomLeftRadius: 19,
-    borderBottomRightRadius: 19,
-  },
-  emptyCalendar: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+  headerIcon: {
+    width: overviewChrome.headerIcon,
+    height: overviewChrome.headerIcon,
+    borderRadius: overviewChrome.headerIconRadius,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.72)",
+    backgroundColor: headerTheme.control,
   },
-  emptyCopy: {
+  headerCopy: {
     flex: 1,
     minWidth: 0,
   },
-  emptyTitle: {
-    fontSize: 16,
-    lineHeight: 21,
-    fontWeight: "800",
-    letterSpacing: -0.2,
-    color: "#111A2B",
+  headerTitle: {
+    ...overviewType.heading,
+    color: headerTheme.ink,
   },
-  emptyText: {
-    fontSize: 10.5,
-    lineHeight: 14,
-    color: "#7C8799",
-  },
-  emptyArtwork: {
-    position: "absolute",
-    right: 0,
-    bottom: 0,
-    width: 132,
-    height: 62,
-    overflow: "hidden",
-    borderBottomRightRadius: 19,
+  headerSubtitle: {
+    ...overviewType.meta,
+    lineHeight: 12,
+    color: headerTheme.secondary,
   },
   emptyCheck: {
-    position: "absolute",
-    right: 32,
-    top: 8,
     width: 28,
     height: 28,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#C7B8FF",
+    backgroundColor: headerTheme.accent,
   },
   header: {
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexShrink: 0,
+    paddingHorizontal: overviewChrome.headerPadH,
+    paddingVertical: overviewChrome.headerPadV,
+    borderTopLeftRadius: overviewChrome.cardRadius - 1,
+    borderTopRightRadius: overviewChrome.cardRadius - 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: headerTheme.border,
   },
   timeline: {
     paddingHorizontal: 14,

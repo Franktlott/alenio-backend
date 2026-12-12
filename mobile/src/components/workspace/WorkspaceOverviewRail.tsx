@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import {
@@ -10,13 +11,19 @@ import type { MemberDevelopmentStatus } from "@/lib/member-development-preview";
 
 type DevelopmentProps = {
   variant?: "team" | "personal";
-  checkInsOnTrackPercent: number;
-  goalsOnTrackPercent: number;
+  /** null = no applicable check-in data yet (do not show 0%). */
+  checkInsOnTrackPercent: number | null;
+  /** null = no applicable goals data yet (do not show 0%). */
+  goalsOnTrackPercent: number | null;
+  checkInsLabel?: string;
+  goalsLabel?: string;
+  periodLabel?: string;
   onTrackCount: number;
   needsAttentionCount: number;
   notStartedCount: number;
   /** Personal status for the member variant. */
   personalStatus?: MemberDevelopmentStatus | null;
+  compact?: boolean;
   onPressCheckIns: () => void;
   onPressGoals: () => void;
   onPressViewMembers: () => void;
@@ -50,22 +57,30 @@ function statusColor(level: MemberDevelopmentStatus["level"]): string {
 function ProgressRing({
   percent,
   label,
+  statusLabel,
   accentColor,
   Icon,
   onPress,
   testID,
   accessibilityLabel,
+  size = RING_SIZE,
 }: {
-  percent: number;
+  percent: number | null;
   label: string;
+  statusLabel?: string;
   accentColor: string;
   Icon: LucideIcon;
   onPress: () => void;
   testID: string;
   accessibilityLabel: string;
+  size?: number;
 }) {
-  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const hasData = percent != null;
+  const clamped = hasData
+    ? Math.max(0, Math.min(100, Math.round(percent)))
+    : 0;
   const dashOffset = RING_CIRCUMFERENCE * (1 - clamped / 100);
+  const valueText = hasData ? `${clamped}%` : "—";
   return (
     <Pressable
       onPress={onPress}
@@ -77,8 +92,8 @@ function ProgressRing({
         pressed ? styles.pressed : null,
       ]}
     >
-      <View style={styles.ringTrack}>
-        <Svg width={RING_SIZE} height={RING_SIZE} style={styles.ringSvg}>
+      <View style={[styles.ringTrack, { width: size, height: size }]}>
+        <Svg width={size} height={size} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} style={styles.ringSvg}>
           <Circle
             cx={RING_SIZE / 2}
             cy={RING_SIZE / 2}
@@ -87,25 +102,38 @@ function ProgressRing({
             strokeWidth={RING_STROKE}
             fill="none"
           />
-          <Circle
-            cx={RING_SIZE / 2}
-            cy={RING_SIZE / 2}
-            r={RING_RADIUS}
-            stroke={accentColor}
-            strokeWidth={RING_STROKE}
-            fill="none"
-            strokeLinecap="round"
-            strokeDasharray={`${RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`}
-            strokeDashoffset={dashOffset}
-            transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
-          />
+          {hasData ? (
+            <Circle
+              cx={RING_SIZE / 2}
+              cy={RING_SIZE / 2}
+              r={RING_RADIUS}
+              stroke={accentColor}
+              strokeWidth={RING_STROKE}
+              fill="none"
+              strokeLinecap="round"
+              strokeDasharray={`${RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`}
+              strokeDashoffset={dashOffset}
+              transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
+            />
+          ) : null}
         </Svg>
         <View style={styles.ringCenter}>
-          <Icon size={12} color={accentColor} strokeWidth={2.4} />
-          <Text style={styles.ringValue}>{clamped}%</Text>
+          <Icon
+            size={size < RING_SIZE ? 9 : 12}
+            color={hasData ? accentColor : SLATE}
+            strokeWidth={2.4}
+          />
+          <Text style={[styles.ringValue, !hasData ? styles.muted : null]}>
+            {valueText}
+          </Text>
           <Text style={styles.ringLabel}>{label}</Text>
         </View>
       </View>
+      {statusLabel ? (
+        <Text style={styles.statusCaption} numberOfLines={1}>
+          {statusLabel}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -143,18 +171,39 @@ export function WorkspaceOverviewTeamDevelopment({
   variant = "team",
   checkInsOnTrackPercent,
   goalsOnTrackPercent,
+  checkInsLabel,
+  goalsLabel,
+  periodLabel = "This period",
   onTrackCount,
   needsAttentionCount,
   notStartedCount,
   personalStatus = null,
+  compact = false,
   onPressCheckIns,
   onPressGoals,
   onPressViewMembers,
 }: DevelopmentProps) {
+  const [bodyWidth, setBodyWidth] = useState(0);
+  const wrapKey = compact && bodyWidth > 0 && bodyWidth < 242;
+  const ringSize = compact ? 60 : RING_SIZE;
   const isPersonal = variant === "personal";
   const statusDot = personalStatus
     ? statusColor(personalStatus.level)
     : SLATE;
+  const resolvedCheckInsLabel =
+    checkInsLabel ??
+    (checkInsOnTrackPercent == null
+      ? "No data yet"
+      : checkInsOnTrackPercent >= 70
+        ? "On Track"
+        : "Needs focus");
+  const resolvedGoalsLabel =
+    goalsLabel ??
+    (goalsOnTrackPercent == null
+      ? "No data yet"
+      : goalsOnTrackPercent >= 70
+        ? "In Progress"
+        : "Needs focus");
 
   return (
     <View
@@ -170,7 +219,9 @@ export function WorkspaceOverviewTeamDevelopment({
             {isPersonal ? "Your Development" : "Team Development"}
           </Text>
           <Text style={styles.subtitle} numberOfLines={1}>
-            {isPersonal ? "Your goals and check-ins" : "Goals and check-ins"}
+            {isPersonal
+              ? "Your goals and check-ins"
+              : periodLabel}
           </Text>
         </View>
         <Pressable
@@ -197,10 +248,15 @@ export function WorkspaceOverviewTeamDevelopment({
         </Pressable>
       </View>
 
-      <View style={styles.body}>
+      <View
+        style={[styles.body, wrapKey && styles.bodyWrap]}
+        onLayout={compact ? ({ nativeEvent }) => setBodyWidth(nativeEvent.layout.width) : undefined}
+      >
         <ProgressRing
           percent={checkInsOnTrackPercent}
+          size={ringSize}
           label="Check-ins"
+          statusLabel={resolvedCheckInsLabel}
           accentColor={PURPLE}
           Icon={CalendarCheck}
           onPress={onPressCheckIns}
@@ -212,60 +268,68 @@ export function WorkspaceOverviewTeamDevelopment({
         <View style={styles.columnDivider} />
         <ProgressRing
           percent={goalsOnTrackPercent}
+          size={ringSize}
           label="Goals"
-          accentColor={PURPLE}
+          statusLabel={resolvedGoalsLabel}
+          accentColor={GREEN}
           Icon={Target}
           onPress={onPressGoals}
           testID="workspace-overview-goals"
           accessibilityLabel={isPersonal ? "Your goals" : "Goals"}
         />
-        <View style={styles.columnDivider} />
         {isPersonal ? (
-          <Pressable
-            onPress={onPressViewMembers}
-            accessibilityRole="button"
-            accessibilityLabel="Your development status"
-            testID="workspace-overview-personal-status"
-            style={({ pressed }) => [
-              styles.keyColumn,
-              pressed ? styles.pressed : null,
-            ]}
-          >
-            <Text style={styles.keyTitle}>Status</Text>
-            <View style={styles.statusBlock}>
-              <View style={[styles.keyDot, { backgroundColor: statusDot }]} />
-              <Text style={styles.statusTitle} numberOfLines={2}>
-                {personalStatus?.title ?? "Status unavailable"}
+          <>
+            {!wrapKey ? <View style={styles.columnDivider} /> : null}
+            <Pressable
+              onPress={onPressViewMembers}
+              accessibilityRole="button"
+              accessibilityLabel="Your development status"
+              testID="workspace-overview-personal-status"
+              style={({ pressed }) => [
+                styles.keyColumn,
+                wrapKey && styles.keyFullWidth,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <Text style={styles.keyTitle}>Status</Text>
+              <View style={styles.statusBlock}>
+                <View style={[styles.keyDot, { backgroundColor: statusDot }]} />
+                <Text style={styles.statusTitle} numberOfLines={2}>
+                  {personalStatus?.title ?? "Status unavailable"}
+                </Text>
+              </View>
+              <Text style={styles.statusDetail} numberOfLines={3}>
+                {personalStatus?.detail ??
+                  "Your development status will appear when data is available."}
               </Text>
+            </Pressable>
+          </>
+        ) : onTrackCount + needsAttentionCount + notStartedCount > 0 ? (
+          <>
+            {!wrapKey ? <View style={styles.columnDivider} /> : null}
+            <View style={[styles.keyColumn, wrapKey && styles.keyFullWidth]}>
+              <Text style={styles.keyTitle}>Key</Text>
+              <KeyRow
+                color={GREEN}
+                label="On Track"
+                count={onTrackCount}
+                showDivider
+              />
+              <KeyRow
+                color={AMBER}
+                label="Needs Attention"
+                count={needsAttentionCount}
+                showDivider
+              />
+              <KeyRow
+                color={SLATE}
+                label="Not Started"
+                count={notStartedCount}
+                showDivider={false}
+              />
             </View>
-            <Text style={styles.statusDetail} numberOfLines={3}>
-              {personalStatus?.detail ??
-                "Your development status will appear when data is available."}
-            </Text>
-          </Pressable>
-        ) : (
-          <View style={styles.keyColumn}>
-            <Text style={styles.keyTitle}>Key</Text>
-            <KeyRow
-              color={GREEN}
-              label="On Track"
-              count={onTrackCount}
-              showDivider
-            />
-            <KeyRow
-              color={AMBER}
-              label="Needs Attention"
-              count={needsAttentionCount}
-              showDivider
-            />
-            <KeyRow
-              color={SLATE}
-              label="Not Started"
-              count={notStartedCount}
-              showDivider={false}
-            />
-          </View>
-        )}
+          </>
+        ) : null}
       </View>
     </View>
   );
@@ -274,11 +338,22 @@ export function WorkspaceOverviewTeamDevelopment({
 const styles = StyleSheet.create({
   card: {
     width: "100%",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#E8EAF0",
     backgroundColor: "#FFFFFF",
-    padding: 10,
+    padding: 14,
+  },
+  muted: {
+    color: "#94A3B8",
+  },
+  statusCaption: {
+    marginTop: 6,
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: "700",
+    color: "#6B7280",
+    textAlign: "center",
   },
   pressed: {
     opacity: 0.72,
@@ -330,6 +405,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
+  bodyWrap: { flexWrap: "wrap", rowGap: 10 },
   ringColumn: {
     flex: 1,
     minWidth: 0,
@@ -343,8 +419,6 @@ const styles = StyleSheet.create({
     marginHorizontal: 2,
   },
   ringTrack: {
-    width: RING_SIZE,
-    height: RING_SIZE,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -375,6 +449,7 @@ const styles = StyleSheet.create({
     minWidth: 100,
     paddingLeft: 2,
   },
+  keyFullWidth: { flexBasis: "100%" },
   keyTitle: {
     fontSize: 10,
     lineHeight: 12,

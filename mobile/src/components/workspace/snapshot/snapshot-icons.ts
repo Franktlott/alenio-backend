@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import {
   Activity as ActivityIcon,
   CheckCircle2,
@@ -6,22 +7,27 @@ import {
   ListChecks,
   MapPinned,
   Megaphone,
-  MessageSquare,
   Target,
   Thermometer,
   Trophy,
   Users,
-  type LucideIcon,
 } from "lucide-react-native";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
 import type { SnapshotIconKey } from "@/components/workspace/snapshot/snapshot-types";
 
-export const SNAPSHOT_ICONS: Record<SnapshotIconKey, LucideIcon> = {
+type SnapshotIcon = ComponentType<{
+  size?: number;
+  color?: string;
+  strokeWidth?: number;
+}>;
+
+export const SNAPSHOT_ICONS: Record<SnapshotIconKey, SnapshotIcon> = {
   tasks: ClipboardList,
   completed: CheckCircle2,
   team: Users,
   members: Users,
   streak: Flame,
-  checkins: MessageSquare,
+  checkins: CheckInIcon,
   health: ActivityIcon,
   recognition: Trophy,
   goals: Target,

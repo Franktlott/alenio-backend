@@ -133,7 +133,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     overflow: "hidden",
   },
-  viewerFace: { borderColor: "#6d28d9" },
+  viewerFace: { borderColor: "#8B8799" },
   overflow: {
     alignItems: "center",
     justifyContent: "center",

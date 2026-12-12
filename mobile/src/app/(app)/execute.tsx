@@ -6,6 +6,8 @@ import {
   TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
+  AppState,
+  BackHandler,
   Pressable,
   Image,
   ScrollView,
@@ -16,6 +18,7 @@ import {
   Alert,
   Dimensions,
   StyleSheet,
+  useColorScheme,
   useWindowDimensions,
 } from "react-native";
 
@@ -44,7 +47,7 @@ function EventScheduleTile({
       disabled={disabled}
       style={[eventFormStyles.tile, open ? eventFormStyles.tileOpen : null]}
     >
-      <Icon size={16} color="#6d28d9" strokeWidth={2} />
+      <Icon size={16} color="#64748B" strokeWidth={2} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={eventFormStyles.tileLabel}>{label}</Text>
         <Text style={eventFormStyles.tileValue} numberOfLines={1}>
@@ -66,13 +69,15 @@ import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import {
   Plus,
   User,
+  ChevronLeft,
   ChevronRight,
   ChevronDown,
   X,
   CalendarDays,
-  CheckSquare,
   Calendar,
   Check,
+  ClipboardList,
+  FileText,
   UserRound,
   Video,
   Clock,
@@ -83,6 +88,8 @@ import {
   Pencil,
   Search,
   Globe2,
+  SlidersHorizontal,
+  type LucideIcon,
 } from "lucide-react-native";
 import {
   SafeAreaView,
@@ -110,6 +117,9 @@ import { uploadFile } from "@/lib/upload";
 import { NoWorkspaceTabState } from "@/components/people/NoWorkspaceTabState";
 import { isFeedbackTaskDescription } from "@/lib/one-on-one-feedback";
 import { invalidateTaskCaches } from "@/lib/invalidate-task-caches";
+import { fetchOperationsAgendaTasks } from "@/lib/operations-agenda-api";
+import { operationsWeekStart } from "@/lib/workspace-overview-agenda";
+import { resolveWorkspaceWeekStartsOn } from "@/lib/workspace-week-start";
 import { hasWorkspaceTaskAccess } from "@/lib/plan-access-copy";
 import { useTabBarClearanceFn, WORKSPACE_CARD_BOTTOM_GAP } from "@/lib/tab-bar";
 import { MODAL_SUPPORTED_ORIENTATIONS } from "@/lib/modal-supported-orientations";
@@ -121,6 +131,7 @@ import {
 } from "@/lib/adaptive-layout";
 
 import { AlenioHeaderBrand } from "@/components/AlenioHeaderBrand";
+import { HeaderAddButton } from "@/components/HeaderAddButton";
 import { ProFeatureLockedView } from "@/components/ProFeatureLockedView";
 import { CurvedTabLayout } from "@/components/CurvedTabLayout";
 import { StreakCelebrationModal } from "@/components/StreakCelebrationModal";
@@ -129,21 +140,28 @@ import {
   WorkspaceViewToggle,
   type WorkspaceViewMode,
 } from "@/components/workspace/WorkspaceViewToggle";
-import { WorkspaceOverviewCard } from "@/components/workspace/WorkspaceOverviewCard";
-import { WorkspaceOverviewQuickActions } from "@/components/workspace/WorkspaceOverviewQuickActions";
-import { WorkspaceOverviewUpcomingEvents } from "@/components/workspace/WorkspaceOverviewUpcomingEvents";
-import { WorkspaceOverviewRecentUpdates } from "@/components/workspace/WorkspaceOverviewRecentUpdates";
+import { WorkspaceOverviewClassic } from "@/components/workspace/WorkspaceOverviewClassic";
+import { WorkspacePhotoDialog } from "@/components/workspace/WorkspacePhotoDialog";
 import { WorkspaceOverviewPage } from "@/components/workspace/WorkspaceOverviewPage";
-import { WorkspaceOverviewTeamDevelopment } from "@/components/workspace/WorkspaceOverviewRail";
-import type { ActivityFeedItem } from "@/components/activity";
 import {
-  CalendarCard,
-  type CalendarDisplayMode,
-} from "@/components/workspace/CalendarCard";
+  selectBriefingCheckInProgress,
+  selectBriefingGoalProgress,
+  selectBriefingTaskProgress,
+  selectUpcomingWorkspaceEvents,
+} from "@/lib/workspace-briefing";
+import { eventCalendarDayRange } from "@/lib/calendar-grid";
+import {
+  eventShowsScheduledTime,
+  formatEventTimeRange,
+} from "@/lib/format-event-time";
+import { briefingDayLabel } from "@/components/workspace/WorkspaceOverviewBriefing";
+import { AgendaDetailPane } from "@/components/workspace/AgendaDetailPane";
 import { EventPreviewSheet } from "@/components/workspace/EventPreviewSheet";
+import { HolidayDetailSheet } from "@/components/workspace/HolidayDetailSheet";
 import { TaskPreviewSheet } from "@/components/workspace/TaskPreviewSheet";
 import { WorkspaceCreateGrid } from "@/components/workspace/WorkspaceCreateGrid";
 import { EventStockPhotoSearch } from "@/components/workspace/EventStockPhotoSearch";
+import { CalendarCard } from "@/components/workspace/CalendarCard";
 import { EventsSection } from "@/components/workspace/EventsSection";
 import { WorkspaceOpeningState } from "@/components/workspace/WorkspaceOpeningState";
 import { TaskShowingRow } from "@/components/workspace/TaskShowingRow";
@@ -152,11 +170,17 @@ import { AssigneesSheet } from "@/components/workspace/AssigneesSheet";
 import { TeamDevelopmentCard } from "@/components/development/TeamDevelopmentCard";
 import { MemberManageSheet } from "@/components/development/MemberManageSheet";
 import { AddMemberModal } from "@/components/AddMemberModal";
-import { inviteMemberByEmail } from "@/lib/team-invites-api";
+import { PendingInvitesSheet } from "@/components/PendingInvitesSheet";
+import {
+  cancelTeamInvite,
+  fetchTeamInvites,
+  inviteMemberByEmail,
+  resendTeamInvite,
+  type TeamInvite,
+} from "@/lib/team-invites-api";
 import { teamInviteErrorMessage } from "@/lib/team-invite-errors";
 import type { WorkspaceInviteRole } from "@/lib/workspace-members";
 import { WorkspaceMemberDevelopment } from "@/components/development/WorkspaceMemberDevelopment";
-import { TaskDetail } from "@/app/task-detail";
 import { UserAvatar } from "@/components/UserAvatar";
 import {
   TeamOverviewTasksSheet,
@@ -182,8 +206,11 @@ import {
   type WorkspaceFiltersState,
 } from "@/components/workspace/workspace-types";
 import { WorkspaceFilterPicker } from "@/components/workspace/WorkspaceFilterPicker";
-import { splitPaneCard, WS } from "@/components/workspace/workspace-ui";
-import { buttonInk, EmptyState, tintInk } from "@/components/ui";
+import { overviewChrome, overviewType, splitPaneCard, WS } from "@/components/workspace/workspace-ui";
+import { CalendarDayEmptyState } from "@/components/workspace/CalendarDayEmptyState";
+import { calendarChrome, calendarStyles } from "@/components/workspace/calendar-chrome";
+import { workspaceColors, type WorkspaceColors } from "@/components/workspace/workspace-colors";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
 import { ScheduleKindIcon } from "@/components/schedule/ScheduleKindIcon";
 import {
   assignedToQueryKey,
@@ -196,18 +223,26 @@ import {
   toLocalIso,
 } from "@/components/workspace/workspace-utils";
 import { SafeKeyboardAvoidingView } from "@/lib/safe-keyboard-controller";
-import { getUSHolidays } from "@/lib/us-federal-holidays";
-import { mergeViewerReminders, workspaceTasksOnly } from "@/lib/task-kind";
 import {
+  getUSHolidays,
+  type USFederalHoliday,
+} from "@/lib/us-federal-holidays";
+import {
+  isLocationTask,
+  isReminderTask,
+  mergeViewerReminders,
+  workspaceTasksOnly,
+} from "@/lib/task-kind";
+import {
+  calendarTaskOverdueAt,
   datedItemLocalIso,
   dedupeDatedTasksAgainstEvents,
   eventsOnLocalIso,
   holidaysOnLocalIso,
+  partitionCalendarTasks,
 } from "@/lib/calendar-month-view";
 import {
   countCompletedToday,
-  countDueToday,
-  countOverdue,
   personalHealthPercent,
   workspaceHealthPercent,
 } from "@/lib/workspace-summary-metrics";
@@ -238,7 +273,6 @@ import {
 import { planOneOnOneHref } from "@/lib/plan-one-on-one";
 import { scheduleCheckInHref, videoCallHref } from "@/lib/meeting-navigation";
 import { selectUpcomingDevelopmentCheckIns } from "@/lib/development-overview";
-import { memberDevelopmentStatus } from "@/lib/member-development-preview";
 import {
   fetchExternalCalendarEvents,
   type ExternalCalendarEventItem,
@@ -259,6 +293,9 @@ import {
 const EXTERNAL_BUSY_COLOR = CALENDAR_EVENT_COLORS.outlook;
 
 export default function TasksScreen() {
+  const isWorkspaceDark = useColorScheme() === "dark";
+  const calendarTheme = calendarChrome(isWorkspaceDark);
+  const taskPaneTheme = isWorkspaceDark ? workspaceColors.dark : workspaceColors.light;
   const insets = useSafeAreaInsets();
   const tabClearance = useTabBarClearanceFn();
   const adaptive = useAdaptiveLayout();
@@ -316,14 +353,18 @@ export default function TasksScreen() {
     plannedEventId?: string | null;
     checkInId?: string | null;
   } | null>(null);
-  /** Null until a day is tapped — Duo/stacked calendars keep the day pane closed until then. */
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  /** Pulse calendar lands on today; tapping another day drives the day cards. */
+  const [selectedDay, setSelectedDay] = useState<string | null>(() =>
+    toLocalIso(new Date()),
+  );
   const [showCalendarDayDetail, setShowCalendarDayDetail] = useState(false);
   const [selectedSnapshotDetail, setSelectedSnapshotDetail] =
     useState<SnapshotDetail | null>(null);
   const [manageMember, setManageMember] = useState<TeamMember | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [pendingInvitesOpen, setPendingInvitesOpen] = useState(false);
+  const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
   const [calendarYear, setCalendarYear] = useState(() =>
     new Date().getFullYear(),
   );
@@ -353,64 +394,60 @@ export default function TasksScreen() {
     count: number;
     userName: string;
   } | null>(null);
-  /**
-   * Null hands the choice to the layout; a tap on Month or Week pins it until
-   * the amount of room changes.
-   */
-  const [calendarModeChoice, setCalendarModeChoice] =
-    useState<CalendarDisplayMode | null>(null);
-  /** Height of the area the calendar actually got, once it has laid out. */
-  const [calendarAreaHeight, setCalendarAreaHeight] = useState(0);
-  /**
-   * A six-row month card runs about 390pt and an agenda needs roughly 180 more
-   * below it. Under the two together the month keeps the whole area and the day
-   * list steps aside, rather than the list being pushed off the bottom.
-   *
-   * Only stacked layouts can run short. A wide screen puts the day list beside
-   * the grid, where they compete for width and not for height, so a landscape
-   * tablet keeps its month however little vertical room it has.
-   */
-  const calendarHeightTight =
-    !adaptive.isSplit && calendarAreaHeight > 0 && calendarAreaHeight < 570;
-  /** Month is the view a resize lands on; the week strip is always a choice. */
-  const calendarDisplayMode: CalendarDisplayMode =
-    calendarModeChoice ?? "month";
-  /**
-   * An explicit choice was made against the room there was at the time, so any
-   * change in that room releases it: unfolding a Duo, rotating, or entering a
-   * multitasking pane. Without this, a week picked on the closed screen is
-   * still a week once the device opens, which is the one place it fits worst.
-   */
-  useEffect(() => {
-    setCalendarModeChoice(null);
-  }, [calendarHeightTight, adaptive.isSplit]);
-  /**
-   * Two panes side by side. Month view only — the week agenda already uses the
-   * full screen, so splitting it would just halve the agenda.
-   */
-  const splitCalendar =
-    adaptive.isSplit &&
-    adaptive.detailPaneWidth >= 420 &&
-    calendarDisplayMode === "month";
-  const calendarUsesDaySheet =
-    adaptive.isSplit &&
-    !splitCalendar &&
-    calendarDisplayMode === "month";
-  /** Keep task details beside the task list whenever the workspace is split. */
-  const showTaskDetailPane = adaptive.isSplit;
-  const [openTaskId, setOpenTaskId] = useState<string | null>(null);
-  /** The shared Workspace divider, so Tasks splits where Calendar does. */
-  const taskDetailPaneWidth = Math.round(adaptive.detailPaneWidth);
-  /** Same divider again: the roster is this tab's primary column. */
-  const rosterPaneWidth = Math.round(adaptive.gridPaneWidth);
-  /**
-   * Month day schedule opens in a sheet so the grid can stay full-height.
-   * Side-by-side Duo keeps the day list in the right pane instead.
-   */
-  const useMonthDaySheet =
-    !splitCalendar && calendarDisplayMode === "month";
-  /** The week card carries its own agenda, so it still takes the area. */
-  const calendarCardFillsArea = !splitCalendar;
+  /** Kept for layout resets; agenda-only no longer branches on height. */
+  /** Agenda-only Schedule tab — no month grid or split day pane. */
+  const [schedulePeriod, setSchedulePeriod] = useState<"upcoming" | "past">(
+    "upcoming",
+  );
+  const [scheduleKind, setScheduleKind] = useState<
+    "all" | "events" | "tasks"
+  >("all");
+  const agendaScrollRef = useRef<ScrollView>(null);
+  const agendaScrollMetrics = useRef({ y: 0, view: 0, content: 0 });
+  const [agendaMoreBelow, setAgendaMoreBelow] = useState(false);
+  /** Overview Operations Agenda week start iso — drives completed-task month fetch. */
+  const [operationsFocusWeekIso, setOperationsFocusWeekIso] = useState(() =>
+    toLocalIso(operationsWeekStart(new Date())),
+  );
+  const onOperationsAgendaWeekChange = useCallback((weekStart: Date) => {
+    const iso = toLocalIso(weekStart);
+    setOperationsFocusWeekIso((prev) => (prev === iso ? prev : iso));
+  }, []);
+  const noteAgendaScroll = (patch: {
+    y?: number;
+    view?: number;
+    content?: number;
+  }) => {
+    const next = { ...agendaScrollMetrics.current, ...patch };
+    agendaScrollMetrics.current = next;
+    if (next.view <= 0 || next.content <= 0) return;
+    const more =
+      next.content > next.view + 16 &&
+      next.y + next.view < next.content - 16;
+    setAgendaMoreBelow((current) => (current === more ? current : more));
+  };
+  const tasksScrollRef = useRef<ScrollView>(null);
+  const tasksScrollMetrics = useRef({ y: 0, view: 0, content: 0 });
+  const [tasksMoreBelow, setTasksMoreBelow] = useState(false);
+  const noteTasksScroll = (patch: {
+    y?: number;
+    view?: number;
+    content?: number;
+  }) => {
+    const next = { ...tasksScrollMetrics.current, ...patch };
+    tasksScrollMetrics.current = next;
+    if (next.view <= 0 || next.content <= 0) return;
+    const more =
+      next.content > next.view + 16 &&
+      next.y + next.view < next.content - 16;
+    setTasksMoreBelow((current) => (current === more ? current : more));
+  };
+  /** Wide / Duo: pulse month left, selected-day cards (or item detail) right. */
+  const splitCalendar = adaptive.isSplit;
+  const calendarUsesDaySheet = false;
+  const useMonthDaySheet = false;
+  /** Phone stacks a compact month above day cards; Duo expands the grid. */
+  const calendarCardFillsArea = splitCalendar;
   /** Duo already clears the dock; keep a light gutter beside the grid. */
   const calendarGutter = adaptive.iconRailEdge ? 8 : WS.pageGutter;
   /**
@@ -418,49 +455,51 @@ export default function TasksScreen() {
    * which is also what fills the width a single stretched list cannot.
    */
   const splitMembers = adaptive.isSplit;
-  /**
-   * Measured in window coordinates so the divider can be placed against the
-   * hinge; the hook alone cannot know what padding our ancestors added.
-   */
-  const [calendarRowFrame, setCalendarRowFrame] = useState<{
+  /** Wide / Duo: task list left, selected task detail right. */
+  const splitTasks = adaptive.isSplit;
+  const [workspaceBodyFrame, setWorkspaceBodyFrame] = useState<{
     x: number;
     width: number;
+    windowWidth: number;
   } | null>(null);
-  /**
-   * Both measurements describe the window they were taken in, so a resize
-   * throws them out instead of laying out the new window from the old one.
-   * Null and zero mean "not measured yet", which falls back to the hook's
-   * estimate until the next layout pass reports the real numbers.
-   */
   useEffect(() => {
-    setCalendarRowFrame(null);
-    setCalendarAreaHeight(0);
-  }, [adaptive.width, adaptive.height]);
-  const calendarPanes = calendarRowFrame
+    agendaScrollMetrics.current = { y: 0, view: 0, content: 0 };
+    setAgendaMoreBelow(false);
+  }, [schedulePeriod, scheduleKind, calendarMonth, calendarYear]);
+  useEffect(() => {
+    tasksScrollMetrics.current = { y: 0, view: 0, content: 0 };
+    setTasksMoreBelow(false);
+  }, [filters, deferredTaskSearchQuery, workspaceMode]);
+  // Calendar and Tasks used to add the calendar gutter inside the divider.
+  // Reserve that space in the shared gap, independent of the pane/card styles.
+  const workspaceSplitGap = PANE_GAP + calendarGutter;
+  const workspacePanes = workspaceBodyFrame?.windowWidth === adaptive.width
     ? splitPaneWidths(
-        calendarRowFrame.x,
-        calendarRowFrame.width,
+        workspaceBodyFrame.x + adaptive.contentPadLeft,
+        workspaceBodyFrame.width - adaptive.contentPadLeft - adaptive.contentPadRight,
         adaptive.hingeX,
+        workspaceSplitGap,
       )
     : null;
-  /**
-   * Shares rather than widths, so the two panes always add up to the row: a
-   * pane can end up narrower than intended but never zero, which is what a
-   * pinned width did when it failed to reach the view after a resize.
-   */
-  const gridPaneShare = Math.max(
-    1,
-    Math.round(calendarPanes?.gridPaneWidth ?? adaptive.gridPaneWidth),
-  );
-  const detailPaneShare = Math.max(
-    1,
-    Math.round(calendarPanes?.detailPaneWidth ?? adaptive.detailPaneWidth),
-  );
+  // Give all three rows identical, content-independent pane bases.
+  const primaryPaneStyle = {
+    flexGrow: Math.max(1, workspacePanes?.gridPaneWidth ?? adaptive.gridPaneWidth),
+    flexShrink: 1,
+    flexBasis: 0,
+    minWidth: 0,
+    minHeight: 0,
+  };
+  const detailPaneStyle = {
+    ...primaryPaneStyle,
+    flexGrow: Math.max(1, workspacePanes?.detailPaneWidth ?? adaptive.detailPaneWidth),
+  };
   // Event modal state
   const [showEventModal, setShowEventModal] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [previewEvent, setPreviewEvent] = useState<CalendarEvent | null>(null);
+  const [previewHoliday, setPreviewHoliday] =
+    useState<USFederalHoliday | null>(null);
   const [previewTask, setPreviewTask] = useState<Task | null>(null);
   const [eventModalReadOnly, setEventModalReadOnly] = useState(false);
   const [eventModalType, setEventModalType] = useState<
@@ -501,9 +540,14 @@ export default function TasksScreen() {
   const queryClient = useQueryClient();
   const acknowledge = useTaskStore((s) => s.acknowledge);
   const acknowledgeEvents = useTaskStore((s) => s.acknowledgeEvents);
-  const acknowledgedCounts = useTaskStore((s) => s.acknowledgedCounts);
+  const acknowledgeCalendarOverdue = useTaskStore(
+    (s) => s.acknowledgeCalendarOverdue,
+  );
   const acknowledgedEventCounts = useTaskStore(
     (s) => s.acknowledgedEventCounts,
+  );
+  const acknowledgedCalendarOverdueCounts = useTaskStore(
+    (s) => s.acknowledgedCalendarOverdueCounts,
   );
   const [isScreenFocused, setIsScreenFocused] = useState(true);
   const workspacePollInterval = isScreenFocused ? 3_000 : false;
@@ -620,7 +664,7 @@ export default function TasksScreen() {
         queryKey: ["team-activity", activeTeamId],
       }),
       queryClient.invalidateQueries({
-        queryKey: ["workspace-overview-recent-updates", activeTeamId],
+        queryKey: ["member-stats", activeTeamId],
       }),
       queryClient.invalidateQueries({
         queryKey: ["team-health-history", activeTeamId],
@@ -702,6 +746,7 @@ export default function TasksScreen() {
   const summaryMonth = summaryToday.getMonth();
   const { access } = useWorkspaceAccess(activeTeamId);
   const workspacePageBottom = tabClearance(WORKSPACE_CARD_BOTTOM_GAP);
+
   const openWorkspaceCreate = () => {
     if (!access.canWrite) return;
     setShowAddModal(true);
@@ -716,6 +761,32 @@ export default function TasksScreen() {
       return !!session?.user?.id && creatorId === session.user.id;
     },
     [access.canWrite, currentRole, session?.user?.id],
+  );
+  const canWriteTaskNotes = useCallback(
+    (task: Task) => {
+      if (!access.canWrite) return false;
+      if (isOwnerOrLeader) return true;
+      // Workspace tasks are open — any member can leave a note.
+      if (isLocationTask(task)) return true;
+      const userId = session?.user?.id;
+      if (!userId) return false;
+      const isCreator =
+        task.creatorId === userId || task.creator?.id === userId;
+      const isSelfAssigned = (task.assignments ?? []).some(
+        (assignment) => assignment.userId === userId,
+      );
+      return isCreator || isSelfAssigned;
+    },
+    [access.canWrite, isOwnerOrLeader, session?.user?.id],
+  );
+  const canModerateTaskNotes = useCallback(
+    (task: Task) => {
+      if (isOwnerOrLeader) return true;
+      const userId = session?.user?.id;
+      if (!userId) return false;
+      return task.creatorId === userId || task.creator?.id === userId;
+    },
+    [isOwnerOrLeader, session?.user?.id],
   );
 
   const canManageEvent = useCallback(
@@ -754,6 +825,18 @@ export default function TasksScreen() {
   });
   const plan = useSubscriptionStore((s) => s.plan);
   const hasTaskAccess = hasWorkspaceTaskAccess(subscription, plan);
+
+  const overviewNow = new Date();
+  const operationsSunday = new Date(`${operationsFocusWeekIso}T12:00:00`);
+  const operationsWeekKey = operationsFocusWeekIso;
+  const operationsAgendaEnabled = workspaceMode === "overview" && !!activeTeamId && hasTaskAccess;
+  const [agendaRefreshing, setAgendaRefreshing] = useState(false);
+  const operationsTasks = useQuery({
+    queryKey: ["tasks", activeTeamId, "operations-agenda", operationsWeekKey],
+    queryFn: ({ signal }) => fetchOperationsAgendaTasks(activeTeamId!, operationsSunday, signal),
+    enabled: operationsAgendaEnabled,
+    refetchInterval: operationsAgendaEnabled && isScreenFocused ? 30_000 : false,
+  });
 
   const {
     data: activeTasksData,
@@ -891,7 +974,7 @@ export default function TasksScreen() {
       assignedTo: "me",
       search: statusTab === "archived" ? deferredTaskSearchQuery : undefined,
     });
-  const { data: ownActiveRemindersData } = useQuery({
+  const { data: ownActiveRemindersData, isPending: ownActiveRemindersPending } = useQuery({
     queryKey: ["tasks", activeTeamId, "own-reminders", "active"],
     queryFn: async () =>
       api.get<{ tasks: Task[]; nextCursor: string | null }>(
@@ -917,8 +1000,9 @@ export default function TasksScreen() {
     enabled:
       !!activeTeamId &&
       hasTaskAccess &&
-      includeOwnReminders &&
-      (filters.statusTab === "completed" || filters.statusTab === "all"),
+      (workspaceMode === "calendar" ||
+        (includeOwnReminders &&
+          (filters.statusTab === "completed" || filters.statusTab === "all"))),
     refetchInterval: workspacePollInterval,
     refetchIntervalInBackground: false,
   });
@@ -980,6 +1064,73 @@ export default function TasksScreen() {
     enabled: !!activeTeamId,
     refetchInterval: workspacePollInterval,
   });
+  const workspaceWeekStartsOn = resolveWorkspaceWeekStartsOn(
+    teamData?.weekStartsOn ?? activeTeam?.weekStartsOn,
+  );
+  const openWorkspaceSettings = isOwnerOrLeader && activeTeamId
+    ? () => router.push({ pathname: "/workspace-settings", params: { teamId: activeTeamId } })
+    : undefined;
+  const [workspacePhotoBusy, setWorkspacePhotoBusy] = useState(false);
+  const [workspacePhotoPickerTeam, setWorkspacePhotoPickerTeam] = useState<string | null>(null);
+  const workspacePhotoInFlight = useRef(false);
+  const workspacePhoto = teamData ? teamData.image : activeTeam?.image;
+  const showWorkspacePhotoPicker = isOwnerOrLeader && workspaceMode === "overview"
+    && !!activeTeamId && workspacePhotoPickerTeam === activeTeamId;
+  const closeWorkspacePhotoPicker = useCallback(() => setWorkspacePhotoPickerTeam(null), []);
+  useFocusEffect(useCallback(() => {
+    if (!showWorkspacePhotoPicker) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      closeWorkspacePhotoPicker();
+      return true;
+    });
+    return () => {
+      subscription.remove();
+      closeWorkspacePhotoPicker();
+    };
+  }, [showWorkspacePhotoPicker, closeWorkspacePhotoPicker]));
+  const updateWorkspacePhoto = isOwnerOrLeader && activeTeamId
+    ? async (action: "choose" | "remove") => {
+      if (workspacePhotoInFlight.current) return;
+      const workspaceId = activeTeamId;
+      workspacePhotoInFlight.current = true;
+      closeWorkspacePhotoPicker();
+      setWorkspacePhotoBusy(true);
+      try {
+        let image: string | null = null;
+        if (action === "choose") {
+          const photo = await pickImage({ aspect: [1, 1] });
+          if (!photo) return;
+          image = (await uploadFile(photo.uri, photo.filename, photo.mimeType, {
+            purpose: "team",
+            teamId: workspaceId,
+          })).url;
+        }
+        const updated = await api.patch<Pick<Team, "image">>(`/api/teams/${workspaceId}`, { image });
+        const teamKey = ["team", workspaceId];
+        await Promise.all([
+          queryClient.cancelQueries({ queryKey: teamKey, exact: true }),
+          queryClient.cancelQueries({ queryKey: ["teams"], exact: true }),
+        ]);
+        queryClient.setQueryData<Team>(teamKey, (team) => team && { ...team, image: updated.image });
+        queryClient.setQueryData<Team[]>(["teams"], (teams) =>
+          teams?.map((team) => team.id === workspaceId ? { ...team, image: updated.image } : team),
+        );
+        void queryClient.invalidateQueries({ queryKey: teamKey });
+        void queryClient.invalidateQueries({ queryKey: ["teams"] });
+        void queryClient.invalidateQueries({ queryKey: ["dms"] });
+        toast({ title: action === "remove" ? "Workspace photo removed" : "Workspace photo updated", preset: "done" });
+      } catch (error) {
+        toast({
+          title: "Couldn’t update the workspace photo",
+          message: error instanceof Error ? error.message : undefined,
+          preset: "error",
+        });
+      } finally {
+        workspacePhotoInFlight.current = false;
+        setWorkspacePhotoBusy(false);
+      }
+    }
+    : undefined;
 
   useEffect(() => {
     if (
@@ -1015,7 +1166,6 @@ export default function TasksScreen() {
   ]);
   const {
     data: memberStatsPayload,
-    dataUpdatedAt: memberStatsUpdatedAt,
     isPending: memberStatsPending,
   } = useQuery({
     queryKey: ["member-stats", activeTeamId],
@@ -1024,7 +1174,7 @@ export default function TasksScreen() {
         `/api/teams/${activeTeamId}/tasks/member-stats`,
       ),
     enabled: !!activeTeamId && hasTaskAccess,
-    // Overview rings need fresher numbers after goals/check-ins change.
+    // Refresh development priorities after goals/check-ins change.
     refetchInterval: isScreenFocused
       ? workspaceMode === "overview"
         ? 5_000
@@ -1103,6 +1253,7 @@ export default function TasksScreen() {
   const {
     data: calendarEvents = [],
     isPending: calendarEventsPending,
+    isError: calendarEventsError,
     isLoading: calendarLoading,
   } = useQuery({
       queryKey: ["calendar-events", activeTeamId],
@@ -1184,14 +1335,30 @@ export default function TasksScreen() {
   });
 
   const eventCount = calendarEvents.length;
-  const tasksBadge = Math.max(
-    0,
-    taskCount - (acknowledgedCounts[activeTeamId ?? ""] ?? 0),
-  );
-  const calendarBadge = Math.max(
+  const todayIsoForBadges = toLocalIso(new Date());
+  const overdueTaskBadge = [
+    ...new Map(
+      [
+        ...(activeTasksData?.tasks ?? []),
+        ...(ownActiveRemindersData?.tasks ?? []),
+      ].map((task) => [task.id, task]),
+    ).values(),
+  ].filter(
+    (task) =>
+      task.status !== "done" &&
+      task.dueDate != null &&
+      datedItemLocalIso(task.dueDate) < todayIsoForBadges,
+  ).length;
+  const unseenEvents = Math.max(
     0,
     eventCount - (acknowledgedEventCounts[activeTeamId ?? ""] ?? 0),
   );
+  const unseenOverdue = Math.max(
+    0,
+    overdueTaskBadge -
+      (acknowledgedCalendarOverdueCounts[activeTeamId ?? ""] ?? 0),
+  );
+  const calendarBadge = Math.max(unseenOverdue, unseenEvents);
 
   // Clear the badge for the active Calendar/Tasks view when opened or switched
   useEffect(() => {
@@ -1200,6 +1367,7 @@ export default function TasksScreen() {
       acknowledge(activeTeamId, taskCount);
     } else if (workspaceMode === "calendar") {
       acknowledgeEvents(activeTeamId, eventCount);
+      acknowledgeCalendarOverdue(activeTeamId, overdueTaskBadge);
     }
   }, [
     activeTeamId,
@@ -1207,8 +1375,10 @@ export default function TasksScreen() {
     workspaceMode,
     taskCount,
     eventCount,
+    overdueTaskBadge,
     acknowledge,
     acknowledgeEvents,
+    acknowledgeCalendarOverdue,
   ]);
 
   // Leaving development, or moving to another workspace, drops back to the
@@ -1217,6 +1387,18 @@ export default function TasksScreen() {
     if (workspaceMode !== "development") {
       setDevelopmentFocus(null);
     }
+  }, [workspaceMode]);
+  useEffect(() => {
+    if (workspaceMode !== "tasks") return;
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        setWorkspaceMode("calendar");
+        lastWorkspaceTabRef.current = "calendar";
+        return true;
+      },
+    );
+    return () => subscription.remove();
   }, [workspaceMode]);
   useEffect(() => {
     setDevelopmentFocus(null);
@@ -1230,56 +1412,86 @@ export default function TasksScreen() {
       .catch(() => {});
   }, [workspaceMode, activeTeamId, queryClient]);
 
-  /**
-   * Folding the screen or leaving Tasks takes the pane away; carry the open task
-   * onto the full screen rather than dropping what someone was reading.
-   */
-  useEffect(() => {
-    if (!openTaskId) return;
-    // Tasks and Calendar keep the open item in the side pane. Anywhere else,
-    // or once the screen folds, carry it onto the full task screen.
-    if (
-      showTaskDetailPane &&
-      (workspaceMode === "tasks" || workspaceMode === "calendar")
-    ) {
-      return;
-    }
-    setOpenTaskId(null);
-    if (showTaskDetailPane || !activeTeamId) return;
-    router.push({
-      pathname: "/task-detail",
-      params: { taskId: openTaskId, teamId: activeTeamId },
-    });
-  }, [activeTeamId, openTaskId, showTaskDetailPane, workspaceMode]);
-
   const openTaskDetails = (task: Task, options?: { startEdit?: boolean }) => {
     if (!activeTeamId) return;
-    queryClient.setQueryData(["task", task.id, activeTeamId], task);
     /**
-     * The pane shows the task beside the list it came from. Editing still takes
-     * the full screen, since the edit form needs the width.
+     * Tap opens the compact preview (phone sheet / Duo side pane). Edit still
+     * opens the full page so the form has room.
      */
-    if (showTaskDetailPane && !options?.startEdit) {
-      setOpenTaskId(task.id);
+    if (!options?.startEdit) {
+      setShowCalendarDayDetail(false);
+      setPreviewEvent(null);
+      setPreviewHoliday(null);
+      setPreviewTask(task);
       return;
     }
+    queryClient.setQueryData(["task", task.id, activeTeamId], task);
     router.push({
       pathname: "/task-detail",
       params: {
         taskId: task.id,
         teamId: activeTeamId,
-        ...(options?.startEdit ? { startEdit: "1" } : {}),
+        startEdit: "1",
       },
     });
   };
 
+  const clearAgendaSelection = () => {
+    setPreviewEvent(null);
+    setPreviewTask(null);
+    setPreviewHoliday(null);
+  };
+  const agendaSelectedKey =
+    previewEvent?.id ??
+    previewTask?.id ??
+    (previewHoliday ? `holiday-${previewHoliday.name}` : null);
+
   const openScheduleTask = (task: Task) => {
-    if (showTaskDetailPane && !calendarUsesDaySheet) {
-      openTaskDetails(task);
+    openTaskDetails(task);
+  };
+
+  const scheduleTaskStatusMutation = useMutation({
+    mutationFn: (task: Task) =>
+      api.patch<Task>(`/api/teams/${activeTeamId}/tasks/${task.id}`, {
+        status: task.status === "done" ? "todo" : "done",
+      }),
+    onSuccess: (_updated, task) => {
+      invalidateTaskCaches(queryClient, activeTeamId);
+      toast({
+        title: task.status === "done" ? "Task reopened" : "Task completed",
+        preset: "done",
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Couldn’t update task",
+        message: error.message,
+        preset: "error",
+      });
+    },
+  });
+
+  const toggleScheduleTask = (task: Task) => {
+    if (isFeedbackTaskDescription(task.description)) {
+      openScheduleTask(task);
       return;
     }
-    setShowCalendarDayDetail(false);
-    setPreviewTask(task);
+    scheduleTaskStatusMutation.mutate(task);
+  };
+
+  const completePreviewTask = (task: Task) => {
+    if (isFeedbackTaskDescription(task.description)) {
+      clearAgendaSelection();
+      if (!activeTeamId) return;
+      queryClient.setQueryData(["task", task.id, activeTeamId], task);
+      router.push({
+        pathname: "/task-detail",
+        params: { taskId: task.id, teamId: activeTeamId },
+      });
+      return;
+    }
+    scheduleTaskStatusMutation.mutate(task);
+    clearAgendaSelection();
   };
 
   const reassignMutation = useMutation({
@@ -1373,6 +1585,8 @@ export default function TasksScreen() {
       setShowEventModal(false);
       setEditingEvent(null);
       setConfirmDeleteEvent(false);
+      setPreviewEvent(null);
+      setActionMenuEvent(null);
       setEventTitle("");
       setEventDescription("");
       setEventIsHidden(true);
@@ -1863,8 +2077,9 @@ export default function TasksScreen() {
     () => mergeWorkplaceStandards(memberStatsPayload?.workplaceStandards),
     [memberStatsPayload?.workplaceStandards],
   );
+  const summaryActiveTeamTasks = workspaceTasksOnly(summaryActiveTasksData?.tasks ?? []);
   const summaryActiveWorkspaceTasks = mergeViewerReminders(
-    workspaceTasksOnly(summaryActiveTasksData?.tasks ?? []),
+    summaryActiveTeamTasks,
     ownActiveRemindersData?.tasks ?? [],
   );
   const summaryCompletedWorkspaceTasks = workspaceTasksOnly(
@@ -1874,14 +2089,6 @@ export default function TasksScreen() {
     summaryCompletedPending && !summaryCompletedTasksData
       ? null
       : countCompletedToday(summaryCompletedWorkspaceTasks, summaryToday);
-  const summaryDueToday =
-    summaryActivePending && !summaryActiveTasksData
-      ? null
-      : countDueToday(summaryActiveWorkspaceTasks, summaryToday);
-  const summaryOverdue =
-    summaryActivePending && !summaryActiveTasksData
-      ? null
-      : countOverdue(summaryActiveWorkspaceTasks, summaryToday);
   const summaryHealth = isCalendarManager
     ? workspaceHealthPercent({
         members: teamMembers,
@@ -1894,138 +2101,6 @@ export default function TasksScreen() {
           : undefined,
         standards: summaryStandards,
       });
-  const overviewDevStats = React.useMemo(() => {
-    const empty = {
-      goalsOnTrackPercent: 0,
-      checkInsOnTrackPercent: 0,
-      onTrackCount: 0,
-      needsAttentionCount: 0,
-      notStartedCount: 0,
-    };
-    if (teamMembers.length === 0) return empty;
-
-    const stats = memberStatsPayload?.stats ?? {};
-    const minimumActiveGoals = Math.max(
-      1,
-      summaryStandards.minimumActiveGoals || 1,
-    );
-    let goalsProgressUnits = 0;
-    let goalsEligible = 0;
-    let checkInsOnTrackCount = 0;
-    let checkInsEligible = 0;
-    let onTrackCount = 0;
-    let needsAttentionCount = 0;
-    let notStartedCount = 0;
-
-    for (const member of teamMembers) {
-      const row = stats[member.userId];
-      const goals = row?.activeDevGoals ?? 0;
-      const compliance = row?.standardsCompliance;
-      const goalsStatus = compliance?.goalsStatus;
-      const checkInStatus = compliance?.checkInStatus;
-      const neverCheckedIn = row?.daysSinceLastOneOnOne == null;
-
-      const goalsApply =
-        summaryStandards.goalsRequired &&
-        goalsStatus !== "not_required";
-      const checkInsApply =
-        summaryStandards.checkInRequired &&
-        checkInStatus !== "not_required";
-
-      // Goals ring: partial credit toward the minimum (1 of 2 goals = 50%).
-      if (goalsApply) {
-        goalsEligible += 1;
-        goalsProgressUnits += Math.min(1, goals / minimumActiveGoals);
-      }
-      // Check-ins ring: current if on track or due soon.
-      if (checkInsApply) {
-        checkInsEligible += 1;
-        if (
-          checkInStatus === "on_track" ||
-          checkInStatus === "due_soon"
-        ) {
-          checkInsOnTrackCount += 1;
-        }
-      }
-
-      if (!goalsApply && !checkInsApply) continue;
-
-      const missingGoals = goalsApply && goals < minimumActiveGoals;
-      const checkInTrouble =
-        checkInsApply &&
-        (checkInStatus === "overdue" ||
-          checkInStatus === "due_soon" ||
-          !checkInStatus);
-
-      if (neverCheckedIn && goals === 0) {
-        notStartedCount += 1;
-      } else if (missingGoals || checkInTrouble) {
-        needsAttentionCount += 1;
-      } else {
-        onTrackCount += 1;
-      }
-    }
-
-    return {
-      goalsOnTrackPercent:
-        goalsEligible > 0
-          ? Math.round((goalsProgressUnits / goalsEligible) * 100)
-          : 0,
-      checkInsOnTrackPercent:
-        checkInsEligible > 0
-          ? Math.round((checkInsOnTrackCount / checkInsEligible) * 100)
-          : 0,
-      onTrackCount,
-      needsAttentionCount,
-      notStartedCount,
-    };
-    // dataUpdatedAt ensures rings recompute after every member-stats refetch.
-  }, [
-    teamMembers,
-    memberStatsPayload,
-    memberStatsUpdatedAt,
-    summaryStandards,
-  ]);
-  /** Member overview card: personal rings + status (not the team scoreboard). */
-  const personalOverviewDev = React.useMemo(() => {
-    const row = currentUserId
-      ? memberStatsPayload?.stats[currentUserId]
-      : undefined;
-    const status = memberDevelopmentStatus(row, summaryStandards);
-    const minimumActiveGoals = Math.max(
-      1,
-      summaryStandards.minimumActiveGoals || 1,
-    );
-    const compliance = row?.standardsCompliance;
-    const goalsApply =
-      summaryStandards.goalsRequired &&
-      compliance?.goalsStatus !== "not_required";
-    const checkInsApply =
-      summaryStandards.checkInRequired &&
-      compliance?.checkInStatus !== "not_required";
-    const activeGoals = Math.max(0, row?.activeDevGoals ?? 0);
-    const checkInStatus = compliance?.checkInStatus;
-    const checkInsOnTrackPercent =
-      checkInsApply &&
-      (checkInStatus === "on_track" || checkInStatus === "due_soon")
-        ? 100
-        : 0;
-    const goalsOnTrackPercent = goalsApply
-      ? Math.round(
-          Math.min(1, activeGoals / minimumActiveGoals) * 100,
-        )
-      : 0;
-    return {
-      checkInsOnTrackPercent,
-      goalsOnTrackPercent,
-      status,
-    };
-  }, [
-    currentUserId,
-    memberStatsPayload,
-    memberStatsUpdatedAt,
-    summaryStandards,
-  ]);
   const summaryMetricsLoading =
     (summaryActivePending && !summaryActiveTasksData) ||
     (summaryCompletedPending && !summaryCompletedTasksData) ||
@@ -2038,7 +2113,7 @@ export default function TasksScreen() {
       members: teamMembers,
       memberStats: memberStatsPayload.stats,
       standards: summaryStandards,
-      limit: 100,
+      limit: teamMembers.length,
     }).map((item) => ({
       ...item,
       reason:
@@ -2234,6 +2309,9 @@ export default function TasksScreen() {
   const handleSelectDay = useCallback(
     (iso: string | null) => {
       setSelectedDay(iso);
+      setPreviewEvent(null);
+      setPreviewTask(null);
+      setPreviewHoliday(null);
       if (iso && useMonthDaySheet) setShowCalendarDayDetail(true);
       else setShowCalendarDayDetail(false);
     },
@@ -2243,6 +2321,38 @@ export default function TasksScreen() {
   // Roster management on the Team tab. The sheet decides per member what is
   // actually allowed; this only decides whether the row menu exists at all.
   const canManageRoster = Boolean(isOwnerOrLeader && access.canWrite);
+  const { data: teamInvites = [] } = useQuery({
+    queryKey: ["team-invites", activeTeamId],
+    queryFn: () => fetchTeamInvites(activeTeamId!),
+    enabled: Boolean(activeTeamId && canManageRoster),
+    staleTime: 20_000,
+  });
+  const pendingTeamInvites = React.useMemo(
+    () => teamInvites.filter((invite) => invite.status === "pending"),
+    [teamInvites],
+  );
+  const cancelInviteMutation = useMutation({
+    mutationFn: (invite: TeamInvite) =>
+      cancelTeamInvite(invite.teamId, invite.id),
+    onMutate: (invite) => setBusyInviteId(invite.id),
+    onSettled: () => setBusyInviteId(null),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["team-invites", activeTeamId],
+      });
+    },
+  });
+  const resendInviteMutation = useMutation({
+    mutationFn: (invite: TeamInvite) =>
+      resendTeamInvite(invite.teamId, invite.id),
+    onMutate: (invite) => setBusyInviteId(invite.id),
+    onSettled: () => setBusyInviteId(null),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["team-invites", activeTeamId],
+      });
+    },
+  });
   const inviteMemberMutation = useMutation({
     mutationFn: ({
       emails,
@@ -2295,6 +2405,7 @@ export default function TasksScreen() {
       : null;
   const selectedTaskFilter: TeamOverviewTaskFilter =
     selectedTaskDetail === "open" ? "open" : (selectedTaskDetail ?? "dueToday");
+  const overviewOverdueTasks = workspaceTasksOnly(summaryTaskDetails.overdue);
   const selectedDetailTasks = selectedTaskDetail
     ? summaryTaskDetails[selectedTaskDetail]
     : [];
@@ -2305,7 +2416,16 @@ export default function TasksScreen() {
 
   const openEventPreview = (ev: CalendarEvent) => {
     setShowCalendarDayDetail(false);
+    setPreviewTask(null);
+    setPreviewHoliday(null);
     setPreviewEvent(ev);
+  };
+
+  const openHolidayPreview = (holiday: USFederalHoliday) => {
+    setShowCalendarDayDetail(false);
+    setPreviewEvent(null);
+    setPreviewTask(null);
+    setPreviewHoliday(holiday);
   };
 
   const openEditFromPreview = () => {
@@ -2412,6 +2532,10 @@ export default function TasksScreen() {
         return {
           id: group.key,
           title: group.label,
+          hideHeading:
+            filters.statusTab !== "completed" &&
+            filters.statusTab !== "archived" &&
+            group.key !== "overdue",
           tasks: preview,
           totalCount: group.tasks.length,
           onShowAll:
@@ -2424,7 +2548,7 @@ export default function TasksScreen() {
               : undefined,
         };
       }),
-    [taskScheduleGroups, expandedTaskSections],
+    [taskScheduleGroups, expandedTaskSections, filters.statusTab],
   );
 
   const holidays = React.useMemo(() => {
@@ -2442,15 +2566,18 @@ export default function TasksScreen() {
       ...(activeTasksData?.tasks ?? []),
       ...(completedTasksData?.tasks ?? []),
       ...(ownActiveRemindersData?.tasks ?? []),
+      ...(ownCompletedRemindersData?.tasks ?? []),
     ]) {
-      if (!task.dueDate) continue;
+      const cached = byId.get(task.id);
+      if (cached && Date.parse(cached.updatedAt) > Date.parse(task.updatedAt)) continue;
       byId.set(task.id, task);
     }
-    return [...byId.values()];
+    return [...byId.values()].filter((task) => task.dueDate);
   }, [
     activeTasksData?.tasks,
     completedTasksData?.tasks,
     ownActiveRemindersData?.tasks,
+    ownCompletedRemindersData?.tasks,
   ]);
   const visibleDatedTasks = React.useMemo(
     () =>
@@ -2460,54 +2587,129 @@ export default function TasksScreen() {
       ),
     [calendarDatedTasks, calendarEventsWithOutlook],
   );
-  const targetIso = selectedDay;
-  const dayEvents = targetIso
-    ? eventsOnLocalIso(calendarEventsWithOutlook, targetIso)
-    : [];
-  const dayHolidays = targetIso ? holidaysOnLocalIso(holidays, targetIso) : [];
-  const dayTasks = React.useMemo(() => {
-    if (!targetIso) return [];
-    return visibleDatedTasks
-      .filter(
-        (task) => task.dueDate && datedItemLocalIso(task.dueDate) === targetIso,
-      )
-      .sort((a, b) => {
-        if (a.status === "done" && b.status !== "done") return 1;
-        if (a.status !== "done" && b.status === "done") return -1;
-        const aTime = a.dueDate ? new Date(a.dueDate).getTime() : 0;
-        const bTime = b.dueDate ? new Date(b.dueDate).getTime() : 0;
-        return aTime - bTime || a.title.localeCompare(b.title);
+  const [, refreshCalendarClock] = useState(0);
+  const calendarNow = new Date();
+  const calendarNowMs = calendarNow.getTime();
+  // Depend on the next deadline, not the derived task array's identity.
+  const nextCalendarDeadline = workspaceMode === "calendar"
+    ? visibleDatedTasks.reduce((next, task) => {
+        const overdueAt = calendarTaskOverdueAt(task);
+        return overdueAt !== null && overdueAt > calendarNowMs ? Math.min(next, overdueAt) : next;
+      }, Infinity)
+    : Infinity;
+  useFocusEffect(
+    useCallback(() => {
+      const showingCalendar = workspaceMode === "calendar";
+      const showingOverviewAgenda = workspaceMode === "overview" && !!activeTeamId && hasTaskAccess;
+      if (!showingCalendar && !showingOverviewAgenda) return;
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      const tick = () => {
+        clearTimeout(timeout);
+        refreshCalendarClock((value) => value + 1);
+        const now = new Date();
+        let next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+        if (nextCalendarDeadline > now.getTime()) {
+          next = Math.min(next, nextCalendarDeadline);
+        }
+        timeout = setTimeout(tick, Math.max(1, next - Date.now()));
+      };
+      tick();
+      const appState = AppState.addEventListener("change", (state) => {
+        if (state === "active") tick();
       });
-  }, [visibleDatedTasks, targetIso]);
-  const daySheetTitle = targetIso
-    ? new Date(`${targetIso}T12:00:00`).toLocaleDateString("en-US", {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-      })
-    : "Day";
+      return () => {
+        clearTimeout(timeout);
+        appState.remove();
+      };
+    }, [activeTeamId, hasTaskAccess, nextCalendarDeadline, workspaceMode]),
+  );
+  const todayIsoForAgenda = toLocalIso(calendarNow);
+  const targetIso = selectedDay ?? todayIsoForAgenda;
+  const viewingCalendarToday = targetIso === todayIsoForAgenda;
+  const [needsAttentionExpanded, setNeedsAttentionExpanded] = useState(true);
+  useEffect(() => {
+    setNeedsAttentionExpanded(true);
+  }, [activeTeamId, targetIso, viewingCalendarToday, workspaceMode]);
+  const dayEvents = eventsOnLocalIso(calendarEventsWithOutlook, targetIso);
+  const dayHolidays = holidaysOnLocalIso(holidays, targetIso);
+  const { overdue: calendarOverdueTasks, agenda: dayTasks } =
+    partitionCalendarTasks(visibleDatedTasks, targetIso, calendarNow);
+  const daySheetTitle = new Date(`${targetIso}T12:00:00`).toLocaleDateString(
+    "en-US",
+    {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+    },
+  );
   const daySheetCount = dayEvents.length + dayHolidays.length + dayTasks.length;
-  const daySheetSubtitle = `${daySheetCount} item${daySheetCount === 1 ? "" : "s"}`;
-  const weekAgendaIsos = React.useMemo(() => {
-    const focus = selectedDay
-      ? new Date(`${selectedDay}T12:00:00`)
-      : new Date();
-    const start = startOfWeekSunday(focus);
-    return Array.from({ length: 7 }, (_, index) =>
-      toLocalIso(
-        new Date(
-          start.getFullYear(),
-          start.getMonth(),
-          start.getDate() + index,
-        ),
-      ),
+  const daySheetSubtitle = `${daySheetCount} item${
+    daySheetCount === 1 ? "" : "s"
+  }`;
+  const scheduleAgendaIsos = React.useMemo(() => {
+    const todayIso = toLocalIso(new Date());
+    const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
+    const isos = Array.from({ length: daysInMonth }, (_, index) =>
+      toLocalIso(new Date(calendarYear, calendarMonth, index + 1)),
     );
-  }, [selectedDay]);
+    return isos.filter((iso) =>
+      schedulePeriod === "upcoming" ? iso >= todayIso : iso <= todayIso,
+    );
+  }, [calendarMonth, calendarYear, schedulePeriod]);
+  const scheduleEventsOnIso = React.useCallback(
+    (iso: string) => {
+      const todayIso = toLocalIso(new Date());
+      const nowMs = Date.now();
+      return eventsOnLocalIso(calendarEventsWithOutlook, iso).filter(
+        (event) => {
+          if (iso !== todayIso) {
+            return schedulePeriod === "upcoming"
+              ? iso > todayIso
+              : iso < todayIso;
+          }
+          if (event.allDay) return schedulePeriod === "upcoming";
+          const endMs = new Date(event.endDate ?? event.startDate).getTime();
+          return schedulePeriod === "upcoming"
+            ? endMs >= nowMs
+            : endMs < nowMs;
+        },
+      );
+    },
+    [calendarEventsWithOutlook, schedulePeriod],
+  );
+  const scheduleHolidaysOnIso = React.useCallback(
+    (iso: string) => {
+      const todayIso = toLocalIso(new Date());
+      if (
+        (schedulePeriod === "upcoming" && iso < todayIso) ||
+        (schedulePeriod === "past" && iso >= todayIso)
+      ) {
+        return [];
+      }
+      return holidaysOnLocalIso(holidays, iso);
+    },
+    [holidays, schedulePeriod],
+  );
   const tasksOnIso = React.useCallback(
     (iso: string) =>
       visibleDatedTasks
         .filter(
-          (task) => task.dueDate && datedItemLocalIso(task.dueDate) === iso,
+          (task) => {
+            if (schedulePeriod === "upcoming" && task.status === "done") {
+              return false;
+            }
+            if (schedulePeriod === "past" && task.status !== "done") {
+              return false;
+            }
+            const scheduleDate =
+              task.status === "done"
+                ? (task.completedAt ?? task.dueDate)
+                : task.dueDate;
+            return (
+              scheduleDate != null &&
+              datedItemLocalIso(scheduleDate) === iso
+            );
+          },
         )
         .sort((a, b) => {
           if (a.status === "done" && b.status !== "done") return 1;
@@ -2516,7 +2718,27 @@ export default function TasksScreen() {
           const bTime = b.dueDate ? new Date(b.dueDate).getTime() : 0;
           return aTime - bTime || a.title.localeCompare(b.title);
         }),
-    [visibleDatedTasks],
+    [schedulePeriod, visibleDatedTasks],
+  );
+  const visibleScheduleAgendaIsos = React.useMemo(
+    () =>
+      scheduleAgendaIsos.filter((iso) => {
+        const eventCount =
+          scheduleKind === "tasks"
+            ? 0
+            : scheduleEventsOnIso(iso).length +
+              scheduleHolidaysOnIso(iso).length;
+        const taskCount =
+          scheduleKind === "events" ? 0 : tasksOnIso(iso).length;
+        return eventCount + taskCount > 0;
+      }),
+    [
+      scheduleAgendaIsos,
+      scheduleEventsOnIso,
+      scheduleHolidaysOnIso,
+      scheduleKind,
+      tasksOnIso,
+    ],
   );
 
   if (!activeTeamId) {
@@ -2526,6 +2748,7 @@ export default function TasksScreen() {
         title="Workspace"
         leftAction={<AlenioHeaderBrand tone="dark" />}
         headerTitlePlacement="leading"
+        workspaceTitleSelector
         band
         sheetColor="#FFFFFF"
         testID="execute-screen"
@@ -2558,7 +2781,7 @@ export default function TasksScreen() {
         headerTitlePlacement="leading"
         notificationsSize="large"
         band
-        sheetColor="#FFFFFF"
+        sheetColor={WS.pageBg}
         testID="workspace-access-loading-screen"
         headerTestID="workspace-header"
       >
@@ -2623,87 +2846,152 @@ export default function TasksScreen() {
    * wide screen does not fork the day list's behaviour.
    */
   const dayPaneHeader = (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        marginTop: 6,
-        marginBottom: 2,
-        flexShrink: 0,
-        gap: 8,
-        minHeight: 32,
-      }}
+    <LinearGradient
+      colors={calendarTheme.header}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={[
+        calendarStyles.header,
+        splitCalendar
+          ? [calendarStyles.attachedHeader, { borderBottomColor: calendarTheme.border }]
+          : {
+              marginBottom: overviewChrome.headerPadV,
+              borderRadius: overviewChrome.headerIconRadius,
+            },
+      ]}
     >
-      <Text
-        style={{
-          flex: 1,
-          minWidth: 0,
-          fontSize: 14,
-          fontWeight: "700",
-          color: "#0F172A",
-          letterSpacing: -0.2,
-        }}
-        numberOfLines={1}
-        maxFontSizeMultiplier={1.3}
-      >
-        {daySheetTitle}
-        <Text style={{ fontWeight: "600", color: "#64748B" }}>
-          {`  ·  ${daySheetSubtitle}`}
-        </Text>
-      </Text>
-      {access.canWrite ? (
-      <Pressable
-        onPress={openWorkspaceCreate}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel="Add event"
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          minHeight: 32,
-          paddingHorizontal: 4,
-        }}
-        testID="calendar-day-add-event"
-      >
-        <Plus size={13} color="#6d28d9" strokeWidth={2.4} />
+      <View style={[calendarStyles.tile, { backgroundColor: calendarTheme.control }]}>
+        <CalendarDays size={overviewChrome.headerGlyph} color={calendarTheme.accent} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <Text
-          style={{
-            marginLeft: 3,
-            fontSize: 12,
-            fontWeight: "700",
-            color: "#6d28d9",
-          }}
+          accessibilityRole="header"
+          style={{ ...overviewType.heading, color: calendarTheme.ink }}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.3}
+          testID="workspace-calendar-day-title"
         >
-          Add event
+          {new Date(`${targetIso}T12:00:00`).toLocaleDateString("en-US", {
+            weekday: "long",
+            month: "short",
+            day: "numeric",
+          })}
         </Text>
-      </Pressable>
+        {!viewingCalendarToday ? (
+          <Text
+            style={[
+              overviewType.meta,
+              { color: calendarTheme.secondary },
+              splitCalendar && { lineHeight: 12 },
+            ]}
+            numberOfLines={1}
+          >
+            {daySheetSubtitle}
+          </Text>
+        ) : null}
+      </View>
+      {access.canWrite ? (
+        <Pressable
+          onPress={openWorkspaceCreate}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Add event"
+          style={[calendarStyles.action, { backgroundColor: calendarTheme.control }]}
+          testID="calendar-day-add-event"
+        >
+          <Plus size={13} color={calendarTheme.accent} strokeWidth={2.4} />
+          <Text style={{ ...overviewType.supporting, fontWeight: "600", color: calendarTheme.accent }}>
+            Add event
+          </Text>
+        </Pressable>
       ) : null}
-    </View>
+    </LinearGradient>
   );
 
+  const dayListTaskHandlers = {
+    canManageEvent,
+    onEventPress: openEventPreview,
+    onHolidayPress: openHolidayPreview,
+    onEventLongPress: openEventActions,
+    onTaskPress: openScheduleTask,
+    onToggleTask: openScheduleTask,
+    onTaskLongPress: (task: Task) => {
+      if (!canManageTaskMenu(task)) return;
+      openTaskDetails(task, { startEdit: true });
+    },
+    onAddEvent: access.canWrite ? openWorkspaceCreate : undefined,
+    isOwnerOrLeader,
+  } as const;
+
+  const calendarOverdueBlock = calendarOverdueTasks.length > 0 ? (
+    <View
+      style={[
+        { marginBottom: overviewChrome.sectionGap, overflow: "hidden" },
+        splitCalendar
+          ? { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: calendarTheme.border }
+          : [calendarStyles.card, { backgroundColor: calendarTheme.surface, borderColor: calendarTheme.border }],
+      ]}
+      testID="calendar-overdue-block"
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: needsAttentionExpanded }}
+        accessibilityLabel={`Needs attention, ${calendarOverdueTasks.length} overdue`}
+        onPress={() => setNeedsAttentionExpanded((expanded) => !expanded)}
+        testID="calendar-needs-attention-toggle"
+        style={{
+          minHeight: 44,
+          paddingHorizontal: overviewChrome.headerPadH,
+          paddingVertical: 7,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+        }}
+      >
+        <Text style={{ ...overviewType.rowTitle, flex: 1, fontWeight: "600", color: calendarTheme.ink }}>
+          Needs attention
+        </Text>
+        <Text style={{ ...overviewType.meta, backgroundColor: calendarTheme.overdueFill, color: calendarTheme.overdue, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 3, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
+          {`${calendarOverdueTasks.length} overdue`}
+        </Text>
+        {needsAttentionExpanded
+          ? <ChevronDown size={15} color={calendarTheme.secondary} />
+          : <ChevronRight size={15} color={calendarTheme.secondary} />}
+      </Pressable>
+      {needsAttentionExpanded ? (
+        <View style={{ paddingHorizontal: 10 }}>
+          <EventsSection
+            dayEvents={[]}
+            dayHolidays={[]}
+            dayTasks={calendarOverdueTasks}
+            members={teamMembers}
+            selectedDayIso={targetIso}
+            variant="dayList"
+            calendarDayMode="overdue"
+            plainDayRows
+            embedded
+            scrollEnabled={false}
+            {...dayListTaskHandlers}
+          />
+        </View>
+      ) : null}
+    </View>
+  ) : null;
+
   const dayPaneList = (
-    <EventsSection
-      dayEvents={dayEvents}
-      dayHolidays={dayHolidays}
-      dayTasks={dayTasks}
-      members={teamMembers}
-      selectedDayIso={targetIso}
-      variant="dayList"
-      embedded
-      fillRemaining
-      canManageEvent={canManageEvent}
-      onEventPress={openEventPreview}
-      onEventLongPress={openEventActions}
-      onTaskPress={openScheduleTask}
-      onToggleTask={openScheduleTask}
-      onTaskLongPress={(task) => {
-        if (!canManageTaskMenu(task)) return;
-        openTaskDetails(task, { startEdit: true });
-      }}
-      onAddEvent={access.canWrite ? openWorkspaceCreate : undefined}
-      isOwnerOrLeader={isOwnerOrLeader}
-    />
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <EventsSection
+        dayEvents={dayEvents}
+        dayHolidays={dayHolidays}
+        dayTasks={dayTasks}
+        members={teamMembers}
+        selectedDayIso={targetIso}
+        variant="dayList"
+        embedded
+        fillRemaining
+        {...dayListTaskHandlers}
+      />
+    </View>
   );
 
   /**
@@ -2711,63 +2999,68 @@ export default function TasksScreen() {
    * so it sizes to its rows instead of filling a pane; a quiet day gets a
    * compact empty-state card with an add action.
    */
-  const stackedDayList =
-    daySheetCount === 0 ? (
-      <EmptyState
-        card
-        icon={
-          <CalendarDays size={20} color={tintInk("lavender")} strokeWidth={2} />
-        }
-        title="Nothing scheduled"
-        body="No events or tasks due this day."
-        actionLabel={access.canWrite ? "Add event" : undefined}
-        actionIcon={
-          <Plus size={13} color={buttonInk("soft")} strokeWidth={2.6} />
-        }
-        onAction={access.canWrite ? openWorkspaceCreate : undefined}
-        testID="calendar-stacked-day-empty"
-        style={{ marginTop: 10 }}
-      />
-    ) : (
-      <View
-        style={{
-          marginTop: 10,
-          backgroundColor: "#FFFFFF",
-          borderRadius: 16,
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: "#E8EAED",
-          paddingHorizontal: 10,
-          overflow: "hidden",
-        }}
-      >
-        <EventsSection
-          dayEvents={dayEvents}
-          dayHolidays={dayHolidays}
-          dayTasks={dayTasks}
-          members={teamMembers}
-          selectedDayIso={targetIso}
-          variant="dayList"
-          plainDayRows
-          embedded
-          scrollEnabled={false}
-          canManageEvent={canManageEvent}
-          onEventPress={openEventPreview}
-          onEventLongPress={openEventActions}
-          onTaskPress={openScheduleTask}
-          onToggleTask={openScheduleTask}
-          onTaskLongPress={(task) => {
-            if (!canManageTaskMenu(task)) return;
-            openTaskDetails(task, { startEdit: true });
-          }}
-          onAddEvent={access.canWrite ? openWorkspaceCreate : undefined}
-          isOwnerOrLeader={isOwnerOrLeader}
+  const stackedDayList = (
+    <View style={{ backgroundColor: calendarTheme.surface }}>
+      {calendarOverdueBlock}
+      {viewingCalendarToday ? (
+        <Text
+          style={{ ...overviewType.rowTitle, marginBottom: 7, fontWeight: "600", color: calendarTheme.ink }}
+          testID="calendar-today-agenda-title"
+        >
+          Today's agenda
+          <Text style={{ ...overviewType.meta, color: calendarTheme.secondary }}>{`  ·  ${daySheetSubtitle}`}</Text>
+        </Text>
+      ) : null}
+      {daySheetCount === 0 ? (
+        <CalendarDayEmptyState
+          card={!splitCalendar}
+          onAdd={access.canWrite ? openWorkspaceCreate : undefined}
+          testID={
+            viewingCalendarToday
+              ? "calendar-today-agenda-empty"
+              : "calendar-stacked-day-empty"
+          }
         />
-      </View>
-    );
+      ) : (
+        <View
+          style={[
+            { overflow: "hidden" },
+            !splitCalendar && [
+              calendarStyles.card,
+              { backgroundColor: calendarTheme.surface, borderColor: calendarTheme.border, paddingHorizontal: overviewChrome.headerPadH },
+            ],
+          ]}
+        >
+          <EventsSection
+            dayEvents={dayEvents}
+            dayHolidays={dayHolidays}
+            dayTasks={dayTasks}
+            members={teamMembers}
+            selectedDayIso={targetIso}
+            variant="dayList"
+            calendarDayMode={viewingCalendarToday ? "agenda" : undefined}
+            plainDayRows
+            embedded
+            scrollEnabled={false}
+            {...dayListTaskHandlers}
+          />
+        </View>
+      )}
+    </View>
+  );
 
   const showSplitMembers = splitMembers;
   const showSplitDevelopmentDetail =
     showSplitMembers && Boolean(developmentFocus && developmentMember);
+  const membersTheme = isWorkspaceDark ? workspaceColors.dark : workspaceColors.light;
+  const membersPaneCard = [
+    splitPaneCard,
+    {
+      borderRadius: overviewChrome.cardRadius,
+      borderColor: membersTheme.border,
+      backgroundColor: membersTheme.surface,
+    },
+  ];
   const membersRoster = (
     <TeamDevelopmentCard
       members={teamMembers}
@@ -2788,6 +3081,27 @@ export default function TasksScreen() {
       }}
       onManageMember={canManageRoster ? setManageMember : undefined}
       onInvite={canManageRoster ? () => setInviteOpen(true) : undefined}
+      pendingInviteCount={
+        canManageRoster ? pendingTeamInvites.length : 0
+      }
+      onOpenPendingInvites={
+        canManageRoster ? () => setPendingInvitesOpen(true) : undefined
+      }
+      onOpenMemberStars={
+        activeTeamId
+          ? (member) => {
+              // Leaders can open anyone; members only their own board.
+              if (!isOwnerOrLeader && member.userId !== currentUserId) return;
+              router.push({
+                pathname: "/team-momentum",
+                params: {
+                  teamId: activeTeamId,
+                  memberUserId: member.userId,
+                },
+              });
+            }
+          : undefined
+      }
       flush={showSplitMembers}
     />
   );
@@ -2828,6 +3142,211 @@ export default function TasksScreen() {
       />
     ) : null;
 
+  const openOverviewTasks = () => {
+    lastWorkspaceTabRef.current = "tasks";
+    setWorkspaceMode("tasks");
+  };
+  const openOverviewCalendar = () => {
+    lastWorkspaceTabRef.current = "calendar";
+    setWorkspaceMode("calendar");
+  };
+  const overviewAgenda =
+    operationsAgendaEnabled && activeTeamId
+      ? {
+          date: overviewNow,
+          tasks: operationsTasks.data ?? [],
+          status: operationsTasks.isPending
+            ? ("loading" as const)
+            : operationsTasks.isError && !operationsTasks.data
+              ? ("error" as const)
+              : ("ready" as const),
+          weekStartsOn: workspaceWeekStartsOn,
+          onOpenTask: openTaskDetails,
+          onWeekChange: onOperationsAgendaWeekChange,
+          refreshControl: (
+            <RefreshControl
+              refreshing={agendaRefreshing}
+              onRefresh={async () => {
+                setAgendaRefreshing(true);
+                try {
+                  await operationsTasks.refetch({ cancelRefetch: false });
+                } finally {
+                  setAgendaRefreshing(false);
+                }
+              }}
+              tintColor={calendarTheme.accent}
+              colors={[calendarTheme.accent]}
+              progressBackgroundColor={calendarTheme.control}
+            />
+          ),
+          canCreateTask: access.canWrite && isOwnerOrLeader,
+          onCreateTask: (iso: string) => {
+            router.push({
+              pathname: "/create-task",
+              params: {
+                teamId: activeTeamId,
+                initialDueDate: iso,
+                kind: "location_task",
+              },
+            });
+          },
+        }
+      : undefined;
+  const openOverviewDevelopment = () => {
+    setDevelopmentFocus(null);
+    openMembers();
+  };
+  const openOverviewOverdue = hasTaskAccess
+    ? () => setSelectedSnapshotDetail("overdue")
+    : undefined;
+  const personalDevelopmentStats = currentUserId ? memberStatsPayload?.stats[currentUserId] : undefined;
+  const taskProgress = hasTaskAccess &&
+    summaryActiveTasksData && !summaryActiveTasksData.nextCursor &&
+    summaryCompletedTasksData && !summaryCompletedTasksData.nextCursor
+    ? selectBriefingTaskProgress(summaryActiveTeamTasks, summaryCompletedWorkspaceTasks, overviewNow)
+    : undefined;
+  const goalProgress = selectBriefingGoalProgress(personalDevelopmentStats, summaryStandards);
+  const checkInProgress = selectBriefingCheckInProgress(
+    isCalendarManager
+      ? teamMembers.filter(({ role }) => role !== "owner").map(({ userId }) => userId)
+      : currentUserId ? [currentUserId] : [],
+    memberStatsPayload?.stats,
+    summaryStandards,
+  );
+  // Phone portrait used a separate Classic shell; leaders always share the
+  // briefing Overview with Duo so Guided Walks / attention cards stay in sync.
+  const classicOverview =
+    !isCalendarManager &&
+    !adaptive.isSplit &&
+    adaptive.width <= adaptive.height;
+  const overviewProgress = {
+    goals: goalProgress,
+    checkIns: checkInProgress,
+    checkInsRequired: summaryStandards.checkInRequired &&
+      (isCalendarManager || personalDevelopmentStats?.standardsCompliance?.checkInStatus !== "not_required"),
+    checkInScope: isCalendarManager ? "team" as const : "personal" as const,
+    tasks: taskProgress,
+    onTasks: hasTaskAccess ? openOverviewTasks : undefined,
+    onGoals: currentUserId ? () => {
+      setDevelopmentFocus({ userId: currentUserId, section: "goals" });
+      openMembers();
+    } : undefined,
+    onCheckIns: () => {
+      if (isCalendarManager || !currentUserId) {
+        openOverviewDevelopment();
+      } else {
+        setDevelopmentFocus({ userId: currentUserId, section: "check-ins" });
+        openMembers();
+      }
+    },
+  };
+  const nextOverviewEvent = workspaceMode === "overview" && hasTaskAccess && !calendarEventsError
+    ? selectUpcomingWorkspaceEvents(calendarEvents, overviewNow, 1)[0]
+    : undefined;
+  const oldestOverdueTask = overviewOverdueTasks[0];
+  const oldestOverdueLabel = oldestOverdueTask?.dueDate
+    ? (() => {
+        const dayIso = datedItemLocalIso(oldestOverdueTask.dueDate);
+        const day = new Date(`${dayIso}T12:00:00`);
+        return `Oldest deadline: ${day.toLocaleDateString(undefined, {
+          weekday: "long",
+          month: "short",
+          day: "numeric",
+        })}`;
+      })()
+    : undefined;
+  const overdueTaskKinds = (() => {
+    const kinds: Array<"assigned" | "workspace" | "reminder"> = [];
+    for (const task of overviewOverdueTasks) {
+      const kind = isReminderTask(task)
+        ? "reminder"
+        : isLocationTask(task)
+          ? "workspace"
+          : "assigned";
+      if (!kinds.includes(kind)) kinds.push(kind);
+    }
+    const order = { assigned: 0, workspace: 1, reminder: 2 } as const;
+    return kinds.sort((a, b) => order[a] - order[b]);
+  })();
+  const checkInAttentionLead = summaryCheckInAttentionItems[0];
+  const checkInAttentionDetail = checkInAttentionLead
+    ? (() => {
+        const name =
+          checkInAttentionLead.member.user.name?.trim() ||
+          checkInAttentionLead.member.user.email;
+        if (summaryCheckInAttentionItems.length === 1) {
+          return `${name} · ${checkInAttentionLead.reason}`;
+        }
+        return `Including ${name}`;
+      })()
+    : undefined;
+  const leaderBriefing = isCalendarManager
+    ? {
+        overdue:
+          taskProgress && taskProgress.overdue > 0 && openOverviewOverdue
+            ? {
+                count: taskProgress.overdue,
+                oldestLabel: oldestOverdueLabel,
+                kinds: overdueTaskKinds,
+                onPress: openOverviewOverdue,
+              }
+            : undefined,
+        checkIns:
+          summaryCheckInAttentionItems.length > 0
+            ? {
+                count: summaryCheckInAttentionItems.length,
+                detail: checkInAttentionDetail,
+                onPress: openOverviewDevelopment,
+              }
+            : undefined,
+        upcoming: nextOverviewEvent
+          ? {
+              title: nextOverviewEvent.title.trim() || "Upcoming event",
+              detail: (() => {
+                const day = eventCalendarDayRange(nextOverviewEvent).start;
+                const when = briefingDayLabel(day, overviewNow).replace(
+                  /^./,
+                  (letter) => letter.toUpperCase(),
+                );
+                const time = eventShowsScheduledTime(nextOverviewEvent)
+                  ? formatEventTimeRange(nextOverviewEvent.startDate)
+                  : "All day";
+                return `${when} · ${time}`;
+              })(),
+              onPress: () => {
+                const day = eventCalendarDayRange(nextOverviewEvent).start;
+                setCalendarYear(day.getFullYear());
+                setCalendarMonth(day.getMonth());
+                setSelectedDay(toLocalIso(day));
+                clearAgendaSelection();
+                setPreviewEvent(nextOverviewEvent);
+                openOverviewCalendar();
+              },
+            }
+          : undefined,
+        attentionAvailable:
+          !!memberStatsPayload && (!hasTaskAccess || taskProgress != null),
+        calendarAvailable:
+          hasTaskAccess && !calendarEventsError && !(calendarEventsPending && calendarEvents.length === 0),
+        onOpenCalendar: openOverviewCalendar,
+        onOpenGuidedWalks: activeTeamId
+          ? () =>
+              router.push({
+                pathname: "/guided-walks",
+                params: { teamId: activeTeamId },
+              })
+          : undefined,
+      }
+    : undefined;
+  const overviewRefresh = (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={() => void onRefresh()}
+      tintColor={workspaceColors.light.accent}
+      colors={[workspaceColors.light.accent]}
+    />
+  );
+
   return (
     <CurvedTabLayout
       topInset={insets.top}
@@ -2835,15 +3354,32 @@ export default function TasksScreen() {
       workspaceTitleSelector
       showWorkspaceSubtitle
       leftAction={<AlenioHeaderBrand tone="dark" />}
-      rightAction={undefined}
+      rightAction={
+        access.canWrite && workspaceMode !== "overview" ? (
+          <HeaderAddButton
+            onPress={openWorkspaceCreate}
+            accessibilityLabel="Create"
+            testID="workspace-header-add-button"
+            tone="brand"
+          />
+        ) : undefined
+      }
       headerTitlePlacement="leading"
       testID="tasks-screen"
       headerTestID="workspace-header"
       notificationsSize="large"
       band
-      sheetColor="#FFFFFF"
+      sheetColor={WS.pageBg}
       overlays={
         <>
+          {showWorkspacePhotoPicker && updateWorkspacePhoto ? (
+            <WorkspacePhotoDialog
+              hasPhoto={Boolean(workspacePhoto?.trim())}
+              onClose={closeWorkspacePhotoPicker}
+              onChoose={() => void updateWorkspacePhoto("choose")}
+              onRemove={() => void updateWorkspacePhoto("remove")}
+            />
+          ) : null}
           <WorkspaceFilterPicker
             picker={filterPicker}
             filters={filters}
@@ -2859,11 +3395,16 @@ export default function TasksScreen() {
           <AlenioBottomSheet
             visible={showCalendarDayDetail && useMonthDaySheet}
             title={daySheetTitle}
-            subtitle={daySheetSubtitle}
+            subtitle={viewingCalendarToday ? undefined : daySheetSubtitle}
             onClose={() => setShowCalendarDayDetail(false)}
             showCloseButton
             bodyHeightRatio={0.72}
             testID="calendar-day-detail-sheet"
+            headerLeading={
+              <View style={[calendarStyles.tile, { backgroundColor: calendarTheme.tile }]}>
+                <CalendarDays size={overviewChrome.headerGlyph} color={calendarTheme.accent} />
+              </View>
+            }
             headerRight={
               access.canWrite ? (
                 <Pressable
@@ -2874,20 +3415,14 @@ export default function TasksScreen() {
                   hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Add event"
-                  style={{
-                    minHeight: 32,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    paddingHorizontal: 4,
-                  }}
+                  style={[calendarStyles.action, { backgroundColor: calendarTheme.tile }]}
                 >
-                  <Plus size={13} color="#6d28d9" strokeWidth={2.4} />
+                  <Plus size={13} color={calendarTheme.accent} strokeWidth={2.4} />
                   <Text
                     style={{
-                      marginLeft: 3,
-                      fontSize: 12,
-                      fontWeight: "700",
-                      color: "#6d28d9",
+                      ...overviewType.supporting,
+                      fontWeight: "600",
+                      color: calendarTheme.accent,
                     }}
                   >
                     Add
@@ -2911,6 +3446,8 @@ export default function TasksScreen() {
             onClose={() => setSelectedSnapshotDetail(null)}
             onTaskPress={(task) => {
               setSelectedSnapshotDetail(null);
+              lastWorkspaceTabRef.current = "tasks";
+              setWorkspaceMode("tasks");
               openTaskDetails(task);
             }}
           />
@@ -2938,6 +3475,15 @@ export default function TasksScreen() {
             onConfirmMany={(emails, role) =>
               inviteMemberMutation.mutate({ emails, role })
             }
+          />
+
+          <PendingInvitesSheet
+            visible={pendingInvitesOpen}
+            invites={pendingTeamInvites}
+            busyInviteId={busyInviteId}
+            onClose={() => setPendingInvitesOpen(false)}
+            onCancel={(invite) => cancelInviteMutation.mutate(invite)}
+            onResend={(invite) => resendInviteMutation.mutate(invite)}
           />
 
           <SnapshotScheduledSheet
@@ -3061,8 +3607,17 @@ export default function TasksScreen() {
           )}
 
           <TaskPreviewSheet
-            visible={!!previewTask}
+            visible={!!previewTask && (workspaceMode === "overview" || (!splitTasks && !splitCalendar))}
             task={previewTask}
+            teamId={activeTeamId}
+            currentUserId={currentUserId}
+            isOwnerOrLeader={isOwnerOrLeader}
+            canWriteNotes={
+              previewTask ? canWriteTaskNotes(previewTask) : false
+            }
+            canModerateNotes={
+              previewTask ? canModerateTaskNotes(previewTask) : false
+            }
             onClose={() => setPreviewTask(null)}
             onEdit={
               access.canWrite && previewTask
@@ -3077,20 +3632,17 @@ export default function TasksScreen() {
               access.canWrite &&
               previewTask &&
               previewTask.status !== "done"
-                ? () => {
-                    const task = previewTask;
-                    setPreviewTask(null);
-                    openTaskDetails(task);
-                  }
+                ? () => completePreviewTask(previewTask)
                 : undefined
             }
           />
 
           <EventPreviewSheet
-            visible={!!previewEvent}
+            visible={!!previewEvent && (workspaceMode === "overview" || (!splitTasks && !splitCalendar))}
             event={previewEvent}
             workspaceTimeZone={teamData?.timezone}
             isOwnerOrLeader={isOwnerOrLeader}
+            deleting={deleteEventMutation.isPending}
             onClose={() => setPreviewEvent(null)}
             onEdit={
               previewEvent && canManageEvent(previewEvent)
@@ -3106,6 +3658,17 @@ export default function TasksScreen() {
                   }
                 : undefined
             }
+            onDelete={
+              previewEvent && canManageEvent(previewEvent)
+                ? () => deleteEventMutation.mutate(previewEvent.id)
+                : undefined
+            }
+          />
+
+          <HolidayDetailSheet
+            visible={!splitTasks && !splitCalendar && !!previewHoliday}
+            holiday={previewHoliday}
+            onClose={() => setPreviewHoliday(null)}
           />
 
           <TeamInsightsSheet
@@ -3411,11 +3974,12 @@ export default function TasksScreen() {
                       key: "event",
                       label: "Event",
                       hint: "Team calendar, optional video call",
+                      tint: "sky",
                       icon: (
                         <ScheduleKindIcon
                           kind="event"
                           size={16}
-                          color={tintInk("lavender")}
+                          color="#4F5FC7"
                         />
                       ),
                       testID: "workspace-add-event",
@@ -3428,11 +3992,12 @@ export default function TasksScreen() {
                       key: "event",
                       label: "Event",
                       hint: "Private event or team request",
+                      tint: "sky",
                       icon: (
                         <ScheduleKindIcon
                           kind="event"
                           size={16}
-                          color={tintInk("lavender")}
+                          color="#4F5FC7"
                         />
                       ),
                       testID: "workspace-add-event",
@@ -3447,11 +4012,12 @@ export default function TasksScreen() {
                   hint: isOwnerOrLeader
                     ? "Team work or just for you"
                     : "Private to you",
+                  tint: "mint",
                   icon: (
                     <ScheduleKindIcon
                       kind="task"
                       size={16}
-                      color={tintInk("lavender")}
+                      color="#475569"
                     />
                   ),
                   testID: "workspace-add-task",
@@ -3467,6 +4033,35 @@ export default function TasksScreen() {
                     });
                   },
                 },
+                ...(isOwnerOrLeader
+                  ? [
+                      {
+                        key: "check-in",
+                        label: "Schedule check-in",
+                        hint: "Plan a 1:1 with someone",
+                        tint: "mint" as const,
+                        icon: (
+                          <CheckInIcon
+                            size={16}
+                            color="#059669"
+                            strokeWidth={1.8}
+                          />
+                        ),
+                        testID: "workspace-add-check-in",
+                        onPress: () => {
+                          setShowAddModal(false);
+                          if (!activeTeamId) return;
+                          router.push(
+                            planOneOnOneHref(activeTeamId, {
+                              startDate:
+                                selectedDay ?? toLocalIso(new Date()),
+                              myRole: currentRole,
+                            }),
+                          );
+                        },
+                      },
+                    ]
+                  : []),
               ]}
             />
           </AlenioBottomSheet>
@@ -3725,7 +4320,7 @@ export default function TasksScreen() {
                         testID="event-photo-button"
                       >
                         {eventImageUploading ? (
-                          <ActivityIndicator size="small" color="#6d28d9" />
+                          <ActivityIndicator size="small" color="#64748B" />
                         ) : eventImageUrl ? (
                           <Image
                             source={{ uri: eventImageUrl }}
@@ -3735,7 +4330,7 @@ export default function TasksScreen() {
                           <>
                             <ImagePlus
                               size={18}
-                              color="#6d28d9"
+                              color="#64748B"
                               strokeWidth={2}
                             />
                             <Text style={eventFormStyles.photoHint}>Photo</Text>
@@ -3810,7 +4405,7 @@ export default function TasksScreen() {
 
                     {eventModalType === "event" && isOwnerOrLeader ? (
                       <View style={eventFormStyles.videoRow}>
-                        <Video size={16} color="#6d28d9" strokeWidth={2} />
+                        <Video size={16} color="#64748B" strokeWidth={2} />
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text style={eventFormStyles.settingTitle}>
                             Video call
@@ -3836,7 +4431,7 @@ export default function TasksScreen() {
                               ),
                             );
                           }}
-                          trackColor={{ false: "#E2E8F0", true: "#6d28d9" }}
+                          trackColor={{ false: "#E2E8F0", true: "#4361EE" }}
                           thumbColor="white"
                           testID="event-video-toggle"
                         />
@@ -4213,7 +4808,7 @@ export default function TasksScreen() {
                           }}
                           testID="hidden-toggle"
                         >
-                          <Users size={16} color="#6d28d9" strokeWidth={2} />
+                          <Users size={16} color="#64748B" strokeWidth={2} />
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Text style={eventFormStyles.settingTitle}>
                               Visibility
@@ -4416,7 +5011,7 @@ export default function TasksScreen() {
                           <Text
                             style={{
                               fontSize: 13,
-                              color: "#6d28d9",
+                              color: "#4361EE",
                               fontWeight: "700",
                             }}
                           >
@@ -4425,7 +5020,7 @@ export default function TasksScreen() {
                               : "Select all"}
                           </Text>
                           {allMeetingAssigneesSelected ? (
-                            <Check size={16} color="#6d28d9" />
+                            <Check size={16} color="#4361EE" />
                           ) : null}
                         </TouchableOpacity>
                       ) : null}
@@ -4516,8 +5111,8 @@ export default function TasksScreen() {
                                     user={member.user}
                                     size={32}
                                     radius={16}
-                                    backgroundColor="#EFE9FF"
-                                    textColor="#6d28d9"
+                                    backgroundColor="#EEF2FF"
+                                    textColor="#4361EE"
                                     fontSize={12}
                                   />
                                   <Text
@@ -4533,7 +5128,7 @@ export default function TasksScreen() {
                                   </Text>
                                 </View>
                                 {selected ? (
-                                  <Check size={16} color="#6d28d9" />
+                                  <Check size={16} color="#4361EE" />
                                 ) : (
                                   <View style={{ width: 16, height: 16 }} />
                                 )}
@@ -4549,7 +5144,7 @@ export default function TasksScreen() {
                         style={{
                           marginHorizontal: 20,
                           marginTop: 8,
-                          backgroundColor: "#6d28d9",
+                          backgroundColor: "#4361EE",
                           borderRadius: 14,
                           paddingVertical: 14,
                           alignItems: "center",
@@ -4663,8 +5258,8 @@ export default function TasksScreen() {
                         />
                         <AlenioSheetOption
                           icon={<Camera size={16} color="white" />}
-                          iconColor="#7C3AED"
-                          tint="purple"
+                          iconColor="#4361EE"
+                          tint="slate"
                           title="Camera"
                           subtitle="Take a new photo"
                           onPress={() => {
@@ -4820,7 +5415,7 @@ export default function TasksScreen() {
                               borderBottomColor: "#F1F5F9",
                               backgroundColor:
                                 meetingDurationMinutes === minutes
-                                  ? "#EFE9FF"
+                                  ? "#EEF2FF"
                                   : "transparent",
                               borderRadius:
                                 meetingDurationMinutes === minutes ? 10 : 0,
@@ -4837,14 +5432,14 @@ export default function TasksScreen() {
                                     : "500",
                                 color:
                                   meetingDurationMinutes === minutes
-                                    ? "#6d28d9"
+                                    ? "#4361EE"
                                     : "#0F172A",
                               }}
                             >
                               {formatVideoMeetingDuration(minutes)}
                             </Text>
                             {meetingDurationMinutes === minutes ? (
-                              <Check size={16} color="#6d28d9" />
+                              <Check size={16} color="#4361EE" />
                             ) : null}
                           </TouchableOpacity>
                         ))}
@@ -4883,7 +5478,13 @@ export default function TasksScreen() {
         </>
       }
     >
-      <View style={{ flex: 1, minHeight: 0, backgroundColor: WS.pageBg }}>
+      <View
+        style={{
+          flex: 1,
+          minHeight: 0,
+          backgroundColor: WS.pageBg,
+        }}
+      >
         <WorkspaceViewToggle
           mode={workspaceMode}
           onChange={(next) => {
@@ -4893,205 +5494,68 @@ export default function TasksScreen() {
             else {
               setDevelopmentFocus(null);
             }
+            // Always dismiss open task/event sheets — a Tasks preview must not
+            // stay up after switching to Calendar (or the reverse).
+            clearAgendaSelection();
+            setShowCalendarDayDetail(false);
+            setAssigneesSheetTask(null);
             setWorkspaceMode(next);
           }}
           calendarBadge={calendarBadge}
-          tasksBadge={tasksBadge}
         />
-        <View style={{ flex: 1, minHeight: 0 }}>
+        <View
+          style={{ flex: 1, minHeight: 0 }}
+          collapsable={false}
+          onLayout={(event) => {
+            if (!adaptive.isSplit) return;
+            const { width } = event.nativeEvent.layout;
+            if (width <= 0) return;
+            event.currentTarget.measureInWindow((x) => {
+              const windowWidth = adaptive.width;
+              setWorkspaceBodyFrame((current) =>
+                current?.x === x && current?.width === width && current?.windowWidth === windowWidth
+                  ? current
+                  : { x, width, windowWidth },
+              );
+            });
+          }}
+        >
         <View style={{ flex: 1 }}>
-          {workspaceMode === "overview" ? (
-            <WorkspaceOverviewPage
+          {workspaceMode === "overview" && classicOverview ? (
+            <WorkspaceOverviewClassic
+              workspaceName={activeTeamName}
+              agenda={overviewAgenda}
+              teamId={activeTeamId}
+              showStars={isOwnerOrLeader}
+              coverImage={activeTeam?.coverImage}
+              memberCount={teamMembers.length || undefined}
+              onOpenMembers={openOverviewDevelopment}
               bottomInset={workspacePageBottom}
-              refreshControl={
-                <RefreshControl
-                  refreshing={refreshing}
-                  onRefresh={() => void onRefresh()}
-                  tintColor="#6d28d9"
-                  colors={["#6d28d9"]}
-                />
-              }
-              hero={<WorkspaceOverviewCard workspaceName={activeTeamName} />}
-              quickActions={
-                <WorkspaceOverviewQuickActions
-                  canScheduleEvent={access.canWrite}
-                  canCreateTask={access.canWrite}
-                  canOpenSettings={Boolean(activeTeamId && isOwnerOrLeader)}
-                  onScheduleEvent={() => {
-                    if (!access.canWrite) return;
-                    if (isOwnerOrLeader) openEventModal();
-                    else openPersonalEventModal();
-                  }}
-                  onCreateTask={() => {
-                    if (!access.canWrite || !activeTeamId) return;
-                    router.push({
-                      pathname: "/create-task",
-                      params: {
-                        teamId: activeTeamId,
-                        initialDueDate: selectedDay ?? toLocalIso(new Date()),
-                        kind: isOwnerOrLeader ? "workspace_task" : "reminder",
-                      },
-                    });
-                  }}
-                  onWorkspaceSettings={() => {
-                    if (!activeTeamId || !isOwnerOrLeader) return;
-                    router.push({
-                      pathname: "/workspace-settings",
-                      params: { teamId: activeTeamId },
-                    });
-                  }}
-                />
-              }
-              upcomingEvents={
-                <WorkspaceOverviewUpcomingEvents
-                  events={calendarEvents}
-                  onViewCalendar={() => {
-                    lastWorkspaceTabRef.current = "calendar";
-                    setWorkspaceMode("calendar");
-                  }}
-                  onEventPress={(event) => {
-                    openEventPreview(event);
-                  }}
-                />
-              }
-              recentUpdates={
-                <WorkspaceOverviewRecentUpdates
-                  teamId={activeTeamId}
-                  onViewAll={() => {
-                    if (!activeTeamId) return;
-                    router.push({
-                      pathname: "/workspace-activity",
-                      params: { teamId: activeTeamId },
-                    });
-                  }}
-                  onPressItem={(item: ActivityFeedItem) => {
-                    if (!activeTeamId) return;
-                    if (item.type === "post" || item.type === "celebration") {
-                      router.push({
-                        pathname: "/update-detail",
-                        params: {
-                          teamId: activeTeamId,
-                          activityId: item.id,
-                        },
-                      });
-                      return;
-                    }
-                    if (item.type === "task_milestone") {
-                      const taskId = item.metadata.taskId;
-                      if (taskId) {
-                        router.push({
-                          pathname: "/task-detail",
-                          params: { taskId, teamId: activeTeamId },
-                        });
-                      }
-                      return;
-                    }
-                    if (item.type === "calendar_event_added") {
-                      const eventId =
-                        item.metadata.eventId ?? item.metadata.eventIds?.[0];
-                      const match = eventId
-                        ? calendarEvents.find((event) => event.id === eventId)
-                        : null;
-                      if (match) openEventPreview(match);
-                      else {
-                        lastWorkspaceTabRef.current = "calendar";
-                        setWorkspaceMode("calendar");
-                      }
-                      return;
-                    }
-                    if (
-                      item.type === "development_goal_completed" ||
-                      item.type === "check_in_completed"
-                    ) {
-                      const userId =
-                        item.metadata.memberUserId ??
-                        item.metadata.targetUserId ??
-                        null;
-                      if (userId) {
-                        setDevelopmentFocus({
-                          userId,
-                          section:
-                            item.type === "check_in_completed"
-                              ? "check-ins"
-                              : "goals",
-                        });
-                      }
-                      setWorkspaceMode("development");
-                      return;
-                    }
-                    if (item.type === "member_joined") {
-                      setDevelopmentFocus(null);
-                      setWorkspaceMode("development");
-                    }
-                  }}
-                />
-              }
-              teamDevelopment={
-                <WorkspaceOverviewTeamDevelopment
-                  variant={isOwnerOrLeader ? "team" : "personal"}
-                  checkInsOnTrackPercent={
-                    isOwnerOrLeader
-                      ? overviewDevStats.checkInsOnTrackPercent
-                      : personalOverviewDev.checkInsOnTrackPercent
-                  }
-                  goalsOnTrackPercent={
-                    isOwnerOrLeader
-                      ? overviewDevStats.goalsOnTrackPercent
-                      : personalOverviewDev.goalsOnTrackPercent
-                  }
-                  onTrackCount={overviewDevStats.onTrackCount}
-                  needsAttentionCount={overviewDevStats.needsAttentionCount}
-                  notStartedCount={overviewDevStats.notStartedCount}
-                  personalStatus={
-                    isOwnerOrLeader ? null : personalOverviewDev.status
-                  }
-                  onPressViewMembers={() => {
-                    if (!isOwnerOrLeader && currentUserId) {
-                      setDevelopmentFocus({
-                        userId: currentUserId,
-                        section: "check-ins",
-                      });
-                    } else {
-                      setDevelopmentFocus(null);
-                    }
-                    openMembers();
-                  }}
-                  onPressCheckIns={() => {
-                    const preferred =
-                      (!isOwnerOrLeader && currentUserId
-                        ? teamMembers.find(
-                            (member) => member.userId === currentUserId,
-                          )
-                        : null) ?? teamMembers[0];
-                    if (preferred) {
-                      setDevelopmentFocus({
-                        userId: preferred.userId,
-                        section: "check-ins",
-                      });
-                    } else {
-                      setDevelopmentFocus(null);
-                    }
-                    openMembers();
-                  }}
-                  onPressGoals={() => {
-                    const preferred =
-                      (!isOwnerOrLeader && currentUserId
-                        ? teamMembers.find(
-                            (member) => member.userId === currentUserId,
-                          )
-                        : null) ?? teamMembers[0];
-                    if (preferred) {
-                      setDevelopmentFocus({
-                        userId: preferred.userId,
-                        section: "goals",
-                      });
-                    } else {
-                      setDevelopmentFocus(null);
-                    }
-                    openMembers();
-                  }}
-                />
-              }
+              date={overviewNow}
+              refreshControl={overviewRefresh}
+              progress={overviewProgress}
+              onOpenDevelopment={openOverviewDevelopment}
+              onOpenOverdue={openOverviewOverdue}
+              onOpenSettings={openWorkspaceSettings}
+              leaderBriefing={leaderBriefing}
+            />
+          ) : workspaceMode === "overview" ? (
+            <WorkspaceOverviewPage
+              workspaceName={activeTeamName}
+              agenda={overviewAgenda}
+              teamId={activeTeamId}
+              showStars={isOwnerOrLeader}
+              coverImage={activeTeam?.coverImage}
+              memberCount={teamMembers.length || undefined}
+              onOpenMembers={openOverviewDevelopment}
+              bottomInset={workspacePageBottom}
+              date={overviewNow}
+              refreshControl={overviewRefresh}
+              progress={overviewProgress}
+              onOpenDevelopment={openOverviewDevelopment}
+              onOpenOverdue={openOverviewOverdue}
+              onOpenSettings={openWorkspaceSettings}
+              leaderBriefing={leaderBriefing}
             />
           ) : workspaceMode === "development" ? (
             <View
@@ -5108,6 +5572,7 @@ export default function TasksScreen() {
                     flex: 1,
                     minHeight: 0,
                     flexDirection: "row",
+                    gap: showSplitMembers ? workspaceSplitGap : 0,
                     paddingBottom: 10,
                     paddingLeft: showSplitMembers
                       ? adaptive.contentPadLeft
@@ -5120,29 +5585,36 @@ export default function TasksScreen() {
                   {showSplitMembers ? (
                     <View
                       key="members-roster-pane"
-                      style={{ width: rosterPaneWidth, minHeight: 0 }}
+                      style={primaryPaneStyle}
                       testID="members-roster-pane"
                     >
-                      <View style={splitPaneCard}>{membersRoster}</View>
+                      <View style={membersPaneCard}>{membersRoster}</View>
                     </View>
                   ) : null}
                   <View
                     key="members-detail-pane"
-                    style={{
+                    style={showSplitMembers ? detailPaneStyle : {
                       flex: 1,
                       minWidth: 0,
                       minHeight: 0,
-                      paddingLeft: showSplitMembers ? PANE_GAP : 0,
                     }}
                     testID="members-detail-pane"
                   >
                     <View
                       style={
                         showSplitMembers
-                          ? splitPaneCard
+                          ? membersPaneCard
                           : { flex: 1, minHeight: 0 }
                       }
                     >
+                      {showSplitMembers ? (
+                        <TasksPaneHeading
+                          title="Member details"
+                          icon={UserRound}
+                          theme={membersTheme}
+                          testID="members-detail-heading"
+                        />
+                      ) : null}
                       {memberDetail ??
                         (showSplitMembers ? (
                           <View
@@ -5155,12 +5627,10 @@ export default function TasksScreen() {
                             testID="members-detail-empty"
                           >
                             <Text
-                              style={{
-                                fontSize: 15,
-                                fontWeight: "700",
-                                color: "#160f2e",
+                              style={[overviewType.heading, {
+                                color: membersTheme.ink,
                                 textAlign: "center",
-                              }}
+                              }]}
                             >
                               Select a member
                             </Text>
@@ -5169,7 +5639,7 @@ export default function TasksScreen() {
                                 marginTop: 6,
                                 fontSize: 13,
                                 lineHeight: 18,
-                                color: "#6b6580",
+                                color: membersTheme.secondary,
                                 textAlign: "center",
                               }}
                             >
@@ -5222,226 +5692,141 @@ export default function TasksScreen() {
                   flex: 1,
                   minHeight: 0,
                   flexDirection: splitCalendar ? "row" : "column",
-                  gap: splitCalendar ? PANE_GAP : 0,
-                }}
-                collapsable={false}
-                onLayout={(event) => {
-                  const { width: rowWidth, height: rowHeight } =
-                    event.nativeEvent.layout;
-                  /**
-                   * What the calendar really has to work with, which the window
-                   * height cannot say: the header, the tab row and At a Glance
-                   * have already taken their share by this point.
-                   */
-                  const measuredHeight = Math.round(rowHeight);
-                  setCalendarAreaHeight((current) =>
-                    current === measuredHeight ? current : measuredHeight,
-                  );
-                  if (!splitCalendar) return;
-                  event.currentTarget.measureInWindow((windowX) => {
-                    setCalendarRowFrame((current) =>
-                      current?.x === windowX && current?.width === rowWidth
-                        ? current
-                        : { x: windowX, width: rowWidth },
-                    );
-                  });
+                  gap: splitCalendar ? workspaceSplitGap : 0,
                 }}
               >
                 <View
                   key="calendar-grid-pane"
-                  style={{
-                    /**
-                     * The split divides the row by share rather than pinning a
-                     * width. The ratio puts the divider in the same place a
-                     * fixed width would, and an out-of-date measurement moves
-                     * it slightly instead of collapsing the pane to nothing.
-                     */
-                    flexGrow: splitCalendar
-                      ? gridPaneShare
-                      : calendarCardFillsArea
-                        ? 1
-                        : 0,
-                    flexShrink: splitCalendar
-                      ? 1
-                      : calendarCardFillsArea
-                        ? 1
-                        : 0,
-                    flexBasis: splitCalendar ? 0 : undefined,
-                    minWidth: splitCalendar ? 0 : undefined,
-                    minHeight:
-                      splitCalendar || calendarCardFillsArea ? 0 : undefined,
+                  style={splitCalendar ? primaryPaneStyle : {
+                    flexGrow: 1,
+                    flexShrink: 1,
+                    minHeight: 0,
                   }}
                 >
-                  <CalendarCard
-                    expanded={splitCalendar || calendarCardFillsArea}
-                    insetHorizontal={splitCalendar ? 0 : calendarGutter}
-                    tasks={visibleDatedTasks}
-                    events={calendarEventsWithOutlook}
-                    members={teamMembers}
-                    holidays={holidays}
-                    selectedDay={selectedDay}
-                    onSelectDay={handleSelectDay}
-                    viewYear={calendarYear}
-                    viewMonth={calendarMonth}
-                    onViewMonthChange={handleViewMonthChange}
-                    displayMode={calendarDisplayMode}
-                    onDisplayModeChange={setCalendarModeChoice}
-                    onAddPress={
-                      access.canWrite ? openWorkspaceCreate : undefined
-                    }
+                  <View
+                    style={{
+                      flex: splitCalendar ? 1 : undefined,
+                      minHeight: splitCalendar ? 0 : undefined,
+                      marginLeft: splitCalendar ? calendarGutter : 0,
+                    }}
+                    testID="workspace-schedule"
                   >
-                    {calendarDisplayMode === "week" ? (
-                      <ScrollView
-                        style={{ flex: 1, minHeight: 0 }}
-                        contentContainerStyle={{ paddingBottom: 16 }}
-                        showsVerticalScrollIndicator={false}
-                        testID="calendar-week-agenda"
-                      >
-                        {weekAgendaIsos.map((iso) => {
-                          const dayDate = new Date(`${iso}T12:00:00`);
-                          const isSelected = iso === selectedDay;
-                          const events = eventsOnLocalIso(
-                            calendarEventsWithOutlook,
-                            iso,
-                          );
-                          const dayHolidayList = holidaysOnLocalIso(
-                            holidays,
-                            iso,
-                          );
-                          const tasks = tasksOnIso(iso);
-                          const count =
-                            events.length +
-                            dayHolidayList.length +
-                            tasks.length;
-                            const heading = dayDate.toLocaleDateString(
-                              "en-US",
-                              {
-                            weekday: "long",
-                            month: "long",
-                            day: "numeric",
-                              },
-                            );
-                          return (
-                            <View key={iso} style={{ marginTop: 12 }}>
-                              <Pressable
-                                onPress={() => handleSelectDay(iso)}
-                                accessibilityRole="button"
-                                accessibilityState={{ selected: isSelected }}
-                              >
-                                <Text
-                                  style={{
-                                    fontSize: 13,
-                                    fontWeight: "700",
-                                    color: isSelected ? "#6d28d9" : "#0F172A",
-                                    letterSpacing: -0.2,
-                                  }}
-                                >
-                                  {heading}
-                                </Text>
-                              </Pressable>
-                              {count === 0 ? (
-                                <Text
-                                  style={{
-                                    marginTop: 4,
-                                    fontSize: 12,
-                                    color: "#94A3B8",
-                                  }}
-                                >
-                                  Nothing scheduled
-                                </Text>
-                              ) : (
-                                <EventsSection
-                                  dayEvents={events}
-                                  dayHolidays={dayHolidayList}
-                                  dayTasks={tasks}
-                                  members={teamMembers}
-                                  selectedDayIso={iso}
-                                  variant="dayList"
-                                  embedded
-                                  scrollEnabled={false}
-                                  canManageEvent={canManageEvent}
-                                  onEventPress={openEventPreview}
-                                  onEventLongPress={openEventActions}
-                                  onTaskPress={openScheduleTask}
-                                  onToggleTask={openScheduleTask}
-                                  onTaskLongPress={(task) => {
-                                    if (!canManageTaskMenu(task)) return;
-                                      openTaskDetails(task, {
-                                        startEdit: true,
-                                      });
-                                  }}
-                                  onAddEvent={
-                                    access.canWrite
-                                      ? openWorkspaceCreate
-                                      : undefined
-                                  }
-                                  isOwnerOrLeader={isOwnerOrLeader}
-                                />
-                              )}
-                            </View>
-                          );
-                        })}
-                      </ScrollView>
-                    ) : null}
-                  </CalendarCard>
+                    <CalendarCard
+                      pulse
+                      tasks={visibleDatedTasks}
+                      events={calendarEventsWithOutlook}
+                      holidays={holidays}
+                      selectedDay={targetIso}
+                      onSelectDay={handleSelectDay}
+                      viewYear={calendarYear}
+                      viewMonth={calendarMonth}
+                      onViewMonthChange={handleViewMonthChange}
+                      expanded={calendarCardFillsArea}
+                      insetHorizontal={splitCalendar ? 0 : calendarGutter}
+                      weekStartsOn={workspaceWeekStartsOn}
+                    />
+                  </View>
+                  {!splitCalendar ? (
+                    <ScrollView
+                      style={{ flex: 1, minHeight: 0 }}
+                      contentContainerStyle={{
+                        paddingHorizontal: calendarGutter,
+                        paddingTop: 0,
+                        paddingBottom: 18,
+                      }}
+                      showsVerticalScrollIndicator={false}
+                      testID="calendar-day-stack"
+                    >
+                      {dayPaneHeader}
+                      {stackedDayList}
+                    </ScrollView>
+                  ) : null}
                 </View>
                 {splitCalendar ? (
                   <View
                     key="calendar-day-pane"
-                    testID="calendar-day-pane"
-                    style={{
-                      flexGrow: detailPaneShare,
-                      flexShrink: 1,
-                      flexBasis: 0,
-                      minWidth: 0,
-                      minHeight: 0,
-                      marginTop: 2,
-                    }}
+                    testID="agenda-detail-pane"
+                    style={detailPaneStyle}
                   >
-                    <View style={splitPaneCard}>
-                      {openTaskId && activeTeamId ? (
-                        <TaskDetail
-                          key={openTaskId}
-                          taskId={openTaskId}
+                    <View style={[
+                      splitPaneCard,
+                      { marginRight: calendarGutter },
+                      !previewEvent && !previewTask && !previewHoliday && [
+                        calendarStyles.card,
+                        { backgroundColor: calendarTheme.surface, borderColor: calendarTheme.border },
+                      ],
+                    ]}>
+                      {previewEvent || previewTask || previewHoliday ? (
+                        <AgendaDetailPane
+                          event={previewEvent}
+                          task={previewTask}
+                          holiday={previewHoliday}
+                          workspaceTimeZone={teamData?.timezone}
+                          isOwnerOrLeader={isOwnerOrLeader}
                           teamId={activeTeamId}
-                          onClose={() => setOpenTaskId(null)}
-                          onSelectTask={setOpenTaskId}
+                          currentUserId={currentUserId}
+                          canWriteTaskNotes={
+                            previewTask ? canWriteTaskNotes(previewTask) : false
+                          }
+                          canModerateTaskNotes={
+                            previewTask
+                              ? canModerateTaskNotes(previewTask)
+                              : false
+                          }
+                          onClose={clearAgendaSelection}
+                          onEditEvent={
+                            previewEvent && canManageEvent(previewEvent)
+                              ? openEditFromPreview
+                              : undefined
+                          }
+                          onJoinEvent={
+                            previewEvent?.isVideoMeeting
+                              ? () => {
+                                  const ev = previewEvent;
+                                  clearAgendaSelection();
+                                  router.push(videoCallHref(ev.id, ev.title));
+                                }
+                              : undefined
+                          }
+                          onDeleteEvent={
+                            previewEvent && canManageEvent(previewEvent)
+                              ? () =>
+                                  deleteEventMutation.mutate(previewEvent.id)
+                              : undefined
+                          }
+                          deletingEvent={deleteEventMutation.isPending}
+                          onEditTask={
+                            access.canWrite && previewTask
+                              ? () => {
+                                  const task = previewTask;
+                                  clearAgendaSelection();
+                                  openTaskDetails(task, { startEdit: true });
+                                }
+                              : undefined
+                          }
+                          onCompleteTask={
+                            access.canWrite &&
+                            previewTask &&
+                            previewTask.status !== "done"
+                              ? () => completePreviewTask(previewTask)
+                              : undefined
+                          }
                         />
-                      ) : selectedDay ? (
-                        <View
-                          style={{
-                            flex: 1,
-                            minHeight: 0,
-                            paddingHorizontal: 12,
-                            paddingTop: 4,
-                          }}
-                        >
-                          {dayPaneHeader}
-                            <View style={{ flex: 1, minHeight: 0 }}>
-                              {dayPaneList}
-                            </View>
-                        </View>
                       ) : (
-                        <View
-                          style={{
-                            flex: 1,
-                            minHeight: 0,
-                            alignItems: "center",
-                            justifyContent: "center",
-                            paddingHorizontal: 24,
-                          }}
-                        >
-                          <Text
-                            style={{
-                              fontSize: 14,
-                              fontWeight: "600",
-                              color: "#64748B",
-                              textAlign: "center",
-                            }}
-                          >
-                            Select a day to see its schedule
-                          </Text>
-                        </View>
+                        <>
+                          {dayPaneHeader}
+                          <View style={{ flex: 1, minHeight: 0, padding: 12, paddingTop: overviewChrome.headerPadV }}>
+                            {viewingCalendarToday ? (
+                              <ScrollView
+                                style={{ flex: 1 }}
+                                showsVerticalScrollIndicator={false}
+                                testID="calendar-today-split-agenda"
+                              >
+                                {stackedDayList}
+                              </ScrollView>
+                            ) : dayPaneList}
+                          </View>
+                        </>
                       )}
                     </View>
                   </View>
@@ -5453,287 +5838,367 @@ export default function TasksScreen() {
               style={{
                 flex: 1,
                 minHeight: 0,
-                flexDirection: showTaskDetailPane ? "row" : "column",
+                paddingBottom: workspacePageBottom,
+                paddingLeft: splitTasks ? adaptive.contentPadLeft : 0,
+                paddingRight: splitTasks ? adaptive.contentPadRight : 0,
               }}
+              testID="workspace-tasks-page"
             >
               <View
                 style={{
                   flex: 1,
-                  minWidth: 0,
                   minHeight: 0,
-                  ...(showTaskDetailPane
-                    ? {
-                        paddingLeft: WS.pageGutter,
-                        paddingBottom: workspacePageBottom,
-                      }
-                    : null),
+                  flexDirection: splitTasks ? "row" : "column",
+                  gap: splitTasks ? workspaceSplitGap : 0,
                 }}
               >
-                  <View
-                    style={
-                      showTaskDetailPane
-                        ? splitPaneCard
-                        : { flex: 1, minHeight: 0 }
-                    }
-                  >
                 <View
-                  style={{
-                    flexShrink: 0,
-                        paddingHorizontal: showTaskDetailPane
-                          ? 12
-                          : WS.pageGutter,
-                    paddingTop: 6,
-                    paddingBottom: 4,
-                    backgroundColor: WS.pageBg,
-                  }}
-                >
-                  <TaskShowingRow
-                    filters={filters}
-                    searchQuery={taskSearchQuery}
-                    onChangeSearch={setTaskSearchQuery}
-                    onOpenFilterView={() => setFilterPicker("filterView")}
-                    canCreateTask={access.canWrite}
-                    createLabel="Task"
-                    onCreateTask={() => {
-                      if (!access.canWrite || !activeTeamId) return;
-                      router.push({
-                        pathname: "/create-task",
-                        params: {
-                          teamId: activeTeamId,
-                              initialDueDate:
-                                selectedDay ?? toLocalIso(new Date()),
-                              kind: isOwnerOrLeader
-                                ? "workspace_task"
-                                : "reminder",
-                        },
-                      });
-                    }}
-                  />
-                </View>
-
-                <View
-                  style={{
-                    flex: 1,
-                    minHeight: 140,
-                    paddingHorizontal: showTaskDetailPane
-                      ? 12
-                      : WS.pageGutter,
-                    paddingBottom: showTaskDetailPane
-                      ? 8
-                      : workspacePageBottom,
-                  }}
-                >
-                  <ScrollView
-                    style={{ flex: 1 }}
-                    showsVerticalScrollIndicator={false}
-                    refreshControl={
-                      <RefreshControl
-                        refreshing={refreshing}
-                        onRefresh={onRefresh}
-                        tintColor="#6d28d9"
-                        colors={["#6d28d9"]}
-                      />
-                    }
-                    contentContainerStyle={{
-                      flexGrow: 1,
-                      justifyContent: "flex-start",
-                      paddingBottom: 8,
-                    }}
-                  >
-                    <TaskListCard
-                      sections={taskListSections}
-                      raisedSections={!showTaskDetailPane}
-                      loading={showTasksLoading}
-                      loadError={tasksLoadError}
-                      onRetry={() => void refetchActiveTasks()}
-                      currentUserId={currentUserId}
-                          selectedTaskId={
-                            showTaskDetailPane ? openTaskId : null
-                          }
-                      onToggle={openTaskDetails}
-                      onPress={openTaskDetails}
-                          onAssigneesPress={(task) =>
-                            setAssigneesSheetTask(task)
-                          }
-                      onLongPress={(task) => {
-                        if (!canManageTaskMenu(task)) return;
-                        openTaskDetails(task, { startEdit: true });
-                      }}
-                      emptyWelcome={false}
-                      emptyTitle={
-                        taskSearchQuery.trim()
-                          ? "No tasks found"
-                          : filters.statusTab === "archived"
-                            ? "No archived tasks yet"
-                            : filters.statusTab === "completed"
-                              ? filters.dueDate === "calendar_day"
-                                ? "Nothing completed for this day"
-                                : "Nothing completed yet"
-                              : filters.dueDate === "calendar_day"
-                                ? "No active tasks for this day"
-                                : "Clear for today"
-                      }
-                      emptyAccentTitle={undefined}
-                      emptySubtitle={
-                        taskSearchQuery.trim()
-                          ? "Try a different task name or adjust your filters."
-                          : filters.statusTab === "archived"
-                            ? "Completed tasks move here after 30 days."
-                            : filters.dueDate === "calendar_day" && selectedDay
-                              ? "Try viewing upcoming tasks or adjust your filters."
-                              : filters.statusTab === "completed"
-                                ? "Completed work from the last 30 days shows here."
-                                : filters.assignedTo === "me"
-                                  ? "Nothing is assigned to you right now."
-                                  : filters.assignedTo === "entire_team"
-                                    ? "No one on the team has a task here yet."
-                                    : typeof filters.assignedTo === "object"
-                                      ? `Nothing is assigned to ${filters.assignedTo.memberName}.`
-                                      : "Nothing is due right now. Add a task when you're ready."
-                      }
-                      emptyActionLabel={
-                        !taskSearchQuery.trim() &&
-                        filters.dueDate === "calendar_day"
-                          ? "View upcoming tasks"
-                          : !taskSearchQuery.trim() &&
-                              filters.statusTab === "active" &&
-                              access.canWrite
-                            ? "Create a Task"
-                            : undefined
-                      }
-                      onEmptyAction={
-                        !taskSearchQuery.trim() &&
-                        filters.dueDate === "calendar_day"
-                              ? () =>
-                                  setFilters((f) => ({ ...f, dueDate: "all" }))
-                          : !taskSearchQuery.trim() &&
-                              filters.statusTab === "active" &&
-                              access.canWrite &&
-                              activeTeamId
-                            ? () => {
-                                router.push({
-                                  pathname: "/create-task",
-                                  params: {
-                                    teamId: activeTeamId,
-                                    initialDueDate: selectedDay ?? toLocalIso(new Date()),
-                                    kind: isOwnerOrLeader ? "workspace_task" : "reminder",
-                                  },
-                                });
-                              }
-                            : undefined
-                      }
-                      footer={
-                        nextCursor !== null ? (
-                          <Pressable
-                            onPress={handleLoadMore}
-                            style={{
-                              margin: 12,
-                              marginTop: 0,
-                              paddingVertical: 12,
-                              borderRadius: 10,
-                              alignItems: "center",
-                              backgroundColor: "#EFE9FF",
-                              flexDirection: "row",
-                              justifyContent: "center",
-                              gap: 8,
-                            }}
-                            testID="load-more-button"
-                            disabled={loadingMore}
-                          >
-                            {loadingMore ? (
-                              <ActivityIndicator
-                                size="small"
-                                color="#6d28d9"
-                                testID="load-more-indicator"
-                              />
-                            ) : null}
-                            <Text
-                              style={{
-                                fontSize: 13,
-                                fontWeight: "600",
-                                color: "#6d28d9",
-                              }}
-                            >
-                              {loadingMore ? "Loading..." : "Load more tasks"}
-                            </Text>
-                          </Pressable>
-                        ) : null
-                      }
-                    />
-                  </ScrollView>
-                </View>
-                </View>
-              </View>
-              {showTaskDetailPane ? (
-                <View
-                  style={{
-                    /**
-                     * The shared width is the pane's card, so the gap and the
-                     * page gutter are added on top of it rather than eaten out
-                     * of it — otherwise this divider sits a gutter off the ones
-                     * on the other tabs.
-                     */
-                    width: taskDetailPaneWidth + PANE_GAP + WS.pageGutter,
-                    alignSelf: "stretch",
-                    flexShrink: 0,
+                  key="tasks-list-pane"
+                  style={splitTasks ? primaryPaneStyle : {
+                    flexGrow: 1,
+                    flexShrink: 1,
                     minHeight: 0,
-                    paddingRight: WS.pageGutter,
-                    paddingLeft: PANE_GAP,
-                    paddingBottom: workspacePageBottom,
+                    paddingHorizontal: WS.pageGutter,
                   }}
-                  testID="task-detail-pane"
+                  testID="tasks-list-pane"
                 >
-                  <View style={splitPaneCard}>
-                    {openTaskId && activeTeamId ? (
-                      <TaskDetail
-                        key={openTaskId}
-                        taskId={openTaskId}
-                        teamId={activeTeamId}
-                        onClose={() => setOpenTaskId(null)}
-                        onSelectTask={setOpenTaskId}
+                  <View style={[
+                    splitPaneCard,
+                    {
+                      marginLeft: splitTasks ? calendarGutter : 0,
+                      borderRadius: overviewChrome.cardRadius,
+                      borderColor: taskPaneTheme.border,
+                      backgroundColor: taskPaneTheme.surface,
+                    },
+                  ]}>
+                    <TasksPaneHeading
+                      title="Task list"
+                      icon={ClipboardList}
+                      theme={taskPaneTheme}
+                      count={!showTasksLoading && !tasksLoadError && nextCursor === null ? tasks.length : undefined}
+                      testID="tasks-list-heading"
+                    />
+                  <View
+                    style={{
+                      flexShrink: 0,
+                      paddingHorizontal: overviewChrome.headerPadH,
+                      paddingVertical: overviewChrome.headerPadV,
+                    }}
+                  >
+                    <TaskShowingRow
+                      theme={taskPaneTheme}
+                      filters={filters}
+                      searchQuery={taskSearchQuery}
+                      onChangeSearch={setTaskSearchQuery}
+                      onOpenFilterView={() => setFilterPicker("filterView")}
+                    />
+                  </View>
+
+                  <View
+                    style={{
+                      flex: 1,
+                      minHeight: 0,
+                    }}
+                  >
+                    <ScrollView
+                      ref={tasksScrollRef}
+                      style={{ flex: 1 }}
+                      showsVerticalScrollIndicator={false}
+                      scrollEventThrottle={16}
+                      refreshControl={
+                        <RefreshControl
+                          refreshing={refreshing}
+                          onRefresh={onRefresh}
+                          tintColor={taskPaneTheme.accent}
+                          colors={[taskPaneTheme.accent]}
+                          progressBackgroundColor={taskPaneTheme.control}
+                        />
+                      }
+                      contentContainerStyle={{
+                        flexGrow: 1,
+                        justifyContent:
+                          !showTasksLoading &&
+                          !tasksLoadError &&
+                          taskListSections.every((s) => s.tasks.length === 0)
+                            ? "center"
+                            : "flex-start",
+                        paddingBottom: 8,
+                      }}
+                      onLayout={(event) =>
+                        noteTasksScroll({
+                          view: event.nativeEvent.layout.height,
+                        })
+                      }
+                      onContentSizeChange={(_width, height) =>
+                        noteTasksScroll({ content: height })
+                      }
+                      onScroll={(event) => {
+                        const { contentOffset, contentSize, layoutMeasurement } =
+                          event.nativeEvent;
+                        noteTasksScroll({
+                          y: contentOffset.y,
+                          view: layoutMeasurement.height,
+                          content: contentSize.height,
+                        });
+                      }}
+                    >
+                      <TaskListCard
+                        sections={taskListSections}
+                        theme={taskPaneTheme}
+                        compactRows={splitTasks}
+                        loading={showTasksLoading}
+                        loadError={tasksLoadError}
+                        onRetry={() => void refetchActiveTasks()}
+                        currentUserId={currentUserId}
+                        selectedTaskId={
+                          splitTasks ? previewTask?.id ?? null : undefined
+                        }
+                        onPress={openTaskDetails}
+                        onAssigneesPress={(task) => setAssigneesSheetTask(task)}
+                        onLongPress={(task) => {
+                          if (!canManageTaskMenu(task)) return;
+                          openTaskDetails(task, { startEdit: true });
+                        }}
+                        emptyWelcome={false}
+                        emptyTitle={
+                          taskSearchQuery.trim()
+                            ? "No tasks found"
+                            : filters.statusTab === "archived"
+                              ? "No archived tasks yet"
+                              : filters.statusTab === "completed"
+                                ? filters.dueDate === "calendar_day"
+                                  ? "Nothing completed for this day"
+                                  : "Nothing completed yet"
+                                : filters.dueDate === "calendar_day"
+                                  ? "No active tasks for this day"
+                                  : "You're clear"
+                        }
+                        emptyAccentTitle={undefined}
+                        emptySubtitle={
+                          taskSearchQuery.trim()
+                            ? "Try a different name or adjust filters."
+                            : filters.statusTab === "archived"
+                              ? "Completed tasks move here after 30 days."
+                              : filters.dueDate === "calendar_day" && selectedDay
+                                ? "Try upcoming tasks, or adjust your filters."
+                                : filters.statusTab === "completed"
+                                  ? "Completed work from the last 30 days shows here."
+                                  : filters.assignedTo === "me"
+                                    ? "Enjoy the calm — or start the next thing."
+                                    : filters.assignedTo === "entire_team"
+                                      ? "Create the first team task to get moving."
+                                      : typeof filters.assignedTo === "object"
+                                        ? `Nothing assigned to ${filters.assignedTo.memberName} right now.`
+                                        : "Add a task when you're ready."
+                        }
+                        emptyActionLabel={
+                          !taskSearchQuery.trim() &&
+                          filters.dueDate === "calendar_day"
+                            ? "View upcoming tasks"
+                            : !taskSearchQuery.trim() &&
+                                filters.statusTab === "active" &&
+                                access.canWrite
+                              ? "Create a task"
+                              : undefined
+                        }
+                        onEmptyAction={
+                          !taskSearchQuery.trim() &&
+                          filters.dueDate === "calendar_day"
+                            ? () =>
+                                setFilters((f) => ({ ...f, dueDate: "all" }))
+                            : !taskSearchQuery.trim() &&
+                                filters.statusTab === "active" &&
+                                access.canWrite &&
+                                activeTeamId
+                              ? () => {
+                                  router.push({
+                                    pathname: "/create-task",
+                                    params: {
+                                      teamId: activeTeamId,
+                                      initialDueDate:
+                                        selectedDay ?? toLocalIso(new Date()),
+                                      kind: isOwnerOrLeader
+                                        ? "workspace_task"
+                                        : "reminder",
+                                    },
+                                  });
+                                }
+                              : undefined
+                        }
+                        footer={
+                          nextCursor !== null ? (
+                            <Pressable
+                              onPress={handleLoadMore}
+                              style={{
+                                margin: 12,
+                                marginTop: 0,
+                                paddingVertical: 12,
+                                borderRadius: 10,
+                                alignItems: "center",
+                                backgroundColor: taskPaneTheme.soft,
+                                flexDirection: "row",
+                                justifyContent: "center",
+                                gap: 8,
+                              }}
+                              testID="load-more-button"
+                              disabled={loadingMore}
+                            >
+                              {loadingMore ? (
+                                <ActivityIndicator
+                                  size="small"
+                                  color={taskPaneTheme.accent}
+                                  testID="load-more-indicator"
+                                />
+                              ) : null}
+                              <Text
+                                style={{
+                                  fontSize: 13,
+                                  fontWeight: "600",
+                                  color: taskPaneTheme.accent,
+                                }}
+                              >
+                                {loadingMore
+                                  ? "Loading..."
+                                  : "Load more tasks"}
+                              </Text>
+                            </Pressable>
+                          ) : null
+                        }
                       />
-                    ) : (
-                      <View
+                    </ScrollView>
+                    {tasksMoreBelow ? (
+                      <Pressable
+                        onPress={() => {
+                          const { y, view } = tasksScrollMetrics.current;
+                          tasksScrollRef.current?.scrollTo({
+                            y: y + Math.max(140, view * 0.75),
+                            animated: true,
+                          });
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Scroll to more tasks"
                         style={{
-                          flex: 1,
+                          position: "absolute",
+                          left: "50%",
+                          marginLeft: -17,
+                          bottom: 10,
+                          width: 34,
+                          height: 34,
+                          borderRadius: 17,
                           alignItems: "center",
                           justifyContent: "center",
-                          paddingHorizontal: 24,
-                          gap: 8,
+                          backgroundColor: taskPaneTheme.control,
+                          borderWidth: 1,
+                          borderColor: taskPaneTheme.border,
+                          zIndex: 20,
                         }}
-                        testID="task-detail-pane-empty"
+                        testID="tasks-scroll-hint"
                       >
-                        <CheckSquare
-                          size={26}
-                          color="#C3CBD8"
-                          strokeWidth={2}
-                        />
-                        <Text
-                          style={{
-                            fontSize: 14,
-                            fontWeight: "700",
-                            letterSpacing: -0.2,
-                            color: "#475467",
-                          }}
-                        >
-                          No task selected
-                        </Text>
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            lineHeight: 16,
-                            fontWeight: "500",
-                            color: "#98A2B3",
-                            textAlign: "center",
-                          }}
-                        >
-                          Pick a task from the list to see its details here.
-                        </Text>
-                      </View>
-                    )}
+                        <ChevronDown size={16} color={taskPaneTheme.accent} strokeWidth={2.5} />
+                      </Pressable>
+                    ) : null}
+                  </View>
                   </View>
                 </View>
-              ) : null}
+
+                {splitTasks ? (
+                  <View
+                    key="tasks-detail-pane"
+                    style={detailPaneStyle}
+                    testID="tasks-detail-pane"
+                  >
+                    <View style={[
+                      splitPaneCard,
+                      {
+                        marginRight: calendarGutter,
+                        borderRadius: overviewChrome.cardRadius,
+                        borderColor: taskPaneTheme.border,
+                        backgroundColor: previewTask ? splitPaneCard.backgroundColor : taskPaneTheme.surface,
+                      },
+                    ]}>
+                      <TasksPaneHeading
+                        title="Task details"
+                        icon={FileText}
+                        theme={taskPaneTheme}
+                        testID="tasks-detail-heading"
+                      />
+                      {previewTask ? (
+                        <AgendaDetailPane
+                          event={null}
+                          task={previewTask}
+                          holiday={null}
+                          workspaceTimeZone={teamData?.timezone}
+                          isOwnerOrLeader={isOwnerOrLeader}
+                          teamId={activeTeamId}
+                          currentUserId={currentUserId}
+                          canWriteTaskNotes={canWriteTaskNotes(previewTask)}
+                          canModerateTaskNotes={canModerateTaskNotes(
+                            previewTask,
+                          )}
+                          onClose={clearAgendaSelection}
+                          onEditTask={
+                            access.canWrite
+                              ? () => {
+                                  const task = previewTask;
+                                  clearAgendaSelection();
+                                  openTaskDetails(task, { startEdit: true });
+                                }
+                              : undefined
+                          }
+                          onCompleteTask={
+                            access.canWrite && previewTask.status !== "done"
+                              ? () => completePreviewTask(previewTask)
+                              : undefined
+                          }
+                        />
+                      ) : (
+                        <View
+                          style={{
+                            flex: 1,
+                            minHeight: 0,
+                            alignItems: "center",
+                            justifyContent: "center",
+                            paddingHorizontal: 28,
+                          }}
+                          testID="tasks-detail-empty"
+                        >
+                          <View
+                            style={{
+                              width: 48,
+                              height: 48,
+                              borderRadius: 16,
+                              alignItems: "center",
+                              justifyContent: "center",
+                              backgroundColor: taskPaneTheme.soft,
+                              marginBottom: 12,
+                            }}
+                          >
+                            <Check size={22} color={taskPaneTheme.accent} strokeWidth={1.9} />
+                          </View>
+                          <Text
+                            style={{
+                              ...overviewType.heading,
+                              color: taskPaneTheme.ink,
+                            }}
+                          >
+                            Select a task
+                          </Text>
+                          <Text
+                            style={{
+                              marginTop: 6,
+                              ...overviewType.supporting,
+                              color: taskPaneTheme.secondary,
+                              textAlign: "center",
+                            }}
+                          >
+                            Choose a task from the list to see details here.
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+                ) : null}
+              </View>
             </View>
           )}
         </View>
@@ -5742,6 +6207,69 @@ export default function TasksScreen() {
     </CurvedTabLayout>
   );
 }
+
+function TasksPaneHeading({
+  title,
+  icon: Icon,
+  theme,
+  count,
+  testID,
+}: {
+  title: string;
+  icon: LucideIcon;
+  theme: WorkspaceColors;
+  count?: number;
+  testID: string;
+}) {
+  return (
+    <LinearGradient
+      colors={theme.header}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      style={[
+        tasksHeadingStyles.header,
+        { borderBottomColor: theme.border },
+      ]}
+    >
+      <View style={[tasksHeadingStyles.icon, { backgroundColor: theme.control }]}>
+        <Icon size={overviewChrome.headerGlyph} color={theme.accent} />
+      </View>
+      <Text
+        accessibilityRole="header"
+        style={[overviewType.heading, tasksHeadingStyles.title, { color: theme.ink }]}
+        testID={testID}
+      >
+        {title}
+      </Text>
+      {count !== undefined ? (
+        <Text style={[overviewType.meta, tasksHeadingStyles.count, { color: theme.secondary }]}>
+          {count} {count === 1 ? "task" : "tasks"}
+        </Text>
+      ) : null}
+    </LinearGradient>
+  );
+}
+
+const tasksHeadingStyles = StyleSheet.create({
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexShrink: 0,
+    paddingHorizontal: overviewChrome.headerPadH,
+    paddingVertical: overviewChrome.headerPadV,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  title: { flex: 1, minWidth: 0 },
+  count: { flexShrink: 0, fontVariant: ["tabular-nums"] },
+  icon: {
+    width: overviewChrome.headerIcon,
+    height: overviewChrome.headerIcon,
+    borderRadius: overviewChrome.headerIconRadius,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});
 
 const eventFormStyles = StyleSheet.create({
   sheet: {
@@ -5840,7 +6368,7 @@ const eventFormStyles = StyleSheet.create({
     marginTop: 2,
     fontSize: 10,
     fontWeight: "600",
-    color: "#6d28d9",
+    color: "#64748B",
   },
   fieldLabel: {
     fontSize: 12,
@@ -5885,7 +6413,7 @@ const eventFormStyles = StyleSheet.create({
     marginBottom: 8,
   },
   tileOpen: {
-    backgroundColor: "#EFE9FF",
+    backgroundColor: "#EEF2FF",
   },
   tileRow: {
     flexDirection: "row",
@@ -5999,7 +6527,7 @@ const eventFormStyles = StyleSheet.create({
   pickerDone: {
     fontSize: 15,
     fontWeight: "600",
-    color: "#6d28d9",
+    color: "#4361EE",
   },
   selectBtn: {
     backgroundColor: "#F4F6FB",
@@ -6029,7 +6557,7 @@ const eventFormStyles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   primaryBtn: {
-    backgroundColor: "#6d28d9",
+    backgroundColor: "#4361EE",
     borderRadius: 14,
     paddingVertical: 13,
     alignItems: "center",

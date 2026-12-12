@@ -6,6 +6,7 @@ import {
   buildTeamMomentumMemberDetail,
   buildTeamMomentumSummary,
   calendarMonthRange,
+  calendarWeekStart,
   getTeamMomentumMemberDetail,
   getTeamMomentumSummary,
   TEAM_MOMENTUM_LEADER_REQUIRED,
@@ -68,6 +69,12 @@ describe("Team Momentum access", () => {
 });
 
 describe("Team Momentum summary", () => {
+  test("uses the workspace week start and local midnight across a DST change", () => {
+    const monday = new Date("2026-03-09T17:00:00.000Z");
+    expect(calendarWeekStart(monday, "America/New_York", 0).toISOString()).toBe("2026-03-08T05:00:00.000Z");
+    expect(calendarWeekStart(monday, "America/New_York", 1).toISOString()).toBe("2026-03-09T04:00:00.000Z");
+  });
+
   test("uses the supplied workspace timezone for calendar-month boundaries", () => {
     const range = calendarMonthRange(
       new Date("2026-09-01T02:00:00.000Z"),
@@ -81,6 +88,7 @@ describe("Team Momentum summary", () => {
     const result = buildTeamMomentumSummary({
       teamId: "team-1",
       now,
+      weekStart: new Date("2026-08-24T00:00:00.000Z"),
       monthStart: new Date("2026-08-01T00:00:00.000Z"),
       monthEnd: new Date("2026-09-01T00:00:00.000Z"),
       previousMonthStart: new Date("2026-07-01T00:00:00.000Z"),
@@ -112,6 +120,7 @@ describe("Team Momentum summary", () => {
     ]);
     expect(result.roster.find((item) => item.userId === "member-1")).toMatchObject({
       currentStars: 3,
+      starsThisWeek: 0,
       completedThisMonth: 1,
       overdueTaskCount: 2,
       needsNudge: false,
@@ -120,6 +129,27 @@ describe("Team Momentum summary", () => {
     expect(result.notEnoughActivity.members.map((item) => item.userId)).toEqual(["member-3"]);
     expect(result.dashboard.onTimeCompletions).toBe(1);
     expect(result.dashboard.onTimeChangePercent).toBeNull();
+  });
+
+  test("counts all eligible credits from the start of the week through now", () => {
+    const result = buildTeamMomentumSummary({
+      teamId: "team-1",
+      now,
+      weekStart: new Date("2026-08-24T04:00:00.000Z"),
+      monthStart: new Date("2026-08-01T04:00:00.000Z"),
+      monthEnd: new Date("2026-09-01T04:00:00.000Z"),
+      previousMonthStart: new Date("2026-07-01T04:00:00.000Z"),
+      previousMonthEnd: new Date("2026-08-01T04:00:00.000Z"),
+      members: [member()],
+      credits: [
+        { creditedUserId: "member-1", completedAt: new Date("2026-08-24T03:59:59.999Z") },
+        { creditedUserId: "member-1", completedAt: new Date("2026-08-24T04:00:00.000Z"), onTime: false },
+        { creditedUserId: "member-1", completedAt: now },
+        { creditedUserId: "member-1", completedAt: new Date(now.getTime() + 1) },
+      ],
+      overdueAssignments: [],
+    });
+    expect(result.roster[0]?.starsThisWeek).toBe(2);
   });
 
   test("compares on-time completions with last month and splits open tasks", () => {

@@ -400,22 +400,27 @@ export async function deleteStorageObjectByUrlIfOwned(url: string | null | undef
 export async function deleteReplacedStorageObject(
   previousUrl: string | null | undefined,
   nextUrl: string | null | undefined,
+  alsoPreserve?: string | null,
 ): Promise<void> {
   const prev = previousUrl?.trim() || "";
-  const next = nextUrl?.trim() || "";
-  if (!prev || prev === next) return;
+  if (!prev) return;
 
   // Profile (and other fixed-slot) uploads overwrite the same object path with a new
   // download token. Deleting by the old URL would remove the file we just wrote.
   const prevObject = parseObjectFromStorageUrl(prev);
-  const nextObject = next ? parseObjectFromStorageUrl(next) : null;
-  if (
-    prevObject &&
-    nextObject &&
-    prevObject.bucketId === nextObject.bucketId &&
-    prevObject.objectPath === nextObject.objectPath
-  ) {
-    return;
+  for (const url of [nextUrl, alsoPreserve]) {
+    const next = url?.trim();
+    if (!next) continue;
+    if (prev === next) return;
+    const nextObject = parseObjectFromStorageUrl(next);
+    if (
+      prevObject &&
+      nextObject &&
+      prevObject.bucketId === nextObject.bucketId &&
+      prevObject.objectPath === nextObject.objectPath
+    ) {
+      return;
+    }
   }
 
   await deleteStorageObjectByUrlIfOwned(prev);

@@ -15,6 +15,7 @@ export type TeamMomentumMemberSummary = {
   role: string;
   currentStreak: number;
   currentStars?: number;
+  starsThisWeek?: number;
   personalBestStreak: number;
   personalBestStars?: number;
   nextMilestone?: number;

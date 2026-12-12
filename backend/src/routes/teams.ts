@@ -90,6 +90,10 @@ import {
   canChangeWorkspaceTimeZone,
   validateWorkspaceTimeZone,
 } from "../lib/workspace-timezone";
+import {
+  canChangeWorkspaceWeekStartsOn,
+  validateWorkspaceWeekStartsOn,
+} from "../lib/workspace-week-start";
 
 type Variables = {
   user: typeof auth.$Infer.Session.user | null;
@@ -410,6 +414,7 @@ teamsRouter.patch("/:teamId", async (c) => {
 
   const nameTrim = typeof body.name === "string" ? body.name.trim() : "";
   const hasTimezone = body.timezone !== undefined;
+  const hasWeekStartsOn = body.weekStartsOn !== undefined;
   const hasLocation = body.location !== undefined;
   const hasWorkplaceStandards = body.workplaceStandards !== undefined;
   const hasGoFrontendSettings = body.goFrontendSettings !== undefined;
@@ -417,6 +422,7 @@ teamsRouter.patch("/:teamId", async (c) => {
   const hasIdentityOnly =
     (nameTrim.length > 0 || body.image !== undefined) &&
     !hasTimezone &&
+    !hasWeekStartsOn &&
     !hasLocation &&
     !hasWorkplaceStandards &&
     !hasGoFrontendSettings &&
@@ -435,10 +441,23 @@ teamsRouter.patch("/:teamId", async (c) => {
       403,
     );
   }
+  if (hasWeekStartsOn && !canChangeWorkspaceWeekStartsOn(membership?.role)) {
+    return c.json(
+      { error: { message: "Only the workspace owner can change the first day of the week", code: "FORBIDDEN" } },
+      403,
+    );
+  }
   const parsedTimezone = hasTimezone ? validateWorkspaceTimeZone(body.timezone) : null;
   if (parsedTimezone && !parsedTimezone.ok) {
     return c.json(
       { error: { message: parsedTimezone.message, code: "VALIDATION_ERROR" } },
+      400,
+    );
+  }
+  const parsedWeekStartsOn = hasWeekStartsOn ? validateWorkspaceWeekStartsOn(body.weekStartsOn) : null;
+  if (parsedWeekStartsOn && !parsedWeekStartsOn.ok) {
+    return c.json(
+      { error: { message: parsedWeekStartsOn.message, code: "VALIDATION_ERROR" } },
       400,
     );
   }
@@ -488,19 +507,12 @@ teamsRouter.patch("/:teamId", async (c) => {
     );
   }
 
-  if (body.image !== undefined || body.coverImage !== undefined) {
-    const existing = await prisma.team.findUnique({
+  const existing = body.image !== undefined || hasCoverImage
+    ? await prisma.team.findUnique({
       where: { id: teamId },
       select: { image: true, coverImage: true },
-    });
-    if (body.image !== undefined) {
-      await deleteReplacedStorageObject(existing?.image, body.image);
-    }
-    if (body.coverImage !== undefined) {
-      await deleteReplacedStorageObject(existing?.coverImage, body.coverImage);
-    }
-  }
-
+    })
+    : null;
   let team;
   try {
     team = await prisma.team.update({
@@ -508,6 +520,7 @@ teamsRouter.patch("/:teamId", async (c) => {
       data: {
         ...(nameTrim ? { name: nameTrim } : {}),
         ...(parsedTimezone?.ok ? { timezone: parsedTimezone.value } : {}),
+        ...(parsedWeekStartsOn?.ok ? { weekStartsOn: parsedWeekStartsOn.value } : {}),
         ...(normalizedLocation?.ok ? { location: normalizedLocation.value } : {}),
         ...(body.image !== undefined ? { image: body.image } : {}),
         ...(body.coverImage !== undefined ? { coverImage: body.coverImage } : {}),
@@ -527,6 +540,13 @@ teamsRouter.patch("/:teamId", async (c) => {
       );
     }
     throw err;
+  }
+
+  if (body.image !== undefined) {
+    await deleteReplacedStorageObject(existing?.image, team.image, team.coverImage);
+  }
+  if (hasCoverImage) {
+    await deleteReplacedStorageObject(existing?.coverImage, team.coverImage, team.image);
   }
 
   if (nameTrim || body.image !== undefined) {

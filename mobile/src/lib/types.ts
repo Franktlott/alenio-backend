@@ -59,6 +59,8 @@ export interface Team {
   coverImage?: string | null;
   location?: string | null;
   timezone?: string | null;
+  /** 0 = Sunday, 1 = Monday. Null resolves to Sunday. */
+  weekStartsOn?: 0 | 1 | null;
   inviteCode: string;
   role: TeamRole;
   createdAt: string;
@@ -107,6 +109,8 @@ export type TaskAttachment = {
   type: "image" | "pdf";
   name?: string;
   mimeType?: string;
+  /** Present when the upload/storage layer recorded byte size. */
+  sizeBytes?: number;
 };
 
 export interface Task {
@@ -135,6 +139,10 @@ export interface Task {
   recurrenceRule?: RecurrenceRule | null;
   team?: { id: string; name: string };
   isJoint?: boolean;
+  oneOnOneMeetingId?: string | null;
+  oneOnOneMeeting?: { id: string } | null;
+  /** Present on list/detail payloads when notes exist (or are counted). */
+  noteCount?: number;
 }
 
 export interface TaskNote {

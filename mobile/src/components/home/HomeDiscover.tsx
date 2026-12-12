@@ -1,20 +1,29 @@
 import { useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type PressableProps,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, ExternalLink, Sparkles } from "lucide-react-native";
+import { ArrowRight, Clock } from "lucide-react-native";
+import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { PanelHeader, tintInk } from "@/components/ui";
+import { AppText } from "@/components/ui";
 import {
   articlesForHome,
   fetchHomeDiscoverArticles,
   type DiscoverArticleSummary,
 } from "@/lib/discover";
 import { discoverCardImageSource } from "@/lib/discover-topic-photos";
-import { elevation, palette } from "@/theme";
-
-const PURPLE = palette.violet;
-const THUMB_W = 96;
-const THUMB_H = 72;
+import { colors, space } from "@/theme";
 
 function openExplore() {
   router.push("/discover");
@@ -25,15 +34,48 @@ function openArticle(slug: string) {
 }
 
 function readingLabel(minutes: number) {
-  return minutes > 0 ? `${minutes} MIN READ` : "QUICK READ";
+  return minutes > 0 ? `${minutes} min read` : "Quick read";
 }
 
-function FeaturedArticle({
+function DiscoverPressable({
+  style,
+  ...props
+}: Omit<PressableProps, "style"> & { style: StyleProp<ViewStyle> }) {
+  const [pressed, setPressed] = useState(false);
+  // NativeWind interop can drop Pressable style callbacks.
+  return (
+    <Pressable
+      {...props}
+      style={[style, pressed && styles.pressed]}
+      onPressIn={(event) => {
+        setPressed(true);
+        props.onPressIn?.(event);
+      }}
+      onPressOut={(event) => {
+        setPressed(false);
+        props.onPressOut?.(event);
+      }}
+    />
+  );
+}
+
+const CARD_GAP = 12;
+const PEEK = 34;
+const CARD_HEIGHT = 176;
+const MIN_CARD_HEIGHT = 84;
+const TIGHT_PANEL_HEIGHT = 190;
+const COMPACT_CARD_HEIGHT = 130;
+const DOTS_HEIGHT = 7;
+const MAX_ARTICLES = 5;
+
+function ArticleCard({
   article,
-  cardWidth,
+  width,
+  height,
 }: {
   article: DiscoverArticleSummary;
-  cardWidth?: number;
+  width: number;
+  height: number;
 }) {
   const [coverFailed, setCoverFailed] = useState(false);
   const imageSource = discoverCardImageSource(
@@ -42,45 +84,62 @@ function FeaturedArticle({
     { coverFailed },
   );
   const categoryName = article.category?.name?.trim() ?? "";
-  // Section padding + thumb + gap. A real pixel width keeps the title from collapsing.
-  const copyWidth =
-    cardWidth != null ? Math.max(96, cardWidth - 28 - THUMB_W - 12) : undefined;
+  // Short slots (Duo column) swap the badge for a single meta line.
+  const compact = height < COMPACT_CARD_HEIGHT;
 
   return (
-    <Pressable
+    <DiscoverPressable
       onPress={() => openArticle(article.slug)}
-      style={({ pressed }) => [styles.articlePress, pressed && styles.pressed]}
+      style={[styles.card, { width, height }]}
       accessibilityRole="button"
-      accessibilityLabel={article.title}
+      accessibilityLabel={`${article.title}. ${readingLabel(article.readingTimeMinutes)}`}
       accessibilityHint="Read article"
       testID={`home-discover-${article.slug}`}
     >
-      <View style={styles.article}>
-        <Image
-          source={imageSource}
-          style={styles.thumb}
-          resizeMode="cover"
-          accessible={false}
-          accessibilityIgnoresInvertColors
-          onError={() => setCoverFailed(true)}
-        />
-        <View style={[styles.copy, copyWidth != null ? { width: copyWidth } : null]}>
-          <Text style={styles.meta} numberOfLines={1}>
-            {categoryName ? (
-              <Text style={styles.category}>{categoryName.toUpperCase()}</Text>
-            ) : null}
-            {categoryName ? <Text style={styles.dot}>{"  ·  "}</Text> : null}
-            <Text style={styles.reading}>{readingLabel(article.readingTimeMinutes)}</Text>
-          </Text>
-          <Text style={styles.title} numberOfLines={2}>
-            {article.title}
-          </Text>
-          <Text style={styles.readLabel} numberOfLines={1}>
-            Read article ›
-          </Text>
+      <Image
+        source={imageSource}
+        style={StyleSheet.absoluteFill}
+        resizeMode="cover"
+        accessible={false}
+        accessibilityIgnoresInvertColors
+        onError={() => setCoverFailed(true)}
+      />
+      {/* Always-on scrim keeps white text readable on any cover photo. */}
+      <LinearGradient
+        colors={["rgba(15,23,42,0.3)", "rgba(15,23,42,0.62)", "rgba(15,23,42,0.9)"]}
+        locations={[0, 0.3, 1]}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+      <View
+        style={[styles.cardContent, compact ? styles.cardContentCompact : null]}
+        pointerEvents="none"
+      >
+        {categoryName && !compact ? (
+          <View style={styles.chip}>
+            <AppText variant="meta" color="#FFFFFF" style={styles.chipLabel} numberOfLines={1}>
+              {categoryName}
+            </AppText>
+          </View>
+        ) : null}
+        <AppText
+          variant="rowTitle"
+          color="#FFFFFF"
+          style={[styles.cardTitle, compact ? styles.cardTitleCompact : null]}
+          numberOfLines={2}
+        >
+          {article.title}
+        </AppText>
+        <View style={styles.readTime}>
+          <Clock size={13} color="rgba(255,255,255,0.9)" strokeWidth={2} />
+          <AppText variant="meta" color="rgba(255,255,255,0.9)" numberOfLines={1}>
+            {compact && categoryName
+              ? `${categoryName} \u00B7 ${readingLabel(article.readingTimeMinutes)}`
+              : readingLabel(article.readingTimeMinutes)}
+          </AppText>
         </View>
       </View>
-    </Pressable>
+    </DiscoverPressable>
   );
 }
 
@@ -92,6 +151,10 @@ export function HomeDiscover({
   /** Stretch the card to the cell when Home splits the screen evenly. */
   fill?: boolean;
 }) {
+  const [panelWidth, setPanelWidth] = useState(width ?? 0);
+  const [index, setIndex] = useState(0);
+  const [panelHeight, setPanelHeight] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(0);
   const articlesQuery = useQuery({
     queryKey: ["discover", "home"],
     queryFn: fetchHomeDiscoverArticles,
@@ -100,12 +163,54 @@ export function HomeDiscover({
     refetchOnWindowFocus: true,
   });
   const articles = articlesQuery.data ?? [];
-  const featured = articlesForHome(articles, [], 1)[0];
+  const featured = articlesForHome(articles, [], MAX_ARTICLES);
 
-  if (!featured) return null;
+  if (featured.length === 0) return null;
+
+  const innerWidth = Math.max(0, panelWidth - PANEL_PAD * 2);
+  const many = featured.length > 1;
+  // Leave a sliver of the next card visible so it's clear you can swipe.
+  const cardWidth = innerWidth
+    ? many
+      ? Math.max(200, innerWidth - PEEK)
+      : innerWidth
+    : 0;
+
+  const onLayout = (event: LayoutChangeEvent) => {
+    const { width: w, height: h } = event.nativeEvent.layout;
+    const nextW = Math.round(w);
+    if (nextW !== panelWidth) setPanelWidth(nextW);
+    if (fill) {
+      const nextH = Math.round(h);
+      if (nextH !== panelHeight) setPanelHeight(nextH);
+    }
+  };
+
+  // When Home hands us a fixed slot (Duo / tablets), shrink the card to fit
+  // instead of pushing the Insight card above us out of view.
+  const dotsSpace = many ? DOTS_HEIGHT + space.sm : 0;
+  const tight = fill && panelHeight > 0 && panelHeight < TIGHT_PANEL_HEIGHT;
+  const cardHeight =
+    fill && panelHeight > 0 && headerHeight > 0
+      ? Math.min(
+          CARD_HEIGHT,
+          Math.max(
+            MIN_CARD_HEIGHT,
+            panelHeight - PANEL_PAD * 2 - headerHeight - space.sm - dotsSpace,
+          ),
+        )
+      : CARD_HEIGHT;
+
+  const onSettle = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const step = cardWidth + CARD_GAP;
+    if (step <= 0) return;
+    const next = Math.round(event.nativeEvent.contentOffset.x / step);
+    setIndex(Math.min(featured.length - 1, Math.max(0, next)));
+  };
 
   return (
     <View
+      onLayout={onLayout}
       style={[
         styles.section,
         width != null
@@ -115,58 +220,91 @@ export function HomeDiscover({
       ]}
       testID="home-discover"
     >
-      <Pressable
-        onPress={openExplore}
-        style={({ pressed }) => [styles.header, pressed && styles.pressed]}
-        accessibilityRole="button"
-        accessibilityLabel="Explore"
-        testID="home-discover-open"
+      <View
+        style={styles.header}
+        onLayout={(e) => setHeaderHeight(Math.round(e.nativeEvent.layout.height))}
       >
-        <PanelHeader
-          title="Explore"
-          subtitle="Ideas worth discovering."
-          tint="sky"
-          icon={<Sparkles size={16} color={tintInk("sky")} strokeWidth={2.3} />}
-          action={<ChevronRight size={18} color="#98A2B3" strokeWidth={2.2} />}
-        />
-      </Pressable>
-
-      <View style={styles.articleBlock}>
-        <FeaturedArticle article={featured} cardWidth={width} />
+        <View style={styles.headerCopy}>
+          <AppText variant="sectionTitle" color="#FFFFFF" style={styles.headerTitle}>
+            Explore
+          </AppText>
+          {!tight ? (
+            <AppText variant="supporting" color="rgba(255,255,255,0.7)" style={styles.tagline} numberOfLines={1}>
+              Ideas to help you lead and grow
+            </AppText>
+          ) : null}
+        </View>
+        <DiscoverPressable
+          onPress={openExplore}
+          style={styles.link}
+          accessibilityRole="button"
+          accessibilityLabel="All articles"
+          hitSlop={8}
+          testID="home-discover-open"
+        >
+          <AppText variant="meta" color="#FFFFFF" style={styles.linkLabel} numberOfLines={1}>
+            All articles
+          </AppText>
+          <ArrowRight size={14} color="#FFFFFF" strokeWidth={2.2} />
+        </DiscoverPressable>
       </View>
 
-      <Pressable
-        onPress={openExplore}
-        style={({ pressed }) => [styles.footer, pressed && styles.pressed]}
-        accessibilityRole="button"
-        accessibilityLabel="Browse all articles"
-        testID="home-discover-browse-all"
-      >
-        <Text style={styles.footerLabel} numberOfLines={1}>
-          Browse all articles
-        </Text>
-        <View style={styles.footerIcon}>
-          <ExternalLink size={16} color="#111A2B" strokeWidth={2.2} />
+      {cardWidth > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          decelerationRate="fast"
+          snapToInterval={cardWidth + CARD_GAP}
+          snapToAlignment="start"
+          disableIntervalMomentum
+          scrollEnabled={many}
+          onMomentumScrollEnd={onSettle}
+          contentContainerStyle={styles.track}
+          style={styles.trackScroll}
+          testID="home-discover-carousel"
+        >
+          {featured.map((article) => (
+            <ArticleCard
+              key={`${article.slug}:${article.coverImageUrl ?? ""}`}
+              article={article}
+              width={cardWidth}
+              height={cardHeight}
+            />
+          ))}
+        </ScrollView>
+      ) : (
+        <View style={{ height: cardHeight }} />
+      )}
+
+      {many ? (
+        <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {featured.map((article, i) => (
+            <View
+              key={article.slug}
+              style={[styles.dot, i === index ? styles.dotActive : null]}
+            />
+          ))}
         </View>
-      </Pressable>
+      ) : null}
     </View>
   );
 }
 
+const PANEL_PAD = 14;
+
 const styles = StyleSheet.create({
   section: {
-    ...elevation.card,
-    marginTop: 0,
-    marginHorizontal: 0,
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 12,
     alignSelf: "stretch",
     alignItems: "stretch",
     width: "100%",
     maxWidth: "100%",
     flexGrow: 0,
     flexShrink: 0,
+    gap: space.sm,
+    padding: PANEL_PAD,
+    borderRadius: 24,
+    overflow: "hidden",
+    backgroundColor: "#2A2350",
   },
   sectionFill: {
     flexGrow: 1,
@@ -174,93 +312,100 @@ const styles = StyleSheet.create({
     minHeight: 0,
   },
   header: {
-    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
   },
-  articleBlock: {
-    alignSelf: "stretch",
+  headerCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  headerTitle: {
+    fontWeight: "800",
+  },
+  tagline: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  link: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     flexShrink: 0,
-    marginTop: 10,
-    marginBottom: 10,
-    paddingTop: 10,
-    paddingBottom: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: palette.rowDivider,
+  },
+  linkLabel: {
+    fontWeight: "600",
   },
   pressed: {
     opacity: 0.92,
   },
-  articlePress: {
-    alignSelf: "stretch",
-    width: "100%",
+  trackScroll: {
+    marginHorizontal: -PANEL_PAD,
   },
-  article: {
-    width: "100%",
+  track: {
+    paddingHorizontal: PANEL_PAD,
+    gap: CARD_GAP,
+  },
+  card: {
+    borderRadius: 18,
+    overflow: "hidden",
+    justifyContent: "flex-end",
+    backgroundColor: colors.surfaceSecondary,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(255,255,255,0.12)",
+  },
+  cardContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 14,
+    gap: 8,
+    alignItems: "flex-start",
+  },
+  cardContentCompact: {
+    paddingBottom: 10,
+    gap: 4,
+  },
+  cardTitleCompact: {
+    fontSize: 17,
+    lineHeight: 22,
+  },
+  chip: {
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    maxWidth: "100%",
+  },
+  chipLabel: {
+    fontWeight: "600",
+    fontSize: 11,
+  },
+  cardTitle: {
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: "800",
+    letterSpacing: -0.3,
+  },
+  readTime: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 6,
   },
-  thumb: {
-    width: THUMB_W,
-    height: THUMB_H,
-    borderRadius: 14,
-    backgroundColor: palette.lilacSoft,
-  },
-  copy: {
-    flexGrow: 1,
-    flexShrink: 1,
-    marginLeft: 12,
-    justifyContent: "center",
-  },
-  meta: {
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: "800",
-  },
-  category: {
-    color: PURPLE,
-    fontWeight: "800",
-    letterSpacing: 0.3,
+  dots: {
+    flexDirection: "row",
+    alignSelf: "center",
+    alignItems: "center",
+    gap: 6,
+    paddingTop: 2,
   },
   dot: {
-    color: "#C4C9D4",
-    fontWeight: "700",
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: "rgba(255,255,255,0.22)",
   },
-  reading: {
-    color: "#98A2B3",
-    fontWeight: "700",
-  },
-  title: {
-    marginTop: 3,
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: "800",
-    color: "#111A2B",
-  },
-  readLabel: {
-    marginTop: 2,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "700",
-    color: PURPLE,
-  },
-  footer: {
-    width: "100%",
-    alignSelf: "stretch",
-    minHeight: 24,
-    justifyContent: "center",
-  },
-  footerLabel: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: "700",
-    color: "#111A2B",
-    marginRight: 28,
-  },
-  footerIcon: {
-    position: "absolute",
-    right: 0,
-    top: 0,
-    bottom: 0,
-    justifyContent: "center",
+  dotActive: {
+    width: 14,
+    backgroundColor: "rgba(255,255,255,0.75)",
   },
 });

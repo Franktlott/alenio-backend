@@ -330,10 +330,12 @@ export type TaskWeekGroup = {
   tasks: Task[];
 };
 
-/** Sunday-start week, matching the workspace calendar. */
-export function startOfWeekSunday(d: Date): Date {
+/** Start of the workspace week. `weekStartsOn`: 0=Sunday (default), 1=Monday. */
+export function startOfWeekSunday(d: Date, weekStartsOn: number = 0): Date {
   const day = startOfDay(d);
-  day.setDate(day.getDate() - day.getDay());
+  const start = weekStartsOn === 1 ? 1 : 0;
+  const offset = (day.getDay() - start + 7) % 7;
+  day.setDate(day.getDate() - offset);
   return day;
 }
 
@@ -415,32 +417,39 @@ export function formatTaskDueCopy(
   return { text: `${weekday}, ${monthDay}`, tone: "upcoming" };
 }
 
-const SCHEDULE_SECTIONS: Array<{ key: "overdue" | "today" | "upcoming"; label: string; sortKey: number }> = [
+const SCHEDULE_SECTIONS: Array<{
+  key: "overdue" | "today" | "upcoming" | "no_due";
+  label: string;
+  sortKey: number;
+}> = [
   { key: "overdue", label: "Overdue", sortKey: 0 },
   { key: "today", label: "Today", sortKey: 1 },
   { key: "upcoming", label: "Upcoming", sortKey: 2 },
+  { key: "no_due", label: "No due date", sortKey: 3 },
 ];
 
-/** Red past due, orange for today, green for what is still ahead. */
+/** Red past due, orange for today, green ahead, muted for undated. */
 export function scheduleSectionColor(key: string): string | undefined {
   if (key === "overdue") return "#DC2626";
   if (key === "today") return "#EA580C";
   if (key === "upcoming") return "#16A34A";
+  if (key === "no_due") return "#64748B";
   return undefined;
 }
 
-/** Group active tasks into Overdue / Today / Upcoming. */
+/** Group active tasks into Overdue / Today / Upcoming / No due date. */
 export function groupTasksBySchedule(tasks: Task[], now = new Date()): TaskWeekGroup[] {
   const todayStart = startOfDay(now);
-  const buckets: Record<"overdue" | "today" | "upcoming", Task[]> = {
+  const buckets: Record<"overdue" | "today" | "upcoming" | "no_due", Task[]> = {
     overdue: [],
     today: [],
     upcoming: [],
+    no_due: [],
   };
 
   for (const task of tasks) {
     if (!task.dueDate) {
-      buckets.upcoming.push(task);
+      buckets.no_due.push(task);
       continue;
     }
     const due = new Date(task.dueDate);
@@ -451,8 +460,14 @@ export function groupTasksBySchedule(tasks: Task[], now = new Date()): TaskWeekG
 
   return SCHEDULE_SECTIONS.flatMap((section) => {
     const sectionTasks = buckets[section.key];
-    // Today stays on the list even when empty so the day anchor never disappears.
-    if (sectionTasks.length === 0 && section.key !== "today") return [];
-    return [{ key: section.key, label: section.label, sortKey: section.sortKey, tasks: sectionTasks }];
+    if (sectionTasks.length === 0) return [];
+    return [
+      {
+        key: section.key,
+        label: section.label,
+        sortKey: section.sortKey,
+        tasks: sectionTasks,
+      },
+    ];
   });
 }

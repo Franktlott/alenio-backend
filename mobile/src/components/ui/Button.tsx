@@ -11,7 +11,14 @@ import {
 } from "react-native";
 import { colors, palette, tones } from "@/theme";
 
-export type ButtonVariant = "primary" | "secondary" | "soft" | "ghost" | "destructive" | "link";
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "soft"
+  | "softInfo"
+  | "ghost"
+  | "destructive"
+  | "link";
 export type ButtonSize = "sm" | "md" | "lg";
 
 export type ButtonProps = Omit<PressableProps, "style" | "children"> & {
@@ -54,6 +61,8 @@ const SURFACE: Record<ButtonVariant, ViewStyle> = {
     elevation: 1,
   },
   soft: { backgroundColor: tones.accent.bg },
+  // Match calendar selected-day blue (`colors.info` / #4361EE) with its soft wash.
+  softInfo: { backgroundColor: "#EEF2FF" },
   ghost: { backgroundColor: "transparent" },
   destructive: { backgroundColor: colors.error },
   link: { backgroundColor: "transparent", paddingHorizontal: 0, minHeight: 0, height: undefined },
@@ -63,6 +72,7 @@ const INK: Record<ButtonVariant, string> = {
   primary: "#FFFFFF",
   secondary: palette.ink,
   soft: palette.violet,
+  softInfo: colors.info,
   ghost: palette.inkSecondary,
   destructive: "#FFFFFF",
   link: palette.violet,

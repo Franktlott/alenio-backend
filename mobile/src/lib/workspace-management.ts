@@ -6,14 +6,13 @@ export function canManageWorkspace(role?: TeamRole | string | null) {
 
 export function canOpenWorkspaceTitleMenu({
   enabled,
-  teamCount,
 }: {
   enabled: boolean;
   teamCount: number;
   activeRole?: TeamRole | string | null;
 }) {
-  if (!enabled || teamCount < 1) return false;
-  return true;
+  // Zero workspaces still open the sheet so Create / Join stay one tap away.
+  return enabled;
 }
 
 export function workspaceManagementCapabilities(

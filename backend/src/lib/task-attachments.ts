@@ -5,6 +5,7 @@ export type TaskAttachment = {
   type: TaskAttachmentType;
   name?: string;
   mimeType?: string;
+  sizeBytes?: number;
 };
 
 export const TASK_ATTACHMENT_INVALID = "TASK_ATTACHMENT_INVALID";
@@ -47,11 +48,17 @@ export function parseTaskAttachments(value: unknown): TaskAttachment[] {
       typeof row.name === "string" && row.name.trim().length > 0
         ? row.name.trim()
         : undefined;
+    const sizeRaw = row.sizeBytes;
+    const sizeBytes =
+      typeof sizeRaw === "number" && Number.isFinite(sizeRaw) && sizeRaw >= 0
+        ? sizeRaw
+        : undefined;
     out.push({
       url,
       type,
       ...(name ? { name } : {}),
       ...(mimeType ? { mimeType } : {}),
+      ...(sizeBytes != null ? { sizeBytes } : {}),
     });
   }
   return out;

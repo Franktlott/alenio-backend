@@ -5,30 +5,28 @@ import {
   ActivityIndicator,
   StyleSheet,
 } from "react-native";
-import { CheckCircle2 } from "lucide-react-native";
 import type { Task } from "@/lib/types";
-import { EmptyState, tintInk } from "@/components/ui";
 import { TaskRow } from "./TaskRow";
 import { TasksEmptyState } from "./TasksEmptyState";
-import { colors, radii, space, surfaces, typography } from "@/theme";
-import { WS } from "./workspace-ui";
-import { scheduleSectionColor } from "./workspace-utils";
+import { colors, radii, space } from "@/theme";
+import { overviewChrome, overviewType } from "./workspace-ui";
+import type { WorkspaceColors } from "./workspace-colors";
 
-function SkeletonRow() {
+function SkeletonRow({ theme }: { theme: WorkspaceColors }) {
   return (
     <View
       style={{
         paddingHorizontal: space.md,
         paddingVertical: space.sm,
         borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: colors.divider,
+        borderBottomColor: theme.divider,
       }}
     >
       <View
         style={{
           height: 8,
           width: "62%",
-          backgroundColor: colors.borderStrong,
+          backgroundColor: theme.track,
           borderRadius: 4,
           marginBottom: 4,
         }}
@@ -37,7 +35,7 @@ function SkeletonRow() {
         style={{
           height: 7,
           width: "40%",
-          backgroundColor: colors.divider,
+          backgroundColor: theme.divider,
           borderRadius: 4,
         }}
       />
@@ -48,6 +46,7 @@ function SkeletonRow() {
 export type TaskListSection = {
   id: string;
   title: string;
+  hideHeading?: boolean;
   titleColor?: string;
   tasks: Task[];
   totalCount?: number;
@@ -60,13 +59,16 @@ type Props = {
   loading: boolean;
   loadError?: string | null;
   onRetry?: () => void;
-  onToggle: (task: Task) => void;
+  /** @deprecated Completion is only from the task detail screen. */
+  onToggle?: (task: Task) => void;
   onPress: (task: Task) => void;
   onLongPress?: (task: Task) => void;
   onAssigneesPress?: (task: Task) => void;
   currentUserId?: string | null;
   /** The task open in the detail pane, so the list shows where it came from. */
   selectedTaskId?: string | null;
+  theme: WorkspaceColors;
+  compactRows?: boolean;
   emptyTitle: string;
   emptyAccentTitle?: string;
   emptySubtitle?: string;
@@ -81,8 +83,9 @@ type Props = {
 
 function renderTaskRows(
   tasks: Task[],
-  onToggle: (task: Task) => void,
   onPress: (task: Task) => void,
+  theme: WorkspaceColors,
+  compactRows: boolean,
   onLongPress?: (task: Task) => void,
   onAssigneesPress?: (task: Task) => void,
   currentUserId?: string | null,
@@ -98,8 +101,8 @@ function renderTaskRows(
           isLast={index === tasks.length - 1}
           selected={task.id === selectedTaskId}
           currentUserId={currentUserId}
-          compact={selectedTaskId != null}
-          onToggle={() => onToggle(task)}
+          compact={compactRows}
+          listTheme={theme}
           onPress={() => onPress(task)}
           onLongPress={onLongPress ? () => onLongPress(task) : undefined}
           onAssigneesPress={
@@ -117,12 +120,13 @@ export function TaskListCard({
   loading,
   loadError,
   onRetry,
-  onToggle,
   onPress,
   onLongPress,
   onAssigneesPress,
   currentUserId,
   selectedTaskId,
+  theme,
+  compactRows = false,
   emptyTitle,
   emptyAccentTitle,
   emptySubtitle,
@@ -130,14 +134,10 @@ export function TaskListCard({
   onEmptyAction,
   emptyWelcome = false,
   footer,
-  raisedSections = false,
+  raisedSections: _raisedSections = false,
 }: Props) {
-  // Keep pinned schedule anchors (Today) even when that bucket is empty —
-  // but only when other sections still have work to show beside it.
   const sectionList =
-    sections?.filter(
-      (s) => s.tasks.length > 0 || s.id === "today",
-    ) ?? null;
+    sections?.filter((s) => s.tasks.length > 0) ?? null;
   const taskCount = sectionList
     ? sectionList.reduce((sum, s) => sum + s.tasks.length, 0)
     : tasks.length;
@@ -145,7 +145,7 @@ export function TaskListCard({
   // All clear: prefer the full empty state over a lonely "Today / 0" shell.
   if (!loading && !loadError && taskCount === 0) {
     return (
-      <View style={{ width: "100%" }}>
+      <View style={{ width: "100%", flexGrow: 1, minHeight: 320 }}>
         <TasksEmptyState
           title={emptyTitle}
           accentTitle={emptyAccentTitle}
@@ -153,6 +153,7 @@ export function TaskListCard({
           actionLabel={emptyActionLabel}
           onAction={onEmptyAction}
           welcome={emptyWelcome}
+          theme={theme}
         />
         {footer}
       </View>
@@ -163,9 +164,8 @@ export function TaskListCard({
     <View
       style={
         sectionList
-          ? { width: "100%", gap: 6 }
+          ? { width: "100%", gap: 4 }
           : {
-              ...surfaces.groupedCard,
               width: "100%",
               ...(loading || loadError ? { minHeight: 72 } : {}),
             }
@@ -173,18 +173,19 @@ export function TaskListCard({
     >
       {loading ? (
         <>
-          <SkeletonRow />
-          <SkeletonRow />
-          <SkeletonRow />
+          <SkeletonRow theme={theme} />
+          <SkeletonRow theme={theme} />
+          <SkeletonRow theme={theme} />
         </>
       ) : loadError ? (
         <View style={{ alignItems: "center", padding: space.xl }}>
-          <Text style={{ ...typography.rowTitle, marginBottom: 6 }}>
+          <Text style={{ ...overviewType.rowTitle, color: theme.ink, marginBottom: 6 }}>
             Couldn't load tasks
           </Text>
           <Text
             style={{
-              ...typography.supporting,
+              ...overviewType.supporting,
+              color: theme.secondary,
               textAlign: "center",
               marginBottom: 12,
             }}
@@ -195,118 +196,109 @@ export function TaskListCard({
             <Pressable
               onPress={onRetry}
               style={{
-                backgroundColor: colors.brand,
+                backgroundColor: theme.soft,
                 borderRadius: radii.md,
                 paddingHorizontal: 16,
                 paddingVertical: 10,
               }}
             >
-              <Text style={{ color: "white", fontWeight: "600" }}>
+              <Text style={{ color: theme.accent, fontWeight: "600" }}>
                 Try again
               </Text>
             </Pressable>
           ) : null}
         </View>
       ) : sectionList ? (
-        sectionList.map((section) => (
-          <View
-            key={section.id}
-            style={{
-              gap: 2,
-            }}
-          >
-            <View
-              style={{
-                paddingHorizontal: 2,
-                paddingTop: 2,
-                paddingBottom: 1,
-                backgroundColor: "transparent",
-                flexDirection: "row",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
+        sectionList.map((section, index) => {
+          const showAll = section.onShowAll ? (
+            <Pressable
+              onPress={section.onShowAll}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Show all ${section.title.toLowerCase()} tasks`}
+              testID={`task-section-show-all-${section.id}`}
             >
-              <View
-                style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}
-              >
-                <Text
+              <Text style={{ ...overviewType.supporting, fontWeight: "600", color: theme.accent }}>
+                Show all
+              </Text>
+            </Pressable>
+          ) : null;
+          return (
+            <View key={section.id} style={{ gap: 2 }}>
+              {!section.hideHeading ? (
+                <View
                   style={{
-                    fontSize: 12,
-                    lineHeight: 15,
-                    fontWeight: "700",
-                    // Completed and archived group by week, so those headings
-                    // keep the neutral colour.
-                    color: scheduleSectionColor(section.id) ?? "#334155",
-                    letterSpacing: 0.2,
+                    paddingHorizontal: overviewChrome.headerPadH + 4,
+                    paddingTop: index === 0 ? 2 : 8,
+                    paddingBottom: 2,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
                   }}
                 >
-                  {section.title}
-                </Text>
-                {typeof section.totalCount === "number" ? (
                   <Text
+                    accessibilityRole="header"
                     style={{
-                      fontSize: 12,
-                      lineHeight: 15,
-                      fontWeight: "500",
-                      color: WS.faint,
+                      ...overviewType.meta,
+                      fontWeight: "600",
+                      color: section.id === "overdue" ? theme.overdue : theme.ink,
+                      letterSpacing: 0.55,
+                      textTransform: "uppercase",
                     }}
                   >
-                    {section.totalCount}
+                    {section.title}
                   </Text>
-                ) : null}
-              </View>
-              {section.onShowAll ? (
-                <Pressable
-                  onPress={section.onShowAll}
-                  hitSlop={8}
-                  testID={`task-section-show-all-${section.id}`}
-                >
-                  <Text
-                    style={{ fontSize: 12, fontWeight: "500", color: WS.muted }}
-                  >
-                    Show all
-                  </Text>
-                </Pressable>
+                  {typeof section.totalCount === "number" ? (
+                    <Text
+                      style={{
+                        ...overviewType.meta,
+                        fontVariant: ["tabular-nums"],
+                        color: theme.secondary,
+                      }}
+                    >
+                      {section.totalCount}
+                    </Text>
+                  ) : null}
+                  <View
+                    style={{
+                      flex: 1,
+                      height: StyleSheet.hairlineWidth,
+                      backgroundColor: theme.border,
+                    }}
+                  />
+                  {showAll}
+                </View>
               ) : null}
-            </View>
-            <View style={raisedSections ? TIMELINE_SECTION : undefined}>
-              {section.tasks.length > 0 ? (
-                renderTaskRows(
-                  section.tasks,
-                  onToggle,
-                  onPress,
-                  onLongPress,
-                  onAssigneesPress,
-                  currentUserId,
-                  selectedTaskId,
-                )
-              ) : section.id === "today" ? (
-                <EmptyState
-                  testID="task-section-today-empty"
-                  tint="mint"
-                  icon={
-                    <CheckCircle2
-                      size={18}
-                      color={tintInk("mint")}
-                      strokeWidth={2.2}
-                    />
-                  }
-                  title="Clear for today"
-                  body="Nothing is due right now."
+              {renderTaskRows(
+                section.tasks,
+                onPress,
+                theme,
+                compactRows,
+                onLongPress,
+                onAssigneesPress,
+                currentUserId,
+                selectedTaskId,
+              )}
+              {section.hideHeading && showAll ? (
+                <View
                   style={{
-                    paddingVertical: 18,
-                    paddingHorizontal: 8,
+                    alignItems: "flex-end",
+                    paddingHorizontal: overviewChrome.headerPadH + 4,
+                    paddingVertical: 6,
                   }}
-                />
+                >
+                  {showAll}
+                </View>
               ) : null}
             </View>
-          </View>
-        ))
+          );
+        })
       ) : (
         renderTaskRows(
           tasks,
-          onToggle,
           onPress,
+          theme,
+          compactRows,
           onLongPress,
           onAssigneesPress,
           currentUserId,
@@ -317,17 +309,6 @@ export function TaskListCard({
     </View>
   );
 }
-
-/** Connected timeline surface — quieter than a stack of floating cards. */
-const TIMELINE_SECTION = {
-  backgroundColor: "#FFFFFF",
-  borderRadius: 16,
-  borderWidth: StyleSheet.hairlineWidth,
-  borderColor: "#E8EAED",
-  paddingHorizontal: 10,
-  marginBottom: 10,
-  overflow: "hidden" as const,
-};
 
 export function TaskListFooterSpinner({ visible }: { visible: boolean }) {
   if (!visible) return null;

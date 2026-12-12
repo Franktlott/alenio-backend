@@ -1,6 +1,12 @@
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { colors, palette } from "@/theme";
+import {
+  colors,
+  MASTER_DETAIL_SELECTION_RAIL,
+  masterDetailSelectionFor,
+  palette,
+} from "@/theme";
+import { useColorScheme } from "@/lib/useColorScheme";
 
 export const TIMELINE_TIME_COL = 52;
 export const TIMELINE_MARKER_COL = 28;
@@ -21,6 +27,10 @@ type Props = {
   showRail?: boolean;
   /** Soften the time column (e.g. overdue / past). */
   timeMuted?: boolean;
+  /** Optional foreground for date-based timeline labels. */
+  timeColor?: string;
+  railColor?: string;
+  dividerColor?: string;
   /** Tighter padding for task lists. */
   dense?: boolean;
   onPress?: () => void;
@@ -43,11 +53,15 @@ export function TimelineRow({
   isLast = false,
   showRail = true,
   timeMuted = false,
+  timeColor,
+  railColor,
+  dividerColor,
   dense = false,
   onPress,
   onLongPress,
   testID,
 }: Props) {
+  const selection = masterDetailSelectionFor(useColorScheme());
   const drawRail = showRail && !(isFirst && isLast);
   return (
     <View
@@ -55,19 +69,26 @@ export function TimelineRow({
         styles.row,
         dense ? styles.rowDense : null,
         !isLast ? styles.rowDivider : null,
-        selected ? styles.rowSelected : null,
+        !isLast && dividerColor ? { borderBottomColor: dividerColor } : null,
+        selected ? { backgroundColor: selection.background } : null,
       ]}
     >
+      {selected ? (
+        <View
+          pointerEvents="none"
+          style={[styles.selectionRail, { backgroundColor: selection.rail }]}
+        />
+      ) : null}
       <View style={styles.timeCol}>
         <Text
-          style={[styles.timeMain, timeMuted ? styles.timeMuted : null]}
+          style={[styles.timeMain, timeMuted ? styles.timeMuted : null, timeColor ? { color: timeColor } : null]}
           numberOfLines={1}
         >
           {timeMain}
         </Text>
         {timeSub ? (
           <Text
-            style={[styles.timeSub, timeMuted ? styles.timeMuted : null]}
+            style={[styles.timeSub, timeMuted ? styles.timeMuted : null, timeColor ? { color: timeColor } : null]}
             numberOfLines={1}
           >
             {timeSub}
@@ -80,13 +101,17 @@ export function TimelineRow({
           <View
             style={[
               styles.rail,
+              railColor ? { backgroundColor: railColor } : null,
               isFirst ? styles.railFirst : null,
               isLast ? styles.railLast : null,
             ]}
           />
         ) : null}
         <View
-          style={[styles.marker, selected ? styles.markerSelected : null]}
+          style={[
+            styles.marker,
+            selected ? { backgroundColor: selection.background } : null,
+          ]}
         >
           {leading}
         </View>
@@ -122,8 +147,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: palette.rowDivider,
   },
-  rowSelected: {
-    backgroundColor: "#F5F7FF",
+  selectionRail: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: MASTER_DETAIL_SELECTION_RAIL,
+    zIndex: 2,
   },
   timeCol: {
     width: TIMELINE_TIME_COL,
@@ -181,9 +211,6 @@ const styles = StyleSheet.create({
     /** Opaque pad so the rail reads as joining into the checkbox/icon. */
     backgroundColor: "#FFFFFF",
     paddingVertical: 2,
-  },
-  markerSelected: {
-    backgroundColor: "#F5F7FF",
   },
   body: {
     flex: 1,

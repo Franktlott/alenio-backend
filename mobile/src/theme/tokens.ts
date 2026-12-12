@@ -27,7 +27,39 @@ export const colors = {
   info: "#4361EE",
   pressOverlay: "rgba(15, 23, 42, 0.03)",
   scrim: "rgba(15, 23, 42, 0.45)",
+  /** Master-detail selected card (light). */
+  selectionBg: "#F0F3F7",
+  selectionBorder: "#D5DDE6",
+  selectionRail: "#526478",
 } as const;
+
+/**
+ * Premium neutral selection for master-detail lists (tasks, schedule).
+ * Absolute left rail avoids layout shift; dark tokens mirror the same roles.
+ */
+export const masterDetailSelection = {
+  light: {
+    background: colors.selectionBg,
+    border: colors.selectionBorder,
+    rail: colors.selectionRail,
+  },
+  dark: {
+    background: "#1A222D",
+    border: "#3D4A5C",
+    rail: "#8FA0B5",
+  },
+} as const;
+
+export function masterDetailSelectionFor(
+  scheme: "light" | "dark" | null | undefined = "light",
+) {
+  return scheme === "dark"
+    ? masterDetailSelection.dark
+    : masterDetailSelection.light;
+}
+
+/** Width of the selected-card accent rail (drawn absolutely — no layout shift). */
+export const MASTER_DETAIL_SELECTION_RAIL = 3;
 
 export const radii = {
   xs: 7,

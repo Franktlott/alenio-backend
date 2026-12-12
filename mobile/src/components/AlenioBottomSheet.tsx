@@ -24,10 +24,14 @@ type Props = {
   visible?: boolean;
   title: string;
   subtitle?: string;
+  /** Optional interactive replacement for the plain subtitle. */
+  subtitleContent?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
   headerRight?: React.ReactNode;
+  /** Replaces the default Alenio logo in the header (e.g. a task-type icon). */
+  headerLeading?: React.ReactNode;
   asScreen?: boolean;
   /** When false, the sheet does not shift with the keyboard. Default true. */
   avoidKeyboard?: boolean;
@@ -75,10 +79,12 @@ function useIsDialogSize() {
 function SheetContent({
   title,
   subtitle,
+  subtitleContent,
   onClose,
   children,
   footer,
   headerRight,
+  headerLeading,
   testID,
   sheetStyle,
   compact = false,
@@ -147,7 +153,9 @@ function SheetContent({
     >
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
       <SheetKeyboardWrap
-        enabled={avoidKeyboard}
+        // Native keyboard views can paint above absolute overlays; disable
+        // while an overlay is up so nested pickers stay on top.
+        enabled={avoidKeyboard && !overlay}
         style={[
           styles.avoider,
           dialog ? styles.avoiderDialog : null,
@@ -178,14 +186,19 @@ function SheetContent({
           <View
             style={[styles.headerRow, compact ? styles.headerRowCompact : null]}
           >
-            <Image source={require("@/assets/alenio-icon.png")} style={[styles.logo, compact ? styles.logoCompact : null]} />
+            {headerLeading ?? (
+              <Image
+                source={require("@/assets/alenio-icon.png")}
+                style={[styles.logo, compact ? styles.logoCompact : null]}
+              />
+            )}
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={[styles.title, compact ? styles.titleCompact : null]}>{title}</Text>
-              {subtitle ? (
+              {subtitleContent ?? (subtitle ? (
                 <Text style={[styles.subtitle, compact ? styles.subtitleCompact : null]} numberOfLines={2}>
                   {subtitle}
                 </Text>
-              ) : null}
+              ) : null)}
             </View>
             {headerRight}
             {showCloseButton ? (
@@ -544,8 +557,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   avoiderFront: {
-    zIndex: 2,
-    elevation: 24,
+    /**
+     * Stay above the backdrop Pressable only. Do not set elevation here —
+     * Android elevation on this wrap stacks the sheet above `overlayHost`
+     * even when the overlay has a higher zIndex.
+     */
+    zIndex: 1,
   },
   /** Above the sheet, and out of the layout so the card does not shift. */
   overlayHost: {
@@ -554,8 +571,8 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    zIndex: 4,
-    elevation: 32,
+    zIndex: 100,
+    elevation: 48,
   },
   sheet: {
     width: "100%",

@@ -19,6 +19,7 @@ import { gradients, palette } from "@/theme";
 import { CurvedTabLayout } from "@/components/CurvedTabLayout";
 import { HomeTodayCard } from "@/components/home/HomeTodayCard";
 import { NoWorkspaceHome } from "@/components/home/NoWorkspaceHome";
+import { WorkspaceOverviewWeather } from "@/components/workspace/WorkspaceOverviewWeather";
 import { PANE_GAP, useAdaptiveLayout } from "@/lib/adaptive-layout";
 import { api } from "@/lib/api/api";
 import { useSession } from "@/lib/auth/use-session";
@@ -26,6 +27,7 @@ import { timeOfDayGreeting } from "@/lib/coaching-priorities";
 import { useTabBarClearanceFn } from "@/lib/tab-bar";
 import { useSenecaSheetStore } from "@/lib/state/seneca-sheet-store";
 import { useHomeScheduleRealtime } from "@/lib/use-home-schedule-realtime";
+import { useWorkspaceAccess } from "@/lib/workspace-access";
 import { fetchHomeInsights } from "@/lib/home-insight-api";
 import { fetchHomeWorkspaceCard } from "@/lib/home-workspace-api";
 import { resolveWorkspacePromoDeck } from "@/lib/home-workspace-deck";
@@ -183,6 +185,8 @@ export default function HomeScreen() {
     enabled: !!currentUserId,
     staleTime: 120_000,
   });
+  const { teamId: activeTeamId, access: workspaceAccess } = useWorkspaceAccess();
+  const forecastTeam = teams.find((team) => team.id === activeTeamId);
   const { data: workspacePromo } = useQuery({
     queryKey: ["home-workspace"],
     queryFn: fetchHomeWorkspaceCard,
@@ -220,8 +224,8 @@ export default function HomeScreen() {
   const refreshHome = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all(
-        [
+      await Promise.all([
+        ...[
           "home-today",
           "home-insights",
           "home-workspace",
@@ -230,11 +234,14 @@ export default function HomeScreen() {
           "seneca-conversations",
           "discover",
         ].map((key) => queryClient.refetchQueries({ queryKey: [key] })),
-      );
+        ...(forecastTeam ? [
+          queryClient.refetchQueries({ queryKey: ["team-weather", forecastTeam.id] }),
+        ] : []),
+      ]);
     } finally {
       setRefreshing(false);
     }
-  }, [queryClient]);
+  }, [forecastTeam, queryClient]);
   const todayItems = useMemo(() => {
     const items = todayData?.items ?? [];
     if (!todayData?.date) return items;
@@ -444,6 +451,16 @@ export default function HomeScreen() {
                     fill={splitHome && !!weeklyInsight?.title}
                     variant="alenio"
                     showWorkspace={teams.length >= 2}
+                    weather={forecastTeam && currentUserId ? (
+                      <WorkspaceOverviewWeather
+                        key={forecastTeam.id}
+                        teamId={forecastTeam.id}
+                        location={forecastTeam.location}
+                        canEditLocation={workspaceAccess.canWrite && (
+                          forecastTeam.role === "owner" || forecastTeam.role === "team_leader"
+                        )}
+                      />
+                    ) : null}
                   />
                 ) : undefined
               }
