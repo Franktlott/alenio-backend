@@ -10,6 +10,10 @@ import {
   personalFeedActivityInclude,
   serializePersonalFeedItem,
 } from "../lib/personal-feed";
+import {
+  ensureNetworkWelcomeConfig,
+  normalizeWelcomeActions,
+} from "../lib/network-welcome";
 import { authGuard } from "../middleware/auth-guard";
 import { prisma } from "../prisma";
 
@@ -71,6 +75,104 @@ feedRouter.get("/", zValidator("query", feedQuerySchema), async (c) => {
 
   return c.json({ data: page });
 });
+
+feedRouter.post("/featured/network-welcome/impression", async (c) => {
+  const user = c.get("user")!;
+  await ensureNetworkWelcomeConfig(prisma);
+  const existing = await prisma.networkWelcomeUserState.findUnique({
+    where: { userId: user.id },
+  });
+  const firstImpression = !existing?.impressedAt;
+
+  if (!existing) {
+    await prisma.networkWelcomeUserState.create({
+      data: {
+        userId: user.id,
+        placementAt: new Date(),
+        impressedAt: new Date(),
+      },
+    });
+  } else if (firstImpression) {
+    await prisma.networkWelcomeUserState.update({
+      where: { userId: user.id },
+      data: { impressedAt: new Date() },
+    });
+  }
+
+  await prisma.$transaction([
+    prisma.networkWelcomeConfig.update({
+      where: { id: "default" },
+      data: {
+        impressionCount: { increment: 1 },
+        ...(firstImpression ? { uniqueImpressionCount: { increment: 1 } } : {}),
+      },
+    }),
+    prisma.networkWelcomeEvent.create({
+      data: { userId: user.id, type: "impression" },
+    }),
+  ]);
+
+  return c.json({ data: { ok: true } });
+});
+
+feedRouter.post("/featured/network-welcome/dismiss", async (c) => {
+  const user = c.get("user")!;
+  const config = await ensureNetworkWelcomeConfig(prisma);
+  if (!config.dismissible) {
+    return c.json(
+      { error: { message: "This welcome post cannot be dismissed" } },
+      400,
+    );
+  }
+
+  await prisma.networkWelcomeUserState.upsert({
+    where: { userId: user.id },
+    create: {
+      userId: user.id,
+      placementAt: new Date(),
+      dismissedAt: new Date(),
+    },
+    update: { dismissedAt: new Date() },
+  });
+  await prisma.$transaction([
+    prisma.networkWelcomeConfig.update({
+      where: { id: "default" },
+      data: { dismissCount: { increment: 1 } },
+    }),
+    prisma.networkWelcomeEvent.create({
+      data: { userId: user.id, type: "dismiss" },
+    }),
+  ]);
+
+  return c.json({ data: { ok: true } });
+});
+
+feedRouter.post(
+  "/featured/network-welcome/action",
+  zValidator(
+    "json",
+    z.object({ actionId: z.string().trim().min(1).max(40) }),
+  ),
+  async (c) => {
+    const user = c.get("user")!;
+    const { actionId } = c.req.valid("json");
+    const config = await ensureNetworkWelcomeConfig(prisma);
+    const actions = normalizeWelcomeActions(config.actions);
+    if (!actions.some((action) => action.id === actionId)) {
+      return c.json({ error: { message: "Unknown action" } }, 400);
+    }
+    await prisma.$transaction([
+      prisma.networkWelcomeConfig.update({
+        where: { id: "default" },
+        data: { actionClickCount: { increment: 1 } },
+      }),
+      prisma.networkWelcomeEvent.create({
+        data: { userId: user.id, type: "action_click", actionId },
+      }),
+    ]);
+    return c.json({ data: { ok: true } });
+  },
+);
 
 feedRouter.get("/:activityId", async (c) => {
   const user = c.get("user")!;

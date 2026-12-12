@@ -69,6 +69,7 @@ import { adminDiscoverRouter } from "./routes/admin-discover";
 import { adminHomeInsightsRouter } from "./routes/admin-home-insights";
 import { adminHomeWorkspaceRouter } from "./routes/admin-home-workspace";
 import { adminFeedPostsRouter } from "./routes/admin-feed-posts";
+import { adminFeaturedContentRouter } from "./routes/admin-featured-content";
 import { homeInsightsRouter } from "./routes/home-insights";
 import { homeWorkspaceRouter } from "./routes/home-workspace";
 import { adminNotificationsRouter } from "./routes/admin-notifications";
@@ -119,6 +120,7 @@ import { effectiveStaffRole, roleHasAbility, staffAccessFields } from "./lib/sta
 import { ensureDiscoverSchema } from "./lib/ensure-discover-schema";
 import { ensureHomeInsightSchema } from "./lib/ensure-home-insight-schema";
 import { ensureHomeWorkspaceSchema } from "./lib/ensure-home-workspace-schema";
+import { ensureNetworkWelcomeSchema } from "./lib/ensure-network-welcome-schema";
 import { ensurePushCampaignSchema } from "./lib/ensure-push-campaign-schema";
 import { recordPushCampaignOpen, runDuePushCampaigns } from "./lib/push-campaigns";
 import { applyPlatformAdminAllowlist } from "./lib/platform-admin-allowlist";
@@ -243,7 +245,12 @@ const startupSchemaReady = Promise.all([
           console.error("[startup] ensureHomeWorkspaceSchema failed:", error);
         }),
       )
-      .then(() => applyPlatformAdminAllowlist(prisma)),
+      .then(() => applyPlatformAdminAllowlist(prisma))
+      .then(() =>
+        ensureNetworkWelcomeSchema(prisma).catch((error) => {
+          console.error("[startup] ensureNetworkWelcomeSchema failed:", error);
+        }),
+      )
   ),
   ensureGetStartedSchema(prisma),
   // Admin push campaigns and the notifProductUpdates column read by every push send.
@@ -2805,6 +2812,7 @@ app.route("/api/admin/home-insights", adminHomeInsightsRouter);
 app.route("/api/admin/home-workspace", adminHomeWorkspaceRouter);
 app.route("/api/admin/feed-posts", adminFeedPostsRouter);
 app.route("/api/admin/notifications", adminNotificationsRouter);
+app.route("/api/admin/featured-content", adminFeaturedContentRouter);
 app.route("/api/admin/pricing", adminPricingRouter);
 app.route("/api/public/plans", publicPlansRouter);
 app.route("/api/discover", discoverRouter);

@@ -150,6 +150,9 @@ model User {
   discoverArticlesLastPublished     DiscoverArticle[]               @relation("DiscoverArticleLastPublishedBy")
   homeInsightCardsUpdated           HomeInsightCard[]               @relation("HomeInsightCardUpdatedBy")
   homeWorkspaceCardsUpdated         HomeWorkspaceCard[]             @relation("HomeWorkspaceCardUpdatedBy")
+  networkWelcomeConfigsUpdated      NetworkWelcomeConfig[]          @relation("NetworkWelcomeConfigUpdatedBy")
+  networkWelcomeUserState           NetworkWelcomeUserState?
+  networkWelcomeEvents              NetworkWelcomeEvent[]
 }
 
 /**
@@ -2830,4 +2833,63 @@ model HomeWorkspaceSettings {
   epochAt      DateTime @default(now())
   updatedAt    DateTime @updatedAt
   updatedById  String?
+}
+
+/// Featured Content — Network Welcome Post (singleton; not duplicated per user).
+model NetworkWelcomeConfig {
+  id                    String    @id @default("default")
+  enabled               Boolean   @default(false)
+  /// draft | published
+  status                String    @default("draft")
+  headline              String    @default("Welcome to Alenio!")
+  body                  String    @default("")
+  mediaUrl              String?
+  /// image | video
+  mediaKind             String?
+  mediaAlt              String?
+  /// [{ id, label, destinationType, destinationValue? }]
+  actions               Json      @default("[]")
+  /// natural | empty_only | pinned
+  displayBehavior       String    @default("natural")
+  /// 24h | 7d | 14d | 30d | none
+  visibilityDuration    String    @default("7d")
+  dismissible           Boolean   @default(true)
+  /// Working draft while editing; publish copies into live fields.
+  draftPayload          Json?
+  publishedAt           DateTime?
+  publishedRevision     Int       @default(0)
+  impressionCount       Int       @default(0)
+  uniqueImpressionCount Int       @default(0)
+  actionClickCount      Int       @default(0)
+  dismissCount          Int       @default(0)
+  updatedById           String?
+  updatedBy             User?     @relation("NetworkWelcomeConfigUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+}
+
+/// Per-user placement / dismissal for the Network Welcome Post.
+model NetworkWelcomeUserState {
+  userId      String    @id
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Stable feed sort time — set once on first eligibility; edits do not reset.
+  placementAt DateTime  @default(now())
+  dismissedAt DateTime?
+  impressedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+/// Engagement events for Content Manager analytics (no fabricated social metrics).
+model NetworkWelcomeEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// impression | action_click | dismiss
+  type      String
+  actionId  String?
+  createdAt DateTime @default(now())
+
+  @@index([type, createdAt])
+  @@index([userId, type])
 }

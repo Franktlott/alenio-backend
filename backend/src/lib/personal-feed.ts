@@ -8,6 +8,11 @@ import {
   visibleNetworkAuthorCutoffs,
   type NetworkAuthorCutoff,
 } from "./network-updates-policy";
+import {
+  mergeWelcomeIntoFeedPage,
+  normalizeWelcomeDisplay,
+  resolveNetworkWelcomeForViewer,
+} from "./network-welcome";
 
 export const PERSONAL_FEED_TYPES = [
   "post",
@@ -310,7 +315,7 @@ export async function getPersonalFeedPage(
   const feedStart = new Date(
     Date.now() - PERSONAL_FEED_DAYS * 24 * 60 * 60 * 1000,
   );
-  const [memberships, authorCutoffs, blocks] = await Promise.all([
+  const [memberships, authorCutoffs, blocks, viewer] = await Promise.all([
     db.teamMember.findMany({
       where: { userId: viewerId },
       select: { teamId: true },
@@ -319,6 +324,10 @@ export async function getPersonalFeedPage(
     db.userBlock.findMany({
       where: { OR: [{ blockerId: viewerId }, { blockedId: viewerId }] },
       select: { blockerId: true, blockedId: true },
+    }),
+    db.user.findUnique({
+      where: { id: viewerId },
+      select: { id: true, createdAt: true },
     }),
   ]);
   // Membership only gates Alenio platform posts — workspace activity stays
@@ -338,6 +347,7 @@ export async function getPersonalFeedPage(
   const cursorDate = options.cursor
     ? new Date(options.cursor.createdAt)
     : null;
+  const isFirstPage = !options.cursor;
 
   const cursorBoundary =
     cursorDate && options.cursor
@@ -362,31 +372,66 @@ export async function getPersonalFeedPage(
     ],
   };
 
-  const activities = await db.teamActivity.findMany({
-    where: {
-      createdAt: { gte: feedStart },
-      AND: [
-        {
-          OR: [
-            networkAudienceVisibilityWhere(networkVisibility),
-            publicAudienceVisibilityWhere(viewerId, blockedAuthorIds),
-            alenioAudienceVisibilityWhere(hasWorkspaceMembership),
-          ],
-        },
-        ...(Object.keys(cursorBoundary).length ? [cursorBoundary] : []),
-      ],
-    },
-    include: personalFeedActivityInclude,
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: options.limit + 1,
-  });
+  const feedAudienceWhere = {
+    OR: [
+      networkAudienceVisibilityWhere(networkVisibility),
+      publicAudienceVisibilityWhere(viewerId, blockedAuthorIds),
+      alenioAudienceVisibilityWhere(hasWorkspaceMembership),
+    ],
+  };
+
+  const [activities, genuineFeedCount] = await Promise.all([
+    db.teamActivity.findMany({
+      where: {
+        createdAt: { gte: feedStart },
+        AND: [
+          feedAudienceWhere,
+          ...(Object.keys(cursorBoundary).length ? [cursorBoundary] : []),
+        ],
+      },
+      include: personalFeedActivityInclude,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: options.limit + 1,
+    }),
+    isFirstPage
+      ? db.teamActivity.count({
+          where: {
+            createdAt: { gte: feedStart },
+            AND: [feedAudienceWhere],
+          },
+        })
+      : Promise.resolve(0),
+  ]);
 
   const hasMore = activities.length > options.limit;
   const page = activities.slice(0, options.limit);
   const last = page.at(-1);
+  const items = page.map((activity) =>
+    serializePersonalFeedItem(activity, viewerId),
+  );
+
+  let welcome = null;
+  if (isFirstPage && viewer) {
+    welcome = await resolveNetworkWelcomeForViewer(db, viewer, {
+      genuineFeedCount,
+    });
+  }
+
+  const displayBehavior = welcome
+    ? normalizeWelcomeDisplay(
+        typeof welcome.metadata?.displayBehavior === "string"
+          ? welcome.metadata.displayBehavior
+          : null,
+      )
+    : null;
 
   return {
-    items: page.map((activity) => serializePersonalFeedItem(activity, viewerId)),
+    items: mergeWelcomeIntoFeedPage({
+      items,
+      welcome,
+      isFirstPage,
+      displayBehavior,
+    }),
     nextCursor:
       hasMore && last
         ? encodePersonalFeedCursor({

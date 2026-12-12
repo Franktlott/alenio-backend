@@ -85,17 +85,22 @@ export function auditStaffChanges(
     | "seneca"
     | "home_insight"
     | "home_workspace"
-    | "feed_post",
+    | "feed_post"
+    | "featured",
   describe: (method: string, path: string) => { action: string; summary: string; targetId?: string | null },
 ) {
   return createMiddleware(async (c, next) => {
     await next();
     const method = c.req.method.toUpperCase();
     if (method === "GET" || method === "HEAD" || c.res.status >= 400) return;
-    const actor = await resolveStaffActor(c as StaffContext);
-    if (!actor) return;
-    const { recordStaffAction } = await import("../lib/staff-audit");
-    const entry = describe(method, new URL(c.req.url).pathname);
-    await recordStaffAction({ ...entry, targetType, actorId: actor.id, actorEmail: actor.email });
+    try {
+      const actor = await resolveStaffActor(c as StaffContext);
+      if (!actor) return;
+      const { recordStaffAction } = await import("../lib/staff-audit");
+      const entry = describe(method, new URL(c.req.url).pathname);
+      await recordStaffAction({ ...entry, targetType, actorId: actor.id, actorEmail: actor.email });
+    } catch (err) {
+      console.error("[staff-audit] middleware failed after successful change:", err);
+    }
   });
 }
