@@ -16,6 +16,9 @@ import type {
 import { WorkspaceOverviewHero } from "./WorkspaceOverviewHero";
 import { WorkspaceOverviewAgenda, type WorkspaceOverviewAgendaProps } from "./WorkspaceOverviewAgenda";
 import { WorkspaceOverviewOperations } from "./WorkspaceOverviewOperations";
+import { useFormsSettings } from "@/lib/use-forms-settings";
+import type { OperationsToolActivation } from "@/lib/workspace-overview-operations";
+import { router } from "expo-router";
 import { WorkspaceOverviewStarsLeaderboard } from "./WorkspaceOverviewStarsLeaderboard";
 import { overviewChrome, WS } from "./workspace-ui";
 import { workspaceColors } from "./workspace-colors";
@@ -23,6 +26,8 @@ import { workspaceColors } from "./workspace-colors";
 type Props = {
   workspaceName: string;
   teamId?: string | null;
+  /** Owners / leaders can open Manage Tools. */
+  canManageTools?: boolean;
   /** Stars roster is leader-only. */
   showStars?: boolean;
   coverImage?: string | null;
@@ -40,6 +45,9 @@ type Props = {
   agenda?: Omit<WorkspaceOverviewAgendaProps, "fill">;
 };
 
+const FORMS_ACTIVE: readonly OperationsToolActivation[] = [{ id: "forms", active: true }];
+const NO_TOOLS: readonly OperationsToolActivation[] = [];
+
 /**
  * Overview shell — being rebuilt card by card. The hero is first; the rest of
  * the page follows. Props stay shared so member + leader callers don't change.
@@ -51,6 +59,7 @@ export function WorkspaceOverviewPage(props: Props) {
 export function OverviewShell({
   workspaceName,
   teamId,
+  canManageTools = false,
   showStars = false,
   coverImage,
   memberCount,
@@ -99,7 +108,20 @@ export function OverviewShell({
       onOpenSettings={onOpenSettings}
     />
   );
-  const operationsCard = <WorkspaceOverviewOperations wide={adaptive.isSplit} />;
+  const { settings } = useFormsSettings(teamId);
+  const operationsCard = (
+    <WorkspaceOverviewOperations
+      wide={adaptive.isSplit}
+      activations={settings.data?.enabled ? FORMS_ACTIVE : NO_TOOLS}
+      canManageTools={canManageTools && Boolean(teamId)}
+      onManageTools={() => {
+        if (teamId) router.push({ pathname: "/manage-tools", params: { teamId } });
+      }}
+      onOpenTool={(tool) => {
+        if (teamId && tool === "forms") router.push({ pathname: "/workspace-forms", params: { teamId } });
+      }}
+    />
+  );
   const starsCard = (
     <WorkspaceOverviewStarsLeaderboard teamId={teamId} enabled={showStars} />
   );

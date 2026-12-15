@@ -240,3 +240,21 @@ describe("Seneca retained conversation presentation", () => {
     ]);
   });
 });
+
+describe("Seneca checklist drafts in retained conversations", () => {
+  const proposal = {
+    title: "Opening procedures", description: "", showProgress: true,
+    items: [{ label: "Unlock the front door", instructions: "", required: true, evidence: "none" }],
+    definition: { title: "Opening procedures", description: "", sections: [{ id: "g", title: "", fields: [] }] },
+  };
+
+  test("restores a well-formed draft and ignores a malformed one", () => {
+    const message = (id: string, buildForm: unknown): SenecaConversationMessage => ({
+      ...baseMessage, id, order: 1, role: "assistant", text: "Here's a draft checklist.",
+      metadata: { kind: "ask", buildForm },
+    });
+    expect(mapSenecaConversationMessages([message("ok", proposal)])[0]?.buildFormProposal).toEqual(proposal);
+    expect(mapSenecaConversationMessages([message("bad", { ...proposal, items: [] })])[0]?.buildFormProposal).toBeUndefined();
+    expect(mapSenecaConversationMessages([message("none", null)])[0]?.buildFormProposal).toBeUndefined();
+  });
+});

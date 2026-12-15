@@ -51,6 +51,12 @@ model User {
   profileBio                        String?
   /** Wide cover shown behind the profile name. Null uses the default mountain. */
   profileHeaderImage                String?
+  /**
+   * 0–1 hotspot inside the saved header so mobile/web cover crops keep the same subject.
+   * Null means center (0.5, 0.5).
+   */
+  profileHeaderFocusX               Float?
+  profileHeaderFocusY               Float?
   profilePhotos                     UserProfilePhoto[]
   /**
    * Sticky, account-level completion marker for the five-step mobile onboarding checklist.
@@ -552,6 +558,11 @@ model Team {
    * Nullable for additive rollout; runtime resolution supplies member/UTC fallbacks.
    */
   timezone              String?
+  /**
+   * First weekday for workspace calendars and Operations Agenda.
+   * 0 = Sunday, 1 = Monday. Null resolves to Sunday for existing workspaces.
+   */
+  weekStartsOn          Int?
   inviteCode            String                             @unique
   /**
    * Optional parent company for SSO / multi-workspace orgs. Null = standalone workspace.
@@ -561,11 +572,6 @@ model Team {
   updatedAt             DateTime                           @updatedAt
   organization          Organization?                      @relation("OrgWorkspaces", fields: [organizationId], references: [id], onDelete: SetNull)
   orgDefaultFor         Organization?                      @relation("OrgDefaultTeam")
-  /**
-   * First weekday for workspace calendars and Operations Agenda.
-   * 0 = Sunday, 1 = Monday. Null resolves to Sunday for existing workspaces.
-   */
-  weekStartsOn          Int?
   members               TeamMember[]
   tasks                 Task[]
   messages              Message[]
@@ -605,6 +611,9 @@ model Team {
   walkRuns              WalkRun[]
   walkLibraryItems      WalkLibraryItem[]
   walkOccurrences       WalkOccurrence[]
+  formsSettings         FormSettings?
+  forms                 WorkspaceForm[]
+  formAssets            FormAsset[]
   moduleAssignmentTeams OrganizationModuleAssignmentTeam[]
   conversations         Conversation[]
   workspaceModules      WorkspaceModule[]
@@ -618,6 +627,193 @@ model Team {
   senecaConversations   SenecaConversation[]
 
   @@index([organizationId])
+}
+
+model FormSettings {
+  teamId  String  @id
+  enabled Boolean @default(false)
+  team    Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+}
+
+model WorkspaceForm {
+  id         String        @id @default(cuid())
+  teamId     String
+  revision   Int           @default(1)
+  definition Json
+  // FORM or CHECKLIST, derived from definition.kind on every write.
+  kind       String        @default("FORM")
+  archivedAt DateTime?
+  updatedAt  DateTime      @updatedAt
+  team        Team             @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  versions    FormVersion[]
+  schedule    FormSchedule?
+  occurrences FormOccurrence[]
+
+  @@unique([teamId, id])
+  @@index([teamId, updatedAt])
+  @@index([teamId, kind])
+}
+
+model FormVersion {
+  id          String         @id @default(cuid())
+  teamId      String
+  formId      String
+  version     Int
+  definition  Json
+  kind        String         @default("FORM")
+  publishedAt DateTime       @default(now())
+  form        WorkspaceForm  @relation(fields: [teamId, formId], references: [teamId, id], onDelete: Cascade)
+  responses   FormResponse[]
+  progress    FormProgress[]
+
+  @@unique([teamId, formId, id])
+  @@unique([teamId, formId, version])
+}
+
+model FormResponse {
+  id              String              @id @default(cuid())
+  teamId          String
+  formId          String
+  versionId       String
+  // Keep historical submissions even if the user is removed.
+  submitterId     String
+  submittedByName String?
+  clientId        String
+  answers         Json
+  submittedAt     DateTime            @default(now())
+  // Set when the response completes a scheduled occurrence (one response per occurrence).
+  occurrenceId    String?             @unique
+  version         FormVersion         @relation(fields: [teamId, formId, versionId], references: [teamId, formId, id], onDelete: Cascade)
+  assets          FormResponseAsset[]
+  followUps       FormFollowUp[]
+
+  @@unique([teamId, id])
+  @@unique([teamId, formId, submitterId, clientId])
+  @@index([teamId, formId, submittedAt])
+  @@index([teamId, formId, versionId])
+}
+
+// Corrective Task created for a checklist item that was left incomplete (one per response + item).
+// taskId is a soft reference, so deleting the Task never changes form history.
+model FormFollowUp {
+  id         String       @id @default(cuid())
+  teamId     String
+  formId     String
+  responseId String
+  fieldId    String
+  taskId     String       @unique
+  createdAt  DateTime     @default(now())
+  response   FormResponse @relation(fields: [teamId, responseId], references: [teamId, id], onDelete: Cascade)
+
+  @@unique([responseId, fieldId])
+  @@index([teamId, formId, createdAt])
+}
+
+// One autosaved, unfinished answer set per member, form and scope ("" = on demand).
+model FormProgress {
+  id        String      @id @default(cuid())
+  teamId    String
+  formId    String
+  versionId String
+  userId    String
+  scope     String      @default("")
+  answers   Json
+  updatedAt DateTime    @updatedAt
+  version   FormVersion @relation(fields: [teamId, formId, versionId], references: [teamId, formId, id], onDelete: Cascade)
+
+  @@unique([teamId, formId, userId, scope])
+  @@index([teamId, userId])
+}
+
+// One recurrence rule per form. recurrence: ON_DEMAND | ONCE | DAILY | WEEKLY | MONTHLY.
+// completionMode: SHARED (one completion satisfies everyone) | INDIVIDUAL (each assignee completes their own).
+model FormSchedule {
+  id             String               @id @default(cuid())
+  teamId         String
+  formId         String
+  timezone       String
+  recurrence     String               @default("ON_DEMAND")
+  daysOfWeek     Json?
+  dayOfMonth     Int?
+  effectiveFrom  DateTime             @default(now())
+  effectiveTo    DateTime?
+  assignScope    String               @default("WORKSPACE")
+  assignRole     String?
+  assignUserIds  Json?
+  completionMode String               @default("SHARED")
+  isActive       Boolean              @default(true)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  form           WorkspaceForm        @relation(fields: [teamId, formId], references: [teamId, id], onDelete: Cascade)
+  windows        FormScheduleWindow[]
+  occurrences    FormOccurrence[]
+
+  @@unique([teamId, formId])
+  @@index([isActive, recurrence])
+}
+
+model FormScheduleWindow {
+  id           String       @id @default(cuid())
+  scheduleId   String
+  // Minutes from local midnight (0-1439).
+  startMinutes Int
+  dueMinutes   Int
+  graceMinutes Int          @default(0)
+  sortOrder    Int          @default(0)
+  schedule     FormSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@index([scheduleId])
+}
+
+// status: UPCOMING | AVAILABLE | COMPLETED | COMPLETED_LATE | MISSED | CANCELLED.
+// assigneeUserId is "" for shared occurrences and the member's id for individual ones.
+model FormOccurrence {
+  id                String        @id @default(cuid())
+  teamId            String
+  formId            String
+  scheduleId        String
+  scheduleWindowId  String?
+  windowStart       DateTime
+  dueAt             DateTime
+  graceEndsAt       DateTime
+  status            String        @default("UPCOMING")
+  assigneeUserId    String        @default("")
+  completedByUserId String?
+  completedAt       DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  schedule          FormSchedule  @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  form              WorkspaceForm @relation(fields: [teamId, formId], references: [teamId, id], onDelete: Cascade)
+
+  @@unique([scheduleId, windowStart, assigneeUserId])
+  @@index([teamId, windowStart])
+  @@index([teamId, status, dueAt])
+  @@index([teamId, formId, windowStart])
+}
+
+model FormAsset {
+  id         String              @id @default(cuid())
+  teamId     String
+  uploaderId String
+  name       String
+  mimeType   String
+  bytes      Bytes
+  team       Team                @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  responses  FormResponseAsset[]
+
+  @@unique([teamId, id])
+}
+
+model FormResponseAsset {
+  teamId     String
+  responseId String
+  fieldId    String
+  assetId    String
+  response   FormResponse @relation(fields: [teamId, responseId], references: [teamId, id], onDelete: Cascade)
+  asset      FormAsset    @relation(fields: [teamId, assetId], references: [teamId, id], onDelete: Cascade)
+
+  @@id([responseId, fieldId])
+  @@index([teamId, assetId])
 }
 
 model TeamHealthSnapshot {

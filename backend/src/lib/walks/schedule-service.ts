@@ -1,16 +1,17 @@
 import type { Prisma } from "@prisma/client";
-import { Temporal } from "@js-temporal/polyfill";
 import { prisma } from "../../prisma";
 import { filterOccurrencesForViewer } from "./assign-filter";
 import { getWorkspaceTimeZone } from "../workspace-timezone";
 import { isValidTimeZone } from "../timezone";
+import { DAY_MINUTES, localDateParts, startOfZonedDay, zonedLocalToUtc } from "../zoned-time";
+
+// Re-exported for existing callers and tests; the implementation is shared with Forms scheduling.
+export { zonedLocalToUtc };
 
 function parseDays(raw: unknown): number[] | null {
   if (!Array.isArray(raw)) return null;
   return raw.filter((d): d is number => typeof d === "number" && d >= 0 && d <= 6);
 }
-
-const DAY_MINUTES = 24 * 60;
 
 /** Reject overlapping completion windows (open → due + grace). Adjacent endpoints are allowed. */
 function validateWindowsDoNotOverlap(
@@ -36,69 +37,6 @@ function validateWindowsDoNotOverlap(
     }
   }
   return null;
-}
-
-function localDateParts(date: Date, timeZone: string) {
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  const parts = Object.fromEntries(fmt.formatToParts(date).map((p) => [p.type, p.value]));
-  const weekdayMap: Record<string, number> = {
-    Sun: 0,
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6,
-  };
-  return {
-    year: Number(parts.year),
-    month: Number(parts.month),
-    day: Number(parts.day),
-    weekday: weekdayMap[parts.weekday ?? "Sun"] ?? 0,
-  };
-}
-
-/** Local calendar day (in `timeZone`) at 00:00 as a UTC Date. */
-function startOfZonedDay(date: Date, timeZone: string): Date {
-  const parts = localDateParts(date, timeZone);
-  return zonedLocalToUtc(parts.year, parts.month, parts.day, 0, timeZone);
-}
-
-/**
- * Convert wall time using Temporal's compatible policy: skipped times move
- * forward and repeated times use the earlier occurrence.
- */
-export function zonedLocalToUtc(
-  year: number,
-  month: number,
-  day: number,
-  minutes: number,
-  timeZone: string,
-): Date {
-  const dayOffset = Math.floor(minutes / DAY_MINUTES);
-  const minuteOfDay =
-    ((minutes % DAY_MINUTES) + DAY_MINUTES) % DAY_MINUTES;
-  const localDate = Temporal.PlainDate.from({
-    year,
-    month,
-    day,
-  }).add({ days: dayOffset });
-  const zoned = localDate
-    .toPlainDateTime({
-      hour: Math.floor(minuteOfDay / 60),
-      minute: minuteOfDay % 60,
-    })
-    .toZonedDateTime(timeZone, { disambiguation: "compatible" });
-  return new Date(zoned.epochMilliseconds);
 }
 
 /** Pure helper for INTERVAL materialization (unit-tested). */

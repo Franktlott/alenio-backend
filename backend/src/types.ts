@@ -1,3 +1,10 @@
+export { FORM_FIELD_TYPES } from "./lib/forms/contracts";
+export type {
+  FormAnswer, FormAnswers, FormAssetRef, FormAssetUpload, FormDefinition, FormDeletion, FormDraft,
+  FormField, FormFieldType, FormLibrary, FormPublished, FormResponse, FormSection,
+  FormSettings, FormSubmission,
+} from "./lib/forms/contracts";
+
 export type TeamHealthHistoryPoint = {
   date: string;
   teamHealthPct: number;
@@ -324,6 +331,15 @@ export type SenecaAskCreateTask = {
   priority: "low" | "medium" | "high";
 };
 
+export type SenecaAskBuildForm = {
+  title: string;
+  description: string;
+  showProgress: boolean;
+  items: Array<{ label: string; instructions: string; required: boolean; evidence: "none" | "note" | "photo" }>;
+  /** A normal form definition. The app saves it as a draft after the manager confirms. */
+  definition: import("./lib/forms/contracts").FormDefinition;
+};
+
 export type SenecaAskResponse = {
   data: {
     available: boolean;
@@ -337,6 +353,7 @@ export type SenecaAskResponse = {
     planOneOnOne: SenecaAskPlanOneOnOne | null;
     cancelOneOnOne: SenecaAskCancelOneOnOne | null;
     createTask: SenecaAskCreateTask | null;
+    buildForm: SenecaAskBuildForm | null;
     conversationId?: string;
     resolvedContext?:
       | { type: "personal"; name: "Personal" }
@@ -641,6 +658,15 @@ export type StockPhotoSearchResponse = {
 export type EndVideoMeetingResponse = {
   ended: true;
   roomId: string;
+};
+
+export type CalendarVideoCallPushData = {
+  teamId: string;
+  type: "video_call";
+  roomId: string;
+  roomName: string;
+  /** Present only for scheduled check-ins. */
+  callKind?: "check_in";
 };
 
 export type VideoCheckInContextResponse = {

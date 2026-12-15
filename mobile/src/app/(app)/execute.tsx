@@ -117,7 +117,10 @@ import { uploadFile } from "@/lib/upload";
 import { NoWorkspaceTabState } from "@/components/people/NoWorkspaceTabState";
 import { isFeedbackTaskDescription } from "@/lib/one-on-one-feedback";
 import { invalidateTaskCaches } from "@/lib/invalidate-task-caches";
-import { fetchOperationsAgendaTasks } from "@/lib/operations-agenda-api";
+import { fetchOperationsAgendaOccurrences, fetchOperationsAgendaTasks } from "@/lib/operations-agenda-api";
+import type { FormOccurrence } from "@/lib/forms";
+import { useFormsSettings } from "@/lib/use-forms-settings";
+import { isNotOpenYet } from "@/lib/form-schedule";
 import { operationsWeekStart } from "@/lib/workspace-overview-agenda";
 import { resolveWorkspaceWeekStartsOn } from "@/lib/workspace-week-start";
 import { hasWorkspaceTaskAccess } from "@/lib/plan-access-copy";
@@ -607,6 +610,7 @@ export default function TasksScreen() {
   );
 
   const [refreshing, setRefreshing] = useState(false);
+  const [membersRefreshing, setMembersRefreshing] = useState(false);
 
   // Auto-open event modal when navigated from another tab
   useEffect(() => {
@@ -836,6 +840,16 @@ export default function TasksScreen() {
     queryFn: ({ signal }) => fetchOperationsAgendaTasks(activeTeamId!, operationsSunday, signal),
     enabled: operationsAgendaEnabled,
     refetchInterval: operationsAgendaEnabled && isScreenFocused ? 30_000 : false,
+  });
+
+  // Scheduled forms and checklists share the Agenda but stay separate from Task rows.
+  const operationsFormsSettings = useFormsSettings(activeTeamId);
+  const operationsFormsEnabled = operationsAgendaEnabled && operationsFormsSettings.settings.data?.enabled === true;
+  const operationsOccurrences = useQuery({
+    queryKey: ["forms", activeTeamId, "occurrences", operationsWeekKey],
+    queryFn: () => fetchOperationsAgendaOccurrences(activeTeamId!, operationsSunday),
+    enabled: operationsFormsEnabled,
+    refetchInterval: operationsFormsEnabled && isScreenFocused ? 30_000 : false,
   });
 
   const {
@@ -3061,8 +3075,32 @@ export default function TasksScreen() {
       backgroundColor: membersTheme.surface,
     },
   ];
+  const onRefreshMembers = async () => {
+    if (!activeTeamId) return;
+    setMembersRefreshing(true);
+    try {
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["team", activeTeamId] }),
+        queryClient.refetchQueries({ queryKey: ["member-stats", activeTeamId] }),
+        queryClient.refetchQueries({ queryKey: ["calendar-events", activeTeamId] }),
+        queryClient.refetchQueries({ queryKey: ["team-invites", activeTeamId] }),
+      ]);
+    } catch {
+      // Keep showing the last roster if the refresh fails.
+    } finally {
+      setMembersRefreshing(false);
+    }
+  };
   const membersRoster = (
     <TeamDevelopmentCard
+      refreshControl={
+        <RefreshControl
+          refreshing={membersRefreshing}
+          onRefresh={() => void onRefreshMembers()}
+          tintColor={membersTheme.accent}
+          colors={[membersTheme.accent]}
+        />
+      }
       members={teamMembers}
       currentUserId={currentUserId}
       calendarEvents={developmentUpcomingCheckIns}
@@ -3162,6 +3200,17 @@ export default function TasksScreen() {
               : ("ready" as const),
           weekStartsOn: workspaceWeekStartsOn,
           onOpenTask: openTaskDetails,
+          formOccurrences: operationsFormsEnabled ? operationsOccurrences.data : undefined,
+          onOpenOccurrence: (occurrence: FormOccurrence) => {
+            router.push({
+              pathname: "/workspace-forms",
+              params: {
+                teamId: activeTeamId, view: "fill", id: occurrence.formId, occurrenceId: occurrence.id,
+                // Computed at tap time so an item that has opened since the agenda loaded opens normally.
+                ...(isNotOpenYet(occurrence.windowStart) ? { opensAt: occurrence.windowStart } : {}),
+              },
+            });
+          },
           onWeekChange: onOperationsAgendaWeekChange,
           refreshControl: (
             <RefreshControl
@@ -3169,7 +3218,10 @@ export default function TasksScreen() {
               onRefresh={async () => {
                 setAgendaRefreshing(true);
                 try {
-                  await operationsTasks.refetch({ cancelRefetch: false });
+                  await Promise.all([
+                    operationsTasks.refetch({ cancelRefetch: false }),
+                    operationsFormsEnabled ? operationsOccurrences.refetch({ cancelRefetch: false }) : undefined,
+                  ]);
                 } finally {
                   setAgendaRefreshing(false);
                 }
@@ -4188,7 +4240,7 @@ export default function TasksScreen() {
                         backgroundColor: "#F8F9FC",
                         borderRadius: 16,
                         borderWidth: 1,
-                        borderColor: "#E4E8F0",
+                        borderColor: workspaceColors.light.border,
                         padding: 16,
                         alignItems: "center",
                         gap: 10,
@@ -4431,7 +4483,7 @@ export default function TasksScreen() {
                               ),
                             );
                           }}
-                          trackColor={{ false: "#E2E8F0", true: "#4361EE" }}
+                          trackColor={{ false: "#E2E8F0", true: workspaceColors.light.accent }}
                           thumbColor="white"
                           testID="event-video-toggle"
                         />
@@ -5011,7 +5063,7 @@ export default function TasksScreen() {
                           <Text
                             style={{
                               fontSize: 13,
-                              color: "#4361EE",
+                              color: workspaceColors.light.accent,
                               fontWeight: "700",
                             }}
                           >
@@ -5020,7 +5072,7 @@ export default function TasksScreen() {
                               : "Select all"}
                           </Text>
                           {allMeetingAssigneesSelected ? (
-                            <Check size={16} color="#4361EE" />
+                            <Check size={16} color={workspaceColors.light.accent} />
                           ) : null}
                         </TouchableOpacity>
                       ) : null}
@@ -5111,8 +5163,8 @@ export default function TasksScreen() {
                                     user={member.user}
                                     size={32}
                                     radius={16}
-                                    backgroundColor="#EEF2FF"
-                                    textColor="#4361EE"
+                                    backgroundColor={workspaceColors.light.soft}
+                                    textColor={workspaceColors.light.accent}
                                     fontSize={12}
                                   />
                                   <Text
@@ -5128,7 +5180,7 @@ export default function TasksScreen() {
                                   </Text>
                                 </View>
                                 {selected ? (
-                                  <Check size={16} color="#4361EE" />
+                                  <Check size={16} color={workspaceColors.light.accent} />
                                 ) : (
                                   <View style={{ width: 16, height: 16 }} />
                                 )}
@@ -5144,7 +5196,7 @@ export default function TasksScreen() {
                         style={{
                           marginHorizontal: 20,
                           marginTop: 8,
-                          backgroundColor: "#4361EE",
+                          backgroundColor: workspaceColors.light.accent,
                           borderRadius: 14,
                           paddingVertical: 14,
                           alignItems: "center",
@@ -5249,6 +5301,8 @@ export default function TasksScreen() {
                       <View style={{ gap: 8 }}>
                         <AlenioSheetOption
                           icon={<ImagePlus size={16} color="white" />}
+                          iconColor={workspaceColors.light.accent}
+                          tint="slate"
                           title="Photo library"
                           subtitle="Choose an existing photo"
                           onPress={() => {
@@ -5258,7 +5312,7 @@ export default function TasksScreen() {
                         />
                         <AlenioSheetOption
                           icon={<Camera size={16} color="white" />}
-                          iconColor="#4361EE"
+                          iconColor={workspaceColors.light.accent}
                           tint="slate"
                           title="Camera"
                           subtitle="Take a new photo"
@@ -5415,7 +5469,7 @@ export default function TasksScreen() {
                               borderBottomColor: "#F1F5F9",
                               backgroundColor:
                                 meetingDurationMinutes === minutes
-                                  ? "#EEF2FF"
+                                  ? workspaceColors.light.soft
                                   : "transparent",
                               borderRadius:
                                 meetingDurationMinutes === minutes ? 10 : 0,
@@ -5432,14 +5486,14 @@ export default function TasksScreen() {
                                     : "500",
                                 color:
                                   meetingDurationMinutes === minutes
-                                    ? "#4361EE"
+                                    ? workspaceColors.light.accent
                                     : "#0F172A",
                               }}
                             >
                               {formatVideoMeetingDuration(minutes)}
                             </Text>
                             {meetingDurationMinutes === minutes ? (
-                              <Check size={16} color="#4361EE" />
+                              <Check size={16} color={workspaceColors.light.accent} />
                             ) : null}
                           </TouchableOpacity>
                         ))}
@@ -5526,7 +5580,7 @@ export default function TasksScreen() {
               workspaceName={activeTeamName}
               agenda={overviewAgenda}
               teamId={activeTeamId}
-              showStars={isOwnerOrLeader}
+              showStars
               coverImage={activeTeam?.coverImage}
               memberCount={teamMembers.length || undefined}
               onOpenMembers={openOverviewDevelopment}
@@ -5544,7 +5598,8 @@ export default function TasksScreen() {
               workspaceName={activeTeamName}
               agenda={overviewAgenda}
               teamId={activeTeamId}
-              showStars={isOwnerOrLeader}
+              canManageTools={isOwnerOrLeader}
+              showStars
               coverImage={activeTeam?.coverImage}
               memberCount={teamMembers.length || undefined}
               onOpenMembers={openOverviewDevelopment}
@@ -6335,7 +6390,7 @@ const eventFormStyles = StyleSheet.create({
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F4F6FB",
+    backgroundColor: workspaceColors.light.neutral,
   },
   scroll: {
     paddingHorizontal: 16,
@@ -6355,7 +6410,7 @@ const eventFormStyles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 14,
-    backgroundColor: "#F4F6FB",
+    backgroundColor: workspaceColors.light.neutral,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -6390,7 +6445,7 @@ const eventFormStyles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 15,
     color: "#0F172A",
-    backgroundColor: "#F4F6FB",
+    backgroundColor: workspaceColors.light.neutral,
     marginBottom: 10,
   },
   textarea: {
@@ -6403,7 +6458,7 @@ const eventFormStyles = StyleSheet.create({
     color: "#64748B",
   },
   tile: {
-    backgroundColor: "#F4F6FB",
+    backgroundColor: workspaceColors.light.neutral,
     borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 8,
@@ -6413,7 +6468,7 @@ const eventFormStyles = StyleSheet.create({
     marginBottom: 8,
   },
   tileOpen: {
-    backgroundColor: "#EEF2FF",
+    backgroundColor: workspaceColors.light.soft,
   },
   tileRow: {
     flexDirection: "row",
@@ -6430,7 +6485,7 @@ const eventFormStyles = StyleSheet.create({
     color: "#0F172A",
   },
   videoRow: {
-    backgroundColor: "#F4F6FB",
+    backgroundColor: workspaceColors.light.neutral,
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -6441,7 +6496,7 @@ const eventFormStyles = StyleSheet.create({
     minHeight: 52,
   },
   settingsCard: {
-    backgroundColor: "#F4F6FB",
+    backgroundColor: workspaceColors.light.neutral,
     borderRadius: 16,
     marginBottom: 16,
     overflow: "hidden",
@@ -6456,7 +6511,7 @@ const eventFormStyles = StyleSheet.create({
   },
   settingsDivider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: "#E4E8F0",
+    backgroundColor: workspaceColors.light.border,
     marginLeft: 44,
   },
   settingTitle: {
@@ -6481,7 +6536,7 @@ const eventFormStyles = StyleSheet.create({
     flexDirection: "row",
     padding: 3,
     borderRadius: 14,
-    backgroundColor: "#F4F6FB",
+    backgroundColor: workspaceColors.light.neutral,
   },
   segmentItem: {
     flex: 1,
@@ -6502,7 +6557,7 @@ const eventFormStyles = StyleSheet.create({
     color: "#0F172A",
   },
   pickerCard: {
-    backgroundColor: "#F4F6FB",
+    backgroundColor: workspaceColors.light.neutral,
     borderRadius: 16,
     marginBottom: 16,
     overflow: "hidden",
@@ -6527,10 +6582,10 @@ const eventFormStyles = StyleSheet.create({
   pickerDone: {
     fontSize: 15,
     fontWeight: "600",
-    color: "#4361EE",
+    color: workspaceColors.light.accent,
   },
   selectBtn: {
-    backgroundColor: "#F4F6FB",
+    backgroundColor: workspaceColors.light.neutral,
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 13,
@@ -6557,10 +6612,12 @@ const eventFormStyles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   primaryBtn: {
-    backgroundColor: "#4361EE",
-    borderRadius: 14,
-    paddingVertical: 13,
+    backgroundColor: workspaceColors.light.accent,
+    borderRadius: 12,
+    minHeight: 44,
+    paddingVertical: 12,
     alignItems: "center",
+    justifyContent: "center",
   },
   primaryBtnText: {
     color: "#FFFFFF",
@@ -6568,7 +6625,7 @@ const eventFormStyles = StyleSheet.create({
     fontWeight: "700",
   },
   secondaryBtn: {
-    backgroundColor: "#F4F6FB",
+    backgroundColor: workspaceColors.light.neutral,
     borderRadius: 14,
     paddingVertical: 13,
     alignItems: "center",

@@ -442,6 +442,7 @@ senecaUnifiedRouter.post(
             planOneOnOne: null,
             cancelOneOnOne: null,
             createTask: null,
+            buildForm: null,
             conversationId,
             clarify: {
               prompt: request.prompt,

@@ -56,6 +56,7 @@ import {
 import { ApiError } from "@/lib/api/api";
 import { SenecaPlanCheckInCard } from "./SenecaPlanCheckInCard";
 import { SenecaCancelCheckInCard } from "./SenecaCancelCheckInCard";
+import { SenecaBuildFormCard } from "./SenecaBuildFormCard";
 import { SenecaCreateTaskCard } from "./SenecaCreateTaskCard";
 import { SafeKeyboardAvoidingView } from "@/lib/safe-keyboard-controller";
 import { shareSenecaChat } from "@/lib/seneca-chat-share";
@@ -881,6 +882,7 @@ export function SenecaAssistantSheet({ open, onClose }: Props) {
             planProposal: res.planOneOnOne ?? null,
             cancelProposal: res.cancelOneOnOne ?? null,
             createTaskProposal: res.createTask ?? null,
+            buildFormProposal: res.buildForm ?? null,
             resolvedContext: res.resolvedContext ?? null,
             clarifyOptions: res.clarify?.options ?? null,
           };
@@ -1244,6 +1246,16 @@ export function SenecaAssistantSheet({ open, onClose }: Props) {
     setChatMessages((prev) =>
       prev.map((message) =>
         message.id === messageId ? { ...message, createTaskProposal: null } : message,
+      ),
+    );
+  };
+
+  const dismissBuildFormProposal = (messageId: string, summary?: string) => {
+    setChatMessages((prev) =>
+      prev.map((message) =>
+        message.id === messageId
+          ? { ...message, ...(summary ? { text: summary } : {}), buildFormProposal: null }
+          : message,
       ),
     );
   };
@@ -1752,6 +1764,14 @@ export function SenecaAssistantSheet({ open, onClose }: Props) {
                                   onPlanCheckInSaved(chatMessage.id, summary)
                                 }
                                 onDismiss={() => dismissPlanProposal(chatMessage.id)}
+                              />
+                            ) : null}
+                            {chatMessage.buildFormProposal ? (
+                              <SenecaBuildFormCard
+                                teamId={workspace.teamId}
+                                proposal={chatMessage.buildFormProposal}
+                                onCreated={(summary) => dismissBuildFormProposal(chatMessage.id, summary)}
+                                onDismiss={() => dismissBuildFormProposal(chatMessage.id)}
                               />
                             ) : null}
                             {chatMessage.createTaskProposal ? (

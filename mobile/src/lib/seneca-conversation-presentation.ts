@@ -3,6 +3,7 @@ import type {
   SenecaAttachment,
   SenecaConversationSummary,
   SenecaConversationMessage,
+  SenecaBuildFormProposal,
   SenecaCreateTaskProposal,
   SenecaGeneratedImage,
   SenecaPlanOneOnOneProposal,
@@ -17,6 +18,7 @@ export type SenecaPresentedMessage = {
   planProposal?: SenecaPlanOneOnOneProposal | null;
   cancelProposal?: SenecaCancelOneOnOneProposal | null;
   createTaskProposal?: SenecaCreateTaskProposal | null;
+  buildFormProposal?: SenecaBuildFormProposal | null;
   generatedImage?: SenecaGeneratedImage | null;
   attachment?: SenecaAttachment | null;
   resolvedContext?: SenecaResolvedContext | null;
@@ -85,6 +87,19 @@ function isTaskProposal(value: unknown): value is SenecaCreateTaskProposal {
     (value.priority === "low" ||
       value.priority === "medium" ||
       value.priority === "high")
+  );
+}
+
+function isBuildFormProposal(value: unknown): value is SenecaBuildFormProposal {
+  if (!isRecord(value) || !isRecord(value.definition)) return false;
+  return (
+    typeof value.title === "string" &&
+    typeof value.description === "string" &&
+    typeof value.showProgress === "boolean" &&
+    Array.isArray(value.items) &&
+    value.items.length > 0 &&
+    value.items.every((item) => isRecord(item) && typeof item.label === "string") &&
+    Array.isArray(value.definition.sections)
   );
 }
 
@@ -198,6 +213,9 @@ export function mapSenecaConversationMessages(
         }
         if (isTaskProposal(message.metadata.createTask)) {
           presented.createTaskProposal = message.metadata.createTask;
+        }
+        if (isBuildFormProposal(message.metadata.buildForm)) {
+          presented.buildFormProposal = message.metadata.buildForm;
         }
       }
 

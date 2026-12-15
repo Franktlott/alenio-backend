@@ -1,4 +1,5 @@
 import { api } from "@/lib/api/api";
+import type { FormDefinition } from "@/lib/forms";
 import type { TeamRole } from "@/lib/types";
 
 export type SenecaPersonalContext = {
@@ -80,6 +81,15 @@ export type SenecaCreateTaskProposal = {
   priority: "low" | "medium" | "high";
 };
 
+/** A checklist Seneca drafted. It becomes a draft form only after the manager confirms. */
+export type SenecaBuildFormProposal = {
+  title: string;
+  description: string;
+  showProgress: boolean;
+  items: { label: string; instructions: string; required: boolean; evidence: "none" | "note" | "photo" }[];
+  definition: FormDefinition;
+};
+
 export type SenecaResolvedContext =
   | { type: "personal"; name: "Personal" }
   | { type: "workspace"; workspaceId: string; name: string }
@@ -100,6 +110,7 @@ export type SenecaAskResponse = {
   planOneOnOne?: SenecaPlanOneOnOneProposal | null;
   cancelOneOnOne?: SenecaCancelOneOnOneProposal | null;
   createTask?: SenecaCreateTaskProposal | null;
+  buildForm?: SenecaBuildFormProposal | null;
   resolvedContext?: SenecaResolvedContext;
   clarify?: {
     prompt: string;

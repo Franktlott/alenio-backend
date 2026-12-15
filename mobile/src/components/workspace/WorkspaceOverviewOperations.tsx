@@ -8,7 +8,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { ChevronRight, Layers, Sparkles } from "lucide-react-native";
+import { ChevronRight, FileText, Layers, Sparkles } from "lucide-react-native";
 import Svg, { Circle } from "react-native-svg";
 import { AppText } from "@/components/ui";
 import {
@@ -88,9 +88,11 @@ function OperationMetric({
   onPress?: () => void;
 }) {
   const theme = workspaceColorsFor(isDark);
+  const [pressed, setPressed] = useState(false);
   const tones = toneColors(tool.tone, isDark);
   const fraction = tool.ringFraction;
   const loading = tool.state === "loading";
+  const formsLauncher = tool.id === "forms" && tool.state === "unavailable" && Boolean(onPress);
   const content = (
     <>
       <View style={styles.ring}>
@@ -120,6 +122,8 @@ function OperationMetric({
         </Svg>
         {loading ? (
           <ActivityIndicator size="small" color={theme.accent} />
+        ) : formsLauncher ? (
+          <FileText size={20} color={theme.accent} strokeWidth={2} />
         ) : (
           <AppText
             variant="rowTitle"
@@ -146,7 +150,7 @@ function OperationMetric({
     </>
   );
 
-  const a11y = `${tool.accessibilityLabel}, ${tool.spokenValue}`;
+  const a11y = formsLauncher ? `Open ${tool.accessibilityLabel}` : `${tool.accessibilityLabel}, ${tool.spokenValue}`;
 
   if (onPress) {
     return (
@@ -154,7 +158,9 @@ function OperationMetric({
         accessibilityRole="button"
         accessibilityLabel={a11y}
         onPress={onPress}
-        style={({ pressed }) => [
+        onPressIn={() => setPressed(true)}
+        onPressOut={() => setPressed(false)}
+        style={[
           styles.metric,
           divided && [styles.metricDivider, { borderStartColor: theme.border }],
           pressed && styles.metricPressed,
@@ -298,7 +304,7 @@ export function WorkspaceOverviewOperations({
               color={theme.ink}
               style={styles.comingSoonTitle}
             >
-              Coming Soon
+              No active tools
             </AppText>
             <AppText
               variant="supporting"

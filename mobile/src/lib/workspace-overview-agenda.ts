@@ -4,6 +4,7 @@ import {
   holidayLocalIso,
   isDateOnlyOrUtcMidnight,
 } from "./calendar-month-view";
+import type { FormOccurrence } from "./forms";
 import { isFeedbackTaskDescription } from "./one-on-one-feedback";
 import { hasChosenClock } from "./schedule-time";
 import { isSubtaskSharedComplete } from "./subtask-completion";
@@ -18,27 +19,35 @@ import {
 /**
  * Operational activity sources for the Operations Agenda.
  * Only `workspace_task` (shared location tasks) is wired today; other values
- * reserve the contract for eHACCP, Checklists, Briefings, Walks, Cascades, and Development.
+ * reserve the contract for eHACCP, Briefings, Walks, Cascades, and Development.
  */
 export type OperationalActivitySource =
   | "workspace_task"
+  | "form"
   | "ehaccp"
-  | "checklist"
   | "briefing"
   | "operational_walk"
   | "cascade"
   | "development";
 
-export type OperationsAgendaItem = {
+type OperationsAgendaItemBase = {
   id: string;
-  source: OperationalActivitySource;
-  task: Task;
   title: string;
   at: string;
   timed: boolean;
   status?: "Done" | "Overdue";
   progress: { completed: number; total: number };
 };
+
+export type OperationsAgendaTaskItem = OperationsAgendaItemBase & { source: "workspace_task"; task: Task };
+
+/** One scheduled Forms & Checklists occurrence is one execution item; it never becomes a Task row. */
+export type OperationsAgendaFormItem = OperationsAgendaItemBase & {
+  source: "form";
+  occurrence: FormOccurrence;
+};
+
+export type OperationsAgendaItem = OperationsAgendaTaskItem | OperationsAgendaFormItem;
 
 export type OperationsAgendaDay = {
   date: Date;
@@ -116,8 +125,10 @@ export function workspaceAgendaWeek(
   now: Date,
   weekOf: Date = now,
   weekStartsOn: number | null | undefined = 0,
+  occurrences: FormOccurrence[] = [],
 ): OperationsAgendaDay[] {
   const visible = operationsAgendaVisibleTasks(tasks);
+  const scheduled = operationsAgendaVisibleOccurrences(occurrences);
   const start = resolveWorkspaceWeekStartsOn(weekStartsOn) as WorkspaceWeekStartsOn;
   const weekStart = operationsWeekStart(weekOf, start);
   return Array.from({ length: 7 }, (_, index) => {
@@ -130,6 +141,9 @@ export function workspaceAgendaWeek(
         new Date(a.dueDate!).getTime() - new Date(b.dueDate!).getTime() ||
         a.title.localeCompare(b.title),
       );
+    const dayOccurrences = scheduled
+      .filter((occurrence) => holidayLocalIso(new Date(occurrence.windowStart)) === iso)
+      .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt) || a.title.localeCompare(b.title));
     const overdue: OperationsAgendaItem[] = [];
     const inProgress: OperationsAgendaItem[] = [];
     const upcoming: OperationsAgendaItem[] = [];
@@ -144,6 +158,12 @@ export function workspaceAgendaWeek(
       else if (item.progress.completed > 0) inProgress.push(item);
       else upcoming.push(item);
     }
+    for (const occurrence of dayOccurrences) {
+      const item = occurrenceItem(occurrence, now);
+      if (item.status === "Done") completed.push(item);
+      else if (item.status === "Overdue") overdue.push(item);
+      else upcoming.push(item);
+    }
     upcoming.sort((a, b) => Number(b.timed) - Number(a.timed));
     return {
       date,
@@ -152,7 +172,7 @@ export function workspaceAgendaWeek(
       inProgress,
       upcoming,
       completed,
-      count: dayTasks.length,
+      count: dayTasks.length + dayOccurrences.length,
     };
   });
 }
@@ -165,8 +185,14 @@ export function operationsAgendaCarryOverOverdue(
   tasks: Task[],
   now: Date,
   beforeIso: string,
+  occurrences: FormOccurrence[] = [],
 ): OperationsAgendaItem[] {
   const items: OperationsAgendaItem[] = [];
+  for (const occurrence of operationsAgendaVisibleOccurrences(occurrences)) {
+    if (holidayLocalIso(new Date(occurrence.windowStart)) >= beforeIso) continue;
+    const item = occurrenceItem(occurrence, now);
+    if (item.status === "Overdue") items.push(item);
+  }
   for (const task of operationsAgendaVisibleTasks(tasks)) {
     if (task.status === "done" || task.completedAt) continue;
     const dueIso = datedItemLocalIso(task.dueDate!);
@@ -181,7 +207,32 @@ export function operationsAgendaCarryOverOverdue(
   );
 }
 
-function taskItem(task: Task, overdue = false): OperationsAgendaItem {
+/** Cancelled occurrences (archived or paused forms) are not work anyone owes. */
+export function operationsAgendaVisibleOccurrences(occurrences: FormOccurrence[]) {
+  const seen = new Set<string>();
+  return occurrences.filter((occurrence) => {
+    if (occurrence.status === "CANCELLED" || seen.has(occurrence.id)) return false;
+    seen.add(occurrence.id);
+    return Number.isFinite(Date.parse(occurrence.windowStart)) && Number.isFinite(Date.parse(occurrence.dueAt));
+  });
+}
+
+export function occurrenceItem(occurrence: FormOccurrence, now: Date): OperationsAgendaFormItem {
+  const done = occurrence.status === "COMPLETED" || occurrence.status === "COMPLETED_LATE";
+  const late = occurrence.status === "MISSED" || (!done && Date.parse(occurrence.dueAt) <= now.getTime());
+  return {
+    id: occurrence.id,
+    source: "form",
+    occurrence,
+    title: occurrence.title.trim() || "Untitled form",
+    at: occurrence.dueAt,
+    timed: true,
+    status: done ? "Done" : late ? "Overdue" : undefined,
+    progress: { completed: 0, total: 0 },
+  };
+}
+
+function taskItem(task: Task, overdue = false): OperationsAgendaTaskItem {
   const at = task.dueDate!;
   const steps = task.subtasks ?? [];
   return {

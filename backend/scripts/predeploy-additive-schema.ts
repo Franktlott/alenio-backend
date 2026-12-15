@@ -7,6 +7,7 @@ import { ensureActivityAudienceSchema } from "../src/lib/ensure-activity-audienc
 import { ensureActivityCommentsSchema } from "../src/lib/ensure-activity-comments-schema";
 import { ensureHomeWorkspaceSchema } from "../src/lib/ensure-home-workspace-schema";
 import { ensureNetworkUpdateHidesSchema } from "../src/lib/ensure-network-update-hides-schema";
+import { ensureFormsSchema, formsDatabaseSchema } from "../src/lib/forms/migrate";
 
 const raw = process.env.DATABASE_URL;
 if (!raw) {
@@ -33,6 +34,13 @@ process.env.DATABASE_URL = withPublicSchema(raw);
 const prisma = new PrismaClient();
 
 try {
+  try {
+    await ensureFormsSchema(prisma, formsDatabaseSchema(process.env.DATABASE_URL));
+    console.log("predeploy-additive-schema: Forms ready");
+  } catch (err) {
+    console.error("predeploy-additive-schema: Forms patch failed:", err);
+  }
+
   await prisma.$executeRawUnsafe(`
     ALTER TABLE public."CalendarEvent"
       ADD COLUMN IF NOT EXISTS "image" TEXT

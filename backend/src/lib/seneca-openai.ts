@@ -379,7 +379,7 @@ export async function senecaJsonWithTools<T>(
       messages.push({
         role: "user",
         content:
-          "Return JSON now with a complete message string (all facts in message, not only a heading), insights array, suggestedActions array, and null for planOneOnOne, cancelOneOnOne, and createTask unless drafting a confirmation the app will show.",
+          "Return JSON now with a complete message string (all facts in message, not only a heading), insights array, suggestedActions array, and null for planOneOnOne, cancelOneOnOne, createTask, and buildForm unless drafting a confirmation the app will show.",
       });
       forceJson = true;
       continue;

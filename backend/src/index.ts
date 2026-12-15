@@ -155,6 +155,7 @@ import { ensureAccountActivitySchema } from "./lib/ensure-account-activity-schem
 import { ensurePublicProfileSchema } from "./lib/ensure-public-profile-schema";
 import { ensureProfilePhotosSchema } from "./lib/ensure-profile-photos-schema";
 import {
+  normalizeProfileHeaderFocus,
   normalizeProfileHeaderImage,
   validatePublicProfileUpdate,
 } from "./lib/public-profile";
@@ -201,6 +202,8 @@ import { publicChecklistHubsRouter } from "./routes/public-checklist-hubs";
 import { publicGoLinkRouter } from "./routes/public-go-link";
 import { publicGoWalksRouter } from "./routes/public-go-walks";
 import { walksRouter } from "./routes/walks";
+import { formScheduleService, formsRouter } from "./routes/forms";
+import { ensureFormsSchema, formsDatabaseSchema } from "./lib/forms/migrate";
 import { teamHealthHistoryRouter } from "./routes/team-health-history";
 import { teamMomentumRouter } from "./routes/team-momentum";
 import { teamWeatherRouter } from "./routes/team-weather";
@@ -219,7 +222,7 @@ import { expirePendingWorkspaceCheckouts } from "./lib/pending-workspace-checkou
 
 const isProduction = env.NODE_ENV === "production";
 
-/** Railway preDeploy already runs `prisma db push`; avoid blocking process start in prod. */
+/** Railway runs additive schema patches in preDeploy; avoid a full `db push` in prod. */
 if (!isProduction) {
   syncPrismaSchemaOnStartup();
 }
@@ -227,6 +230,11 @@ if (!isProduction) {
 /** Dev safety net + prod fallback when preDeploy db push missed a table. */
 const startupSchemaReady = Promise.all([
   ensureBetterAuthSchema(prisma),
+  ensureFormsSchema(prisma, formsDatabaseSchema(env.DATABASE_URL))
+    .then(() => console.log("[forms] Forms ready: verified all six tables"))
+    .catch((error) => {
+      console.error("[forms] ensureFormsSchema failed:", error);
+    }),
   // Read by syncAppUserFromAuth on every authenticated request, so it cannot be environment-gated.
   ensureUsernameSchema(prisma),
   // Workspace boundaries depend on both additive timezone columns in every environment.
@@ -586,7 +594,7 @@ async function waitForStartupSchema(
   await next();
 }
 
-// Ensure dev-only schema patches before API traffic (prod uses Railway preDeploy db push).
+// Wait for startup schema patches before serving API traffic.
 app.use("/api/*", waitForStartupSchema);
 app.use("/web/*", waitForStartupSchema);
 app.use("/admin/*", waitForStartupSchema);
@@ -1588,6 +1596,8 @@ app.patch("/api/profile", async (c) => {
     profileLocation,
     profileBio,
     profileHeaderImage,
+    profileHeaderFocusX,
+    profileHeaderFocusY,
   } = body;
 
   const publicProfileUpdate = validatePublicProfileUpdate({
@@ -1671,6 +1681,9 @@ app.patch("/api/profile", async (c) => {
   }
 
   let nextHeaderImage: string | null | undefined;
+  let nextHeaderFocus:
+    | { x: number | null; y: number | null }
+    | undefined;
   if (profileHeaderImage !== undefined) {
     const headerImage = normalizeProfileHeaderImage(profileHeaderImage);
     if (!headerImage.ok) {
@@ -1688,6 +1701,41 @@ app.patch("/api/profile", async (c) => {
       headerImage.url,
     );
     nextHeaderImage = headerImage.url;
+    if (headerImage.url === null) {
+      nextHeaderFocus = { x: null, y: null };
+    } else if (
+      profileHeaderFocusX !== undefined ||
+      profileHeaderFocusY !== undefined
+    ) {
+      const focus = normalizeProfileHeaderFocus(
+        profileHeaderFocusX ?? 0.5,
+        profileHeaderFocusY ?? 0.5,
+      );
+      if (!focus.ok) {
+        return c.json(
+          { error: { message: focus.message, code: "INVALID_PROFILE" } },
+          400,
+        );
+      }
+      nextHeaderFocus = { x: focus.x, y: focus.y };
+    } else {
+      nextHeaderFocus = { x: 0.5, y: 0.5 };
+    }
+  } else if (
+    profileHeaderFocusX !== undefined ||
+    profileHeaderFocusY !== undefined
+  ) {
+    const focus = normalizeProfileHeaderFocus(
+      profileHeaderFocusX ?? null,
+      profileHeaderFocusY ?? null,
+    );
+    if (!focus.ok) {
+      return c.json(
+        { error: { message: focus.message, code: "INVALID_PROFILE" } },
+        400,
+      );
+    }
+    nextHeaderFocus = { x: focus.x, y: focus.y };
   }
 
   const profileSelect = {
@@ -1704,6 +1752,8 @@ app.patch("/api/profile", async (c) => {
     profileLocation: true,
     profileBio: true,
     profileHeaderImage: true,
+    profileHeaderFocusX: true,
+    profileHeaderFocusY: true,
   } as const;
 
   try {
@@ -1730,6 +1780,12 @@ app.patch("/api/profile", async (c) => {
           : {}),
         ...(nextHeaderImage !== undefined
           ? { profileHeaderImage: nextHeaderImage }
+          : {}),
+        ...(nextHeaderFocus !== undefined
+          ? {
+              profileHeaderFocusX: nextHeaderFocus.x,
+              profileHeaderFocusY: nextHeaderFocus.y,
+            }
           : {}),
       },
       select: profileSelect,
@@ -2017,6 +2073,8 @@ app.get("/api/me", async (c) => {
       profileLocation: true,
       profileBio: true,
       profileHeaderImage: true,
+      profileHeaderFocusX: true,
+      profileHeaderFocusY: true,
       getStartedCompletedAt: true,
       emailVerified: true,
       createdAt: true,
@@ -2758,6 +2816,7 @@ app.route("/api/check-in-template-library", checkInTemplateLibraryRouter);
 app.route("/api/teams/:teamId/members/me", goLeaderPinRouter);
 app.route("/api/teams/:teamId/one-on-one-templates", oneOnOneTemplatesRouter);
 app.route("/api/teams/:teamId/walks", walksRouter);
+app.route("/api/teams/:teamId/forms", formsRouter);
 app.route("/api/teams/:teamId/members", oneOnOneMeetingsRouter);
 app.route("/api/teams/:teamId/members", checkInRecordingsRouter);
 app.route("/api/teams/:teamId/members", developmentGoalsRouter);
@@ -3004,6 +3063,23 @@ setInterval(() => {
     .then(() => runDuePushCampaigns())
     .catch((error) => console.error("[push-campaigns] minute job failed:", error));
 }, 60 * 1000);
+
+// Scheduled forms and checklists: keep near-term occurrences created and overdue ones marked missed.
+let formScheduleJobRunning = false;
+async function runFormSchedules() {
+  if (formScheduleJobRunning) return;
+  formScheduleJobRunning = true;
+  try {
+    await formScheduleService.refreshStatuses();
+    await formScheduleService.materializeAll(14);
+  } catch (error) {
+    console.error("[forms] schedule job failed:", error instanceof Error ? error.name : error);
+  } finally {
+    formScheduleJobRunning = false;
+  }
+}
+void startupSchemaReady.then(runFormSchedules);
+setInterval(() => void runFormSchedules(), 15 * 60 * 1000);
 
 // Re-schedule any pending meeting reminders after server restart
 initMeetingReminders();

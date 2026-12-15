@@ -1,5 +1,6 @@
 import { api } from "./api/api";
 import { workspaceTasksOnly } from "./task-kind";
+import { formsApi } from "./forms";
 import { operationsAgendaDueMonths } from "./workspace-overview-agenda";
 import type { Task } from "./types";
 
@@ -29,4 +30,14 @@ export async function fetchOperationsAgendaTasks(teamId: string, sunday: Date, s
     ),
   ]);
   return results.flat();
+}
+
+/**
+ * Scheduled forms and checklists around the visible week. The range reaches back a week so
+ * unfinished work from earlier days can surface as carry-over, and forward past the week edge.
+ */
+export function fetchOperationsAgendaOccurrences(teamId: string, sunday: Date) {
+  const from = new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() - 8);
+  const to = new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + 9);
+  return formsApi.occurrences(teamId, from, to);
 }

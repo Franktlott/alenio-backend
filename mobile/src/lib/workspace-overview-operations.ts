@@ -3,11 +3,10 @@ import type { OperationalActivitySource } from "@/lib/workspace-overview-agenda"
 /** Catalog of operational tools Operations can surface. */
 export type OperationsToolId =
   | "ehaccp"
-  | "checklists"
   | "briefings"
   | "operational_walks"
-  | "development"
-  | "cascades";
+  | "cascades"
+  | "forms";
 
 export type OperationsToolDefinition = {
   id: OperationsToolId;
@@ -20,13 +19,15 @@ export type OperationsToolDefinition = {
    * Unreleased tools stay in the catalog for Manage Tools prep but never show metrics.
    */
   released: boolean;
+  /** One-line explainer shown in Manage Tools. */
+  description?: string;
   /** Shared completion source with Operations Agenda when wired. */
   agendaSource?: OperationalActivitySource;
 };
 
 /**
- * Full catalog. None are released yet — Stage 3 prepares the architecture only.
- * Activate released tools via workspace configuration when backends exist.
+ * Full catalog. Only released tools can be activated in Manage Tools, and only
+ * activated tools ever appear on the Operations card.
  */
 export const OPERATIONS_TOOL_CATALOG: readonly OperationsToolDefinition[] = [
   {
@@ -36,14 +37,6 @@ export const OPERATIONS_TOOL_CATALOG: readonly OperationsToolDefinition[] = [
     accessibilityLabel: "eHACCP",
     released: false,
     agendaSource: "ehaccp",
-  },
-  {
-    id: "checklists",
-    label: "Checklists",
-    shortLabel: "Checklists",
-    accessibilityLabel: "Checklists",
-    released: false,
-    agendaSource: "checklist",
   },
   {
     id: "briefings",
@@ -62,20 +55,20 @@ export const OPERATIONS_TOOL_CATALOG: readonly OperationsToolDefinition[] = [
     agendaSource: "operational_walk",
   },
   {
-    id: "development",
-    label: "Development",
-    shortLabel: "Develop.",
-    accessibilityLabel: "Development",
-    released: false,
-    agendaSource: "development",
-  },
-  {
     id: "cascades",
     label: "Cascades",
     shortLabel: "Cascades",
     accessibilityLabel: "Cascades",
     released: false,
     agendaSource: "cascade",
+  },
+  {
+    id: "forms",
+    label: "Forms & Checklists",
+    shortLabel: "Forms",
+    accessibilityLabel: "Forms & Checklists",
+    released: true,
+    description: "Build custom forms, checklists and recurring operational routines.",
   },
 ] as const;
 

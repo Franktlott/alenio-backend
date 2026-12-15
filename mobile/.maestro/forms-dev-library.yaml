@@ -1,0 +1,19 @@
+appId: com.vibecode.alenio-9iqp9v
+---
+# Run with a signed-in Dev app already on the Workspace Overview.
+# The workspace must have Forms enabled. This smoke does not change its settings or data.
+- scrollUntilVisible:
+    element:
+      id: workspace-overview-operations-manage
+    direction: DOWN
+- tapOn:
+    id: workspace-overview-operations-manage
+- assertVisible:
+    id: manage-tools-switch-forms
+- tapOn:
+    id: manage-tools-done
+- tapOn:
+    id: workspace-overview-operation-forms
+- assertVisible:
+    id: workspace-forms-screen
+- assertVisible: "Alenio Forms"

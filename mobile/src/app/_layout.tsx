@@ -20,10 +20,11 @@ import {
   bootstrapMobileAuth,
   useMobileAuthReady,
 } from "@/lib/auth/use-session";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Notifications from "expo-notifications";
 import * as Haptics from "expo-haptics";
 import { registerForPushNotificationsAsync } from "@/lib/notifications";
+import { isCheckInCallPush } from "@/lib/check-in-call-notification";
 import { IncomingVideoCallBanner } from "@/components/video/IncomingVideoCallBanner";
 import { useIncomingVideoCallStore } from "@/lib/state/incoming-video-call-store";
 import {
@@ -88,6 +89,11 @@ const queryClient = new QueryClient({
   },
 });
 
+/** Survive Fast Refresh so the launch splash does not replay on every HMR. */
+let launchSplashDismissed = false;
+let coldAuthBootstrapped = false;
+let pushRegistrationStarted = false;
+
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -97,15 +103,20 @@ function RootLayoutNav() {
    */
   const screenOrientation = useScreenOrientation();
   const { isLoading: sessionLoading } = useSession();
+
   const notificationListener = useRef<Notifications.EventSubscription | null>(
     null,
   );
-  const [showSplash, setShowSplash] = useState(true);
-  const [animDone, setAnimDone] = useState(false);
-  const [sessionSettled, setSessionSettled] = useState(false);
-  const coldStartBootstrapped = useRef(false);
+  const openedCheckInNotification = useRef<string | null>(null);
+  const [showSplash, setShowSplash] = useState(!launchSplashDismissed);
+  const [animDone, setAnimDone] = useState(launchSplashDismissed);
+  const [sessionSettled, setSessionSettled] = useState(launchSplashDismissed);
   const didHomeNavRef = useRef(false);
   const pathname = usePathname();
+  const onLaunchDone = useCallback(() => {
+    launchSplashDismissed = true;
+    setShowSplash(false);
+  }, []);
 
   const { data: authReady } = useMobileAuthReady();
 
@@ -211,13 +222,16 @@ function RootLayoutNav() {
 
   // Cold start: populate auth-ready once (sign-in/logout write directly via setQueryData).
   useEffect(() => {
-    if (coldStartBootstrapped.current) return;
-    coldStartBootstrapped.current = true;
-    if (queryClient.getQueryState(AUTH_READY_QUERY_KEY)?.dataUpdatedAt) return;
+    if (coldAuthBootstrapped) return;
+    if (queryClient.getQueryState(AUTH_READY_QUERY_KEY)?.dataUpdatedAt) {
+      coldAuthBootstrapped = true;
+      return;
+    }
     let active = true;
     void bootstrapMobileAuth()
       .then((data) => {
         if (!active) return;
+        coldAuthBootstrapped = true;
         queryClient.setQueryData(AUTH_READY_QUERY_KEY, data, {
           updatedAt: Date.now(),
         });
@@ -229,6 +243,7 @@ function RootLayoutNav() {
       })
       .catch(() => {
         if (!active) return;
+        coldAuthBootstrapped = true;
         queryClient.setQueryData(AUTH_READY_QUERY_KEY, null, {
           updatedAt: Date.now(),
         });
@@ -430,18 +445,50 @@ function RootLayoutNav() {
     };
   }, [hasBackendSession, currentUserId, queryClient]);
 
+  const openCheckInNotification = useCallback((response: Notifications.NotificationResponse) => {
+    const { request } = response.notification;
+    const data = request.content.data;
+    if (!isCheckInCallPush(data)) return false;
+    if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return true;
+    if (openedCheckInNotification.current === request.identifier) return true;
+    openedCheckInNotification.current = request.identifier;
+    if (Notifications.getLastNotificationResponse()?.notification.request.identifier === request.identifier) {
+      Notifications.clearLastNotificationResponse();
+    }
+    useIncomingVideoCallStore.getState().clearInvite(data.roomId);
+    router.push({
+      pathname: "/video-call",
+      params: {
+        roomId: data.roomId,
+        roomName: typeof data.roomName === "string" ? data.roomName : "Check-in",
+      },
+    });
+    return true;
+  }, []);
+
+  useEffect(() => {
+    // Let the auth entry route finish before opening a room from a cold start.
+    if (!hasBackendSession || isAuthEntryPath(pathname)) return;
+    const response = Notifications.getLastNotificationResponse();
+    if (response) openCheckInNotification(response);
+  }, [hasBackendSession, openCheckInNotification, pathname]);
+
   useEffect(() => {
     if (!hasBackendSession) return;
     // Delay push registration so auth cookies are fully set before the API call
-    const pushTimer = setTimeout(
-      () => registerForPushNotificationsAsync(),
-      1500,
-    );
+    const pushTimer = setTimeout(() => {
+      if (pushRegistrationStarted) return;
+      pushRegistrationStarted = true;
+      void registerForPushNotificationsAsync();
+    }, 1500);
     const appStateSubscription = AppState.addEventListener(
       "change",
       (nextState) => {
         if (nextState === "active") {
-          registerForPushNotificationsAsync();
+          if (!pushRegistrationStarted) {
+            pushRegistrationStarted = true;
+            void registerForPushNotificationsAsync();
+          }
           invalidateTaskCaches(queryClient);
         }
       },
@@ -454,6 +501,7 @@ function RootLayoutNav() {
           string
         >;
         if (data?.type === "video_call" && data?.roomId) {
+          const checkIn = isCheckInCallPush(data);
           const title =
             notification.request.content.title?.trim() ||
             data.roomName ||
@@ -465,6 +513,7 @@ function RootLayoutNav() {
             roomName: data.roomName || title,
             callerName: title,
             conversationId: data.conversationId,
+            callKind: checkIn ? "check_in" : undefined,
           });
         }
         // Refresh the relevant data so the app updates automatically in the foreground
@@ -519,6 +568,7 @@ function RootLayoutNav() {
 
     const responseListener =
       Notifications.addNotificationResponseReceivedListener((response) => {
+        if (openCheckInNotification(response)) return;
         const data = response.notification.request.content.data as Record<
           string,
           string
@@ -618,7 +668,7 @@ function RootLayoutNav() {
       notificationListener.current?.remove();
       responseListener.remove();
     };
-  }, [hasBackendSession]);
+  }, [hasBackendSession, openCheckInNotification]);
 
   useEffect(
     () =>
@@ -693,6 +743,19 @@ function RootLayoutNav() {
               headerShown: false,
               contentStyle: { backgroundColor: "transparent" },
             }}
+          />
+          <Stack.Screen
+            name="manage-tools"
+            options={{
+              presentation: "transparentModal",
+              animation: taskDetailAsSheet ? "fade" : "slide_from_bottom",
+              headerShown: false,
+              contentStyle: { backgroundColor: "transparent" },
+            }}
+          />
+          <Stack.Screen
+            name="workspace-forms"
+            options={{ presentation: "card", headerShown: false }}
           />
           <Stack.Screen
             name="task-detail"
@@ -943,7 +1006,13 @@ function RootLayoutNav() {
               headerShown: false,
             }}
           />
-          <Stack.Screen name="person" />
+          <Stack.Screen
+            name="person"
+            // Reuse the same stack entry for repeated taps on one person's profile.
+            dangerouslySingular={(_, params) =>
+              typeof params.userId === "string" ? params.userId : undefined
+            }
+          />
           <Stack.Screen name="workspace-activity" />
           <Stack.Screen
             name="recognition-hub"
@@ -973,10 +1042,12 @@ function RootLayoutNav() {
           isReady={
             animDone &&
             sessionSettled &&
-            workspaceMembershipReady &&
-            homeContentReady
+            authDecisionReady &&
+            // Don't block the mountain on Home prefetch (connections / today /
+            // insights) — those can hang and left "Opening Home…" forever.
+            (!hasBackendSession || workspaceMembershipReady)
           }
-          onDone={() => setShowSplash(false)}
+          onDone={onLaunchDone}
         />
       ) : null}
     </View>

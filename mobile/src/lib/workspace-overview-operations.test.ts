@@ -19,33 +19,43 @@ function withReleased(
   }));
 }
 
-test("catalog reserves future tools without releasing them", () => {
+test("catalog excludes core Development and presents one Forms & Checklists tool", () => {
   expect(OPERATIONS_TOOL_CATALOG.map((tool) => tool.id)).toEqual([
     "ehaccp",
-    "checklists",
     "briefings",
     "operational_walks",
-    "development",
     "cascades",
+    "forms",
   ]);
-  expect(OPERATIONS_TOOL_CATALOG.every((tool) => tool.released === false)).toBe(true);
+  expect(OPERATIONS_TOOL_CATALOG.find((tool) => tool.id === "forms")).toMatchObject({
+    label: "Forms & Checklists",
+    description: "Build custom forms, checklists and recurring operational routines.",
+  });
+  expect(OPERATIONS_TOOL_CATALOG.some((tool) => tool.id === ("checklists" as string))).toBe(false);
+  expect(OPERATIONS_TOOL_CATALOG.filter((tool) => tool.released).map((tool) => tool.id)).toEqual([
+    "forms",
+  ]);
   expect(
     resolveActivatedOperationsTools([
       { id: "ehaccp", active: true },
-      { id: "checklists", active: true },
+      { id: "briefings", active: true },
     ]),
   ).toEqual([]);
+  expect(resolveActivatedOperationsTools([])).toEqual([]);
+  expect(
+    resolveActivatedOperationsTools([{ id: "forms", active: true }]).map((tool) => tool.id),
+  ).toEqual(["forms"]);
 });
 
 test("only released and activated tools appear, in Manage Tools order", () => {
-  const catalog = withReleased(["ehaccp", "checklists", "briefings", "cascades"]);
+  const catalog = withReleased(["ehaccp", "forms", "briefings", "cascades"]);
   const active = resolveActivatedOperationsTools(
     [
       { id: "briefings", active: true, order: 2 },
       { id: "ehaccp", active: true, order: 0 },
-      { id: "checklists", active: false, order: 1 },
+      { id: "forms", active: false, order: 1 },
       { id: "cascades", active: true, order: 1 },
-      { id: "development", active: true, order: 3 },
+      { id: "operational_walks", active: true, order: 3 },
     ],
     catalog,
   );
@@ -53,23 +63,23 @@ test("only released and activated tools appear, in Manage Tools order", () => {
 });
 
 test("presentations never invent simulated scores", () => {
-  const tool = { ...OPERATIONS_TOOL_CATALOG[1]!, released: true };
+  const tool = OPERATIONS_TOOL_CATALOG.find((entry) => entry.id === "forms")!;
   expect(
-    presentOperationsToolMetric(tool, { id: "checklists", state: "no_activities" }),
+    presentOperationsToolMetric(tool, { id: "forms", state: "no_activities" }),
   ).toMatchObject({
     displayValue: "—",
     ringFraction: null,
     tone: "neutral",
   });
   expect(
-    presentOperationsToolMetric(tool, { id: "checklists", state: "unavailable" }).displayValue,
+    presentOperationsToolMetric(tool, { id: "forms", state: "unavailable" }).displayValue,
   ).toBe("—");
   expect(
-    presentOperationsToolMetric(tool, { id: "checklists", state: "loading" }).displayValue,
+    presentOperationsToolMetric(tool, { id: "forms", state: "loading" }).displayValue,
   ).toBe("…");
   expect(
     presentOperationsToolMetric(tool, {
-      id: "checklists",
+      id: "forms",
       state: "not_started",
       completed: 0,
       total: 4,
@@ -81,7 +91,7 @@ test("presentations never invent simulated scores", () => {
   });
   expect(
     presentOperationsToolMetric(tool, {
-      id: "checklists",
+      id: "forms",
       state: "in_progress",
       completed: 2,
       total: 5,
@@ -93,7 +103,7 @@ test("presentations never invent simulated scores", () => {
   });
   expect(
     presentOperationsToolMetric(tool, {
-      id: "checklists",
+      id: "forms",
       state: "completed",
       completed: 5,
       total: 5,
@@ -105,7 +115,7 @@ test("presentations never invent simulated scores", () => {
   });
   expect(
     presentOperationsToolMetric(tool, {
-      id: "checklists",
+      id: "forms",
       state: "needs_attention",
       completed: 1,
       total: 4,
@@ -114,7 +124,7 @@ test("presentations never invent simulated scores", () => {
   ).toBe("attention");
   expect(
     presentOperationsToolMetric(tool, {
-      id: "checklists",
+      id: "forms",
       state: "needs_attention",
       percent: 20,
       attentionLevel: "red",
@@ -142,15 +152,13 @@ test("grid keeps indicator size and wraps for one through eight tools", () => {
   expect(chunkOperationsTools([], 4)).toEqual([]);
 });
 
-test("buildOperationsToolPresentations stays empty while catalog is unreleased", () => {
+test("buildOperationsToolPresentations ignores unreleased tools", () => {
   expect(
     buildOperationsToolPresentations(
       [
         { id: "ehaccp", active: true },
-        { id: "checklists", active: true },
         { id: "briefings", active: true },
         { id: "operational_walks", active: true },
-        { id: "development", active: true },
         { id: "cascades", active: true },
       ],
       [{ id: "ehaccp", state: "completed", percent: 100 }],
@@ -159,16 +167,16 @@ test("buildOperationsToolPresentations stays empty while catalog is unreleased",
 });
 
 test("buildOperationsToolPresentations maps live metrics for activated released tools", () => {
-  const catalog = withReleased(["ehaccp", "checklists", "briefings", "operational_walks"]);
+  const catalog = withReleased(["ehaccp", "forms", "briefings", "operational_walks"]);
   const metrics: OperationsToolMetric[] = [
     { id: "ehaccp", state: "completed", percent: 100 },
-    { id: "checklists", state: "in_progress", completed: 3, total: 4 },
+    { id: "forms", state: "in_progress", completed: 3, total: 4 },
     { id: "briefings", state: "no_activities" },
   ];
   const presentations = buildOperationsToolPresentations(
     [
       { id: "ehaccp", active: true, order: 0 },
-      { id: "checklists", active: true, order: 1 },
+      { id: "forms", active: true, order: 1 },
       { id: "briefings", active: true, order: 2 },
       { id: "operational_walks", active: true, order: 3 },
     ],
@@ -177,7 +185,7 @@ test("buildOperationsToolPresentations maps live metrics for activated released 
   );
   expect(presentations.map((tool) => [tool.id, tool.displayValue, tool.tone])).toEqual([
     ["ehaccp", "100%", "success"],
-    ["checklists", "3/4", "progress"],
+    ["forms", "3/4", "progress"],
     ["briefings", "—", "neutral"],
     ["operational_walks", "—", "neutral"],
   ]);

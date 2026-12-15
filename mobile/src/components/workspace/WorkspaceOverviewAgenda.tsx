@@ -9,12 +9,14 @@ import {
   type RefreshControlProps,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react-native";
+import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus } from "lucide-react-native";
 import Svg, { Circle } from "react-native-svg";
 import { WorkspaceTaskKindIcon } from "@/components/schedule/ScheduleKindIcon";
 import { AppText } from "@/components/ui";
 import { datedItemLocalIso, holidayLocalIso } from "@/lib/calendar-month-view";
 import { formatEventTimeRange } from "@/lib/format-event-time";
+import { isNotOpenYet, opensLabel } from "@/lib/form-schedule";
+import type { FormOccurrence } from "@/lib/forms";
 import type { Task } from "@/lib/types";
 import {
   operationsAgendaCarryOverOverdue,
@@ -48,6 +50,10 @@ export type WorkspaceOverviewAgendaProps = {
   fill?: boolean;
   refreshControl?: ReactElement<RefreshControlProps>;
   onOpenTask: (task: Task) => void;
+  /** Scheduled forms and checklists for the visible weeks; each occurrence is one execution item. */
+  formOccurrences?: FormOccurrence[];
+  /** Opens the real completion screen for a scheduled occurrence. */
+  onOpenOccurrence?: (occurrence: FormOccurrence) => void;
   /** Create a workspace operational task for the selected day. */
   onCreateTask?: (iso: string) => void;
   canCreateTask?: boolean;
@@ -64,6 +70,8 @@ export function WorkspaceOverviewAgenda({
   fill = false,
   refreshControl,
   onOpenTask,
+  formOccurrences,
+  onOpenOccurrence,
   onCreateTask,
   canCreateTask = false,
   onWeekChange,
@@ -80,8 +88,8 @@ export function WorkspaceOverviewAgenda({
   const activeIso = picked?.todayIso === todayIso ? picked.iso : todayIso;
   const weekOf = useMemo(() => new Date(`${activeIso}T12:00:00`), [activeIso]);
   const week = useMemo(
-    () => workspaceAgendaWeek(tasks, date, weekOf, weekStartDay),
-    [tasks, date, weekOf, weekStartDay],
+    () => workspaceAgendaWeek(tasks, date, weekOf, weekStartDay, formOccurrences),
+    [tasks, date, weekOf, weekStartDay, formOccurrences],
   );
   const active =
     week.find((day) => day.iso === activeIso) ??
@@ -96,8 +104,8 @@ export function WorkspaceOverviewAgenda({
     [active],
   );
   const carryOverOverdue = useMemo(
-    () => (viewingToday ? operationsAgendaCarryOverOverdue(tasks, date, todayIso) : []),
-    [viewingToday, tasks, date, todayIso],
+    () => (viewingToday ? operationsAgendaCarryOverOverdue(tasks, date, todayIso, formOccurrences) : []),
+    [viewingToday, tasks, date, todayIso, formOccurrences],
   );
   const previousOverdue = useMemo(() => {
     if (!carryOverOverdue.length) return [] as OperationsAgendaItem[];
@@ -140,22 +148,31 @@ export function WorkspaceOverviewAgenda({
     const deadline = [dueDay, time].filter(Boolean).join(" · ") || (done ? null : "No set time");
     const { completed, total } = item.progress;
     const progress = !done && !overdue && completed > 0 ? `${completed} of ${total} steps` : null;
+    const scheduled = item.source === "workspace_task" ? null : item.occurrence;
+    const kindLabel = scheduled
+      ? `Form · ${scheduled.completionMode === "INDIVIDUAL" ? "Each person" : "Anyone"}`
+      : "Workspace task · Anyone";
+    const doneLabel = scheduled?.status === "COMPLETED_LATE" ? "Done late" : "Done";
+    const Icon = scheduled ? FileText : null;
+    // Work that hasn't opened yet is dimmed and says when it opens; nothing else calls attention to it.
+    const notOpen = Boolean(scheduled && !done && isNotOpenYet(scheduled.windowStart));
+    const opens = notOpen && scheduled ? opensLabel(scheduled.windowStart).replace(" today at ", " ").replace(" at ", " ") : null;
     return (
       <Pressable
         key={item.id}
         // Keep layout in a static style; NativeWind interop can drop callback styles.
-        style={[styles.row, index > 0 && styles.rowDivider, pressedTaskId === item.id && styles.rowPressed]}
+        style={[styles.row, index > 0 && styles.rowDivider, pressedTaskId === item.id && styles.rowPressed, notOpen && styles.rowNotOpen]}
         accessibilityRole="button"
-        accessibilityLabel={[item.title, "Workspace task · Anyone", deadline, progress, item.status]
+        accessibilityLabel={[item.title, kindLabel, opens ?? deadline, progress, item.status]
           .filter(Boolean)
           .join(", ")}
         onPressIn={() => setPressedTaskId(item.id)}
         onPressOut={() => setPressedTaskId(null)}
-        onPress={() => onOpenTask(item.task)}
+        onPress={() => (item.source === "workspace_task" ? onOpenTask(item.task) : onOpenOccurrence?.(item.occurrence))}
         testID={`workspace-agenda-task-${item.id}`}
       >
         <View style={styles.iconTile}>
-          <WorkspaceTaskKindIcon size={16} color={done ? theme.secondary : theme.accent} />
+          {Icon ? <Icon size={16} color={done ? theme.secondary : theme.accent} /> : <WorkspaceTaskKindIcon size={16} color={done ? theme.secondary : theme.accent} />}
         </View>
         <View style={styles.copy}>
           <AppText
@@ -167,7 +184,7 @@ export function WorkspaceOverviewAgenda({
             {item.title}
           </AppText>
           <AppText variant="meta" color={theme.secondary} style={styles.meta} numberOfLines={1}>
-            Workspace task · Anyone
+            {kindLabel}
           </AppText>
           {progress ? (
             <View style={styles.progress}>
@@ -180,9 +197,9 @@ export function WorkspaceOverviewAgenda({
             </View>
           ) : null}
         </View>
-        {deadline || done ? (
+        {deadline || done || opens ? (
           <AppText variant="meta" color={overdue ? theme.overdue : theme.secondary} style={styles.deadline}>
-            {done ? "Done" : deadline}
+            {done ? doneLabel : (opens ?? deadline)}
           </AppText>
         ) : null}
         <ChevronRight size={14} color={theme.secondary} />
@@ -672,6 +689,7 @@ const createStyles = (theme: WorkspaceColors) => StyleSheet.create({
     borderTopColor: theme.divider,
   },
   rowPressed: { opacity: overviewChrome.pressedOpacity },
+  rowNotOpen: { opacity: 0.6 },
   iconTile: {
     width: overviewChrome.headerIcon,
     height: overviewChrome.headerIcon,

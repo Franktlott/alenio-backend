@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { FormOccurrence } from "./forms";
 import type { Task } from "./types";
 import { ONEONE_FEEDBACK_MARKER } from "./one-on-one-feedback";
 import {
@@ -201,4 +202,42 @@ test("tags agenda items as workspace_task for future operational sources", () =>
   )[5]!;
   expect(friday.upcoming[0]?.source).toBe("workspace_task");
   expect(friday.upcoming[0]?.id).toBe("Shared handover");
+});
+
+function occurrence(id: string, day: number, status: FormOccurrence["status"], extra: Partial<FormOccurrence> = {}): FormOccurrence {
+  return {
+    id, formId: `form-${id}`, title: id,
+    windowStart: new Date(2026, 11, day, 8).toISOString(), dueAt: new Date(2026, 11, day, 10).toISOString(),
+    graceEndsAt: new Date(2026, 11, day, 10, 30).toISOString(), status, assigneeUserId: "", completionMode: "SHARED",
+    completedAt: null, completedByUserId: null, completedByName: null, responseId: null, ...extra,
+  };
+}
+
+test("scheduled forms and checklists are single execution items that sit beside tasks", () => {
+  const now = new Date(2026, 11, 11, 9);
+  const days = workspaceAgendaWeek([task("Restock", at(11, 14))], now, now, 0, [
+    occurrence("Opening", 11, "AVAILABLE"),
+    occurrence("Closing", 11, "UPCOMING", { dueAt: new Date(2026, 11, 11, 22).toISOString(), windowStart: new Date(2026, 11, 11, 20).toISOString() }),
+    occurrence("Temps", 11, "COMPLETED"),
+    occurrence("Walk", 10, "MISSED"),
+    occurrence("Paused", 11, "CANCELLED"),
+  ]);
+  const today = days.find((day) => day.iso === "2026-12-11")!;
+  expect(today.upcoming.map((item) => item.title).sort()).toEqual(["Closing", "Opening", "Restock"]);
+  expect(today.completed.map((item) => item.title)).toEqual(["Temps"]);
+  // Tasks plus occurrences count once each; cancelled work never counts.
+  expect(today.count).toBe(4);
+  expect(today.upcoming.find((item) => item.title === "Opening")).toMatchObject({ source: "form" });
+  expect(days.find((day) => day.iso === "2026-12-10")!.overdue.map((item) => item.title)).toEqual(["Walk"]);
+  expect(days.find((day) => day.iso === "2026-12-10")!.overdue[0]).toMatchObject({ source: "form" });
+});
+
+test("an open occurrence past its due time is overdue, and missed ones carry over to today", () => {
+  const now = new Date(2026, 11, 11, 11);
+  const days = workspaceAgendaWeek([], now, now, 0, [occurrence("Late", 11, "AVAILABLE")]);
+  expect(days.find((day) => day.iso === "2026-12-11")!.overdue.map((item) => item.title)).toEqual(["Late"]);
+  const carry = operationsAgendaCarryOverOverdue([], now, "2026-12-11", [
+    occurrence("Yesterday", 10, "MISSED"), occurrence("Done", 9, "COMPLETED_LATE"), occurrence("Today", 11, "MISSED"),
+  ]);
+  expect(carry.map((item) => item.title)).toEqual(["Yesterday"]);
 });

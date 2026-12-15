@@ -36,7 +36,7 @@ export function senecaActionNavigate(
       router.push({ pathname: "/recognition-hub", params: { openGive: "1" } });
       break;
     case "build_checklist":
-      router.push("/(app)/execute");
+      router.push({ pathname: "/workspace-forms", params: { teamId } });
       break;
     case "view_overdue_tasks":
       router.push("/(app)/execute");
@@ -61,7 +61,7 @@ export function briefingActionNavigate(
 ) {
   switch (actionId) {
     case "review_checklist":
-      router.push("/(app)/execute");
+      router.push({ pathname: "/workspace-forms", params: { teamId } });
       break;
     case "coach_owner":
     case "prepare_1on1":
@@ -95,7 +95,7 @@ export function briefingActionNavigate(
 export function quickActionNavigate(actionId: SenecaQuickAction["id"], teamId: string) {
   switch (actionId) {
     case "checklist":
-      router.push("/(app)/execute");
+      router.push({ pathname: "/workspace-forms", params: { teamId } });
       break;
     case "task":
       router.push({ pathname: "/create-task", params: { teamId } });
