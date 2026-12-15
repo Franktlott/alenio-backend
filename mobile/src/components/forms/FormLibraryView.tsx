@@ -1,16 +1,23 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Archive, ArchiveRestore, BarChart3, CalendarClock, CheckCircle2, Copy, FileText, Layers, ListChecks, MoreHorizontal, Pencil, Play, Search, Trash2 } from "lucide-react-native";
+import { Archive, ArchiveRestore, BarChart3, CalendarClock, Copy, FileText, Layers, ListChecks, MoreHorizontal, Pencil, Play, Search, Trash2 } from "lucide-react-native";
 import { AlenioBottomSheet } from "@/components/AlenioBottomSheet";
-import { workspaceColorsFor, workspaceSelection } from "@/components/workspace/workspace-colors";
+import { Button } from "@/components/ui";
+import { workspaceColorsFor } from "@/components/workspace/workspace-colors";
 import { tones } from "@/theme";
 import { fitsFormPhoneSplit } from "@/lib/form-phone-layout";
 import { hasCompletionFields } from "@/lib/form-answers";
-import { FORM_MODES, FORM_MODE_LABELS, formMode, scheduleLabel, type FormMode } from "@/lib/form-schedule";
+import { formMode, scheduleLabel } from "@/lib/form-schedule";
+import {
+  NO_FILTERS, activeFilterCount, filterLibrary, resultCountLabel, sortLibrary,
+  type LibraryFilters, type LibrarySort,
+} from "@/lib/form-library-filters";
 import type { FormDefinition, FormScheduleSummary } from "@/lib/forms";
-import { FormCard, FormCardHeader, FormScreenBand, FormCardStrip, FormText, formCardChrome } from "./FormCard";
+import { FormCard, FormCardHeader, FormScreenBand, FormText, formCardChrome } from "./FormCard";
 import { FormDetailPanel, type FormDetailAction } from "./FormDetailPanel";
+import { CONTROL_HEIGHT, CONTROL_RADIUS, FilterButton, FilterChips, FilterPopover, FilterSheet, SortControl, SortSheet } from "./FormLibraryFilters";
+import { FormPrimaryButton } from "./FormScreenChrome";
 
 export type FormLibraryEntry = {
   id: string;
@@ -25,18 +32,15 @@ export type FormLibraryEntry = {
   schedule?: FormScheduleSummary;
 };
 
-type Filter = "All" | "Published" | "Draft" | "Archived";
-type ModeFilter = "All" | FormMode;
-const filters: readonly Filter[] = ["All", "Published", "Draft", "Archived"];
-const modeFilters: readonly ModeFilter[] = ["All", ...FORM_MODES];
-const modeFilterLabel = (mode: ModeFilter) => (mode === "All" ? "All" : FORM_MODE_LABELS[mode]);
 const titleOf = (entry: FormLibraryEntry) => entry.definition.title.trim() || "Untitled form";
 /** The icon follows what the template is made of and how it runs, not a stored type. */
 const iconOf = (entry: FormLibraryEntry) => (entry.schedule && formMode(entry.schedule) !== "on_demand" ? CalendarClock : hasCompletionFields(entry.definition) ? ListChecks : FileText);
 const statusLabel = (entry: FormLibraryEntry) => (entry.archived ? "Archived" : entry.status);
+/** Filters become an anchored popover once there is room for one; phones get a bottom sheet. */
+const POPOVER_MIN_WIDTH = 700;
 
 export function FormLibraryView({
-  teamId, userId, entries, canManage, pending, notice, create, duplicating, onBack, onOpen, onDelete, onDuplicate, onArchive,
+  teamId, userId, entries, canManage, pending, notice, create, duplicating, onBack, onOpen, onDelete, onDuplicate, onArchive, onCreate, onTemplates,
 }: {
   teamId: string;
   userId: string;
@@ -51,117 +55,144 @@ export function FormLibraryView({
   onDelete: (entry: FormLibraryEntry) => void;
   onDuplicate: (entry: FormLibraryEntry) => void;
   onArchive: (entry: FormLibraryEntry, archived: boolean) => void;
+  /** Opens the Create sheet. Shown in the empty state for managers. */
+  onCreate?: () => void;
+  /** Opens the Create sheet on its templates step. */
+  onTemplates?: () => void;
 }) {
   const theme = workspaceColorsFor(useColorScheme() === "dark");
   const { width, height } = useWindowDimensions();
   const wide = fitsFormPhoneSplit(width, height);
-  const [filter, setFilter] = useState<Filter>("All");
-  const [modeFilter, setModeFilter] = useState<ModeFilter>("All");
+  const popover = width >= POPOVER_MIN_WIDTH;
+  const [applied, setApplied] = useState<LibraryFilters>(NO_FILTERS);
+  const [draft, setDraft] = useState<LibraryFilters>(NO_FILTERS);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [sort, setSort] = useState<LibrarySort>("updated");
+  const [sortOpen, setSortOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [selection, setSelection] = useState<string>();
   const [menu, setMenu] = useState<FormLibraryEntry>();
-  const query = search.trim().toLocaleLowerCase();
-  const visible = entries.filter((entry) => (
-    (modeFilter === "All" || formMode(entry.schedule) === modeFilter) &&
-    // "All" keeps archived templates out of the way; they have their own filter.
-    (filter === "Archived" ? entry.archived : !entry.archived && (filter === "All" || entry.status === filter)) &&
-    (!query || [titleOf(entry), entry.definition.description].some((text) => text.toLocaleLowerCase().includes(query)))
-  ));
+  const query = search.trim();
+  const filtered = activeFilterCount(applied) > 0 || Boolean(query);
+  const visible = sortLibrary(filterLibrary(entries, applied, search), sort);
   const selected = visible.find((entry) => entry.id === selection) ?? visible[0];
   const scrollProps = { keyboardShouldPersistTaps: "handled" as const, keyboardDismissMode: "on-drag" as const };
+  const hasEntries = entries.length > 0;
+  // The first-run state only makes sense once we know the workspace really has nothing.
+  const firstRun = !pending && !hasEntries;
+  const hasActive = entries.some((entry) => !entry.archived);
+
+  const openFilters = () => { setDraft(applied); setFilterOpen(true); };
+  const closeFilters = () => setFilterOpen(false);
+  const applyFilters = () => { setApplied(draft); setFilterOpen(false); };
+  const clearAll = () => { setApplied(NO_FILTERS); setSearch(""); };
+
+  const header = <View style={styles.header} testID="forms-library-header-block">
+    <View style={styles.headerCopy}>
+      <FormText kind="heading" color={theme.ink} accessibilityRole="header" numberOfLines={1} style={styles.title}>Forms & Checklists</FormText>
+      <FormText kind="supporting" color={theme.secondary} numberOfLines={2}>Standardize routines and track execution.</FormText>
+    </View>
+    {create}
+  </View>;
+
+  const emptyState = (icon: ReactNode, title: string, body: string, actions?: ReactNode, testID?: string, fill = false) => (
+    <View style={[styles.empty, fill && styles.emptyFill]} testID={testID}>
+      <View style={[styles.emptyIcon, { backgroundColor: theme.surface, borderColor: theme.border }]}>{icon}</View>
+      <FormText kind="heading" color={theme.ink} style={styles.center}>{title}</FormText>
+      <FormText kind="supporting" color={theme.secondary} style={[styles.center, styles.emptyBody]}>{body}</FormText>
+      {actions ? <View style={styles.emptyActions}>{actions}</View> : null}
+    </View>
+  );
 
   return <SafeAreaView edges={["left", "right", "bottom"]} style={[styles.screen, { backgroundColor: theme.neutral }]} testID="workspace-forms-screen">
     <FormScreenBand onBack={onBack} testID="forms-library-header" />
-    <View style={[styles.body, wide && styles.wide]} testID={wide ? "forms-library-split" : "forms-library-list"}>
-      <FormCard style={styles.pane} testID="forms-library-card">
-        <FormCardHeader
-          icon={<FileText size={formCardChrome.headerGlyph} color={theme.accent} />}
-          title="Forms & Checklists"
-          meta="Build forms, standardize routines and track operational execution."
-          actions={create}
-        />
-        <FormCardStrip style={styles.controls}>
-          <View style={[styles.search, { backgroundColor: theme.control, borderColor: theme.border }]}>
-            <Search size={15} color={theme.secondary} />
-            <TextInput value={search} onChangeText={setSearch} placeholder="Search forms & checklists…" placeholderTextColor={theme.secondary}
-              accessibilityLabel="Search forms and checklists" clearButtonMode="while-editing" returnKeyType="search"
-              style={[styles.input, { color: theme.ink }]} testID="forms-library-search" />
-          </View>
-          <View style={[styles.segment, { borderColor: theme.border, backgroundColor: theme.control }]} accessibilityRole="tablist">
-            {modeFilters.map((option) => {
-              const on = option === modeFilter;
-              return <Pressable key={option} onPress={() => setModeFilter(option)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-                style={[styles.segmentItem, on && { backgroundColor: workspaceSelection.gradient[1] }]} testID={`forms-mode-${option.replace("_", "-")}`}>
-                <FormText kind="meta" color={on ? workspaceSelection.ink : theme.secondary} style={styles.filterText}>{modeFilterLabel(option)}</FormText>
-              </Pressable>;
-            })}
-          </View>
-          {canManage ? <View style={styles.filters}>
-            {filters.map((option) => {
-              const on = option === filter;
-              return <Pressable key={option} onPress={() => setFilter(option)} accessibilityRole="button" accessibilityState={{ selected: on }}
-                style={[styles.filter, { backgroundColor: on ? workspaceSelection.gradient[1] : theme.control, borderColor: on ? workspaceSelection.gradient[1] : theme.border }]}
-                testID={`forms-filter-${option.toLowerCase()}`}>
-                <FormText kind="meta" color={on ? workspaceSelection.ink : theme.secondary} style={styles.filterText}>{option}</FormText>
-              </Pressable>;
-            })}
-          </View> : null}
-        </FormCardStrip>
-        <ScrollView {...scrollProps} style={styles.scroll} contentContainerStyle={styles.list}>
-          {notice}
-          {!pending && !visible.length ? <View style={styles.empty}>
-            <View style={[styles.emptyIcon, { backgroundColor: theme.soft }]}><FileText size={16} color={theme.plum} /></View>
-            <FormText kind="rowTitle" color={theme.ink} style={styles.center}>{query || modeFilter !== "All" ? "No matching templates" : filter === "Archived" ? "Nothing archived" : filter === "Draft" ? "No drafts yet" : filter === "Published" || !canManage ? "Nothing published yet" : "Nothing here yet"}</FormText>
-            <FormText kind="supporting" color={theme.secondary} style={styles.center}>{query || modeFilter !== "All" ? "Try a different search or filter." : filter === "Archived" ? "Archived forms and checklists appear here." : filter === "Published" || !canManage ? "Published forms and checklists will appear here." : "Use New to start from scratch or a template."}</FormText>
-          </View> : null}
-          {visible.map((entry, index) => {
-            const active = wide && selected?.id === entry.id;
-            const published = entry.status === "Published";
-            const Icon = iconOf(entry);
-            return <View key={entry.id} style={[styles.entry, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.divider }]}>
-              <View style={[styles.row, active && { backgroundColor: theme.soft }]}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`${statusLabel(entry)}, ${scheduleLabel(entry.schedule)}: ${titleOf(entry)}`}
-                accessibilityState={wide ? { selected: active } : undefined}
-                onPress={() => wide ? setSelection(entry.id) : onOpen(published && !entry.archived ? "fill" : "edit", entry.id)}
-                style={styles.rowMain}
-                testID={`forms-${entry.status.toLowerCase()}-${entry.id}`}>
-                <View style={[styles.tile, { backgroundColor: active ? theme.control : theme.soft }]}><Icon size={16} color={active ? theme.accent : theme.plum} /></View>
-                <View style={styles.grow}>
-                  <View style={styles.titleLine}>
-                    <FormText kind="rowTitle" color={theme.ink} numberOfLines={2} style={styles.grow}>{titleOf(entry)}</FormText>
-                    <View style={[styles.badge, { backgroundColor: published && !entry.archived ? tones.success.bg : theme.neutral }]}>
-                      {entry.archived ? <Archive size={10} color={theme.secondary} /> : published ? <CheckCircle2 size={11} color={tones.success.fg} /> : <Pencil size={10} color={theme.secondary} />}
-                      <FormText kind="meta" color={published && !entry.archived ? tones.success.fg : theme.secondary} style={styles.badgeText}>{statusLabel(entry)}</FormText>
-                    </View>
-                  </View>
-                  {entry.definition.description.trim() ? <FormText kind="supporting" color={theme.secondary} numberOfLines={1}>{entry.definition.description}</FormText> : null}
-                  <FormText kind="meta" color={theme.secondary} numberOfLines={2}>{`${scheduleLabel(entry.schedule)} · ${entry.metadata}`}</FormText>
-                </View>
-              </Pressable>
-              {canManage ? <Pressable accessibilityRole="button" accessibilityLabel={`More actions for ${titleOf(entry)}`}
-                onPress={() => setMenu(entry)} hitSlop={6} style={styles.more} testID={`forms-menu-${entry.id}`}>
-                <MoreHorizontal size={18} color={theme.secondary} />
-              </Pressable> : null}
+    <View style={[styles.body, wide && hasEntries && styles.wide]} testID={wide ? "forms-library-split" : "forms-library-list"}>
+      <View style={styles.pane} testID="forms-library-pane">
+        {header}
+        {notice ? <View style={styles.notice}>{notice}</View> : null}
+
+        {firstRun ? (canManage
+          ? emptyState(<ListChecks size={22} color={theme.plum} />, "Create your first form or checklist",
+            "Build custom forms and repeatable routines to keep your operations running smoothly.",
+            <>
+              <FormPrimaryButton label="Create new" onPress={onCreate} fullWidth testID="forms-empty-create" />
+              <Button label="Browse templates" variant="secondary" onPress={onTemplates} fullWidth testID="forms-empty-templates" />
+            </>, "forms-empty-first-run", true)
+          : emptyState(<FileText size={22} color={theme.plum} />, "Nothing here yet", "Published forms and checklists will appear here.", undefined, "forms-empty-first-run", true)
+        ) : null}
+
+        {hasEntries ? <>
+          <View style={styles.controls}>
+            <View style={styles.controlRow}>
+              <View style={[styles.search, { backgroundColor: theme.control, borderColor: theme.border }]}>
+                <Search size={16} color={theme.secondary} />
+                <TextInput value={search} onChangeText={setSearch} placeholder="Search forms & checklists" placeholderTextColor={theme.secondary}
+                  accessibilityLabel="Search forms and checklists" clearButtonMode="while-editing" returnKeyType="search"
+                  style={[styles.input, { color: theme.ink }]} testID="forms-library-search" />
               </View>
-            </View>;
-          })}
-        </ScrollView>
-      </FormCard>
-      {wide ? selected ? <FormDetailPanel key={selected.id} teamId={teamId} userId={userId} entry={selected} canManage={canManage}
-        duplicating={duplicating} onOpen={onOpen} onDelete={onDelete} onDuplicate={onDuplicate} onArchive={onArchive} /> : <FormCard style={styles.pane} testID="forms-library-panel-empty">
+              <FilterButton filters={applied} open={filterOpen} onPress={filterOpen ? closeFilters : openFilters} />
+              {popover && filterOpen ? <FilterPopover draft={draft} onChange={setDraft} onReset={() => setDraft(NO_FILTERS)} onApply={applyFilters} showStatus={canManage} /> : null}
+            </View>
+          </View>
+          <FilterChips filters={applied} onRemove={(key) => setApplied({ ...applied, [key]: "All" })} onClear={() => setApplied(NO_FILTERS)} />
+          <View style={styles.utility}>
+            <FormText kind="supporting" color={theme.secondary} testID="forms-library-count">{resultCountLabel(visible.length)}</FormText>
+            <SortControl sort={sort} onPress={() => setSortOpen(true)} />
+          </View>
+          {popover && filterOpen ? <Pressable style={styles.backdrop} onPress={closeFilters} accessibilityLabel="Close filters" testID="forms-filter-backdrop" /> : null}
+          <ScrollView {...scrollProps} style={styles.scroll} contentContainerStyle={styles.list}>
+            {!pending && !visible.length ? (filtered
+              ? emptyState(<Search size={20} color={theme.plum} />, "No matching results", "Try a different search, or clear your filters to see everything.",
+                <Button label="Clear filters" variant="secondary" onPress={clearAll} testID="forms-clear-filters" />, "forms-empty-no-match")
+              : hasActive
+                ? emptyState(<FileText size={20} color={theme.plum} />, "Nothing here yet", "Published forms and checklists will appear here.", undefined, "forms-empty-none")
+                : emptyState(<Archive size={20} color={theme.plum} />, "Everything is archived", "Archived forms and checklists are hidden by default.",
+                  <Button label="View archived" variant="secondary" onPress={() => setApplied({ ...NO_FILTERS, status: "Archived" })} testID="forms-view-archived" />, "forms-empty-archived")
+            ) : null}
+            {visible.map((entry) => {
+              const active = wide && selected?.id === entry.id;
+              const published = entry.status === "Published";
+              const Icon = iconOf(entry);
+              return <View key={entry.id} style={[styles.row, { backgroundColor: theme.surface, borderColor: active ? theme.accent : theme.border }]}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`${statusLabel(entry)}, ${scheduleLabel(entry.schedule)}: ${titleOf(entry)}`}
+                  accessibilityState={wide ? { selected: active } : undefined}
+                  onPress={() => wide ? setSelection(entry.id) : onOpen(published && !entry.archived ? "fill" : "edit", entry.id)}
+                  style={styles.rowMain}
+                  testID={`forms-${entry.status.toLowerCase()}-${entry.id}`}>
+                  <View style={[styles.tile, { backgroundColor: theme.neutral }]}><Icon size={16} color={theme.plum} /></View>
+                  <View style={styles.grow}>
+                    <FormText kind="rowTitle" color={theme.ink} numberOfLines={2}>{titleOf(entry)}</FormText>
+                    {entry.definition.description.trim() ? <FormText kind="supporting" color={theme.secondary} numberOfLines={1}>{entry.definition.description}</FormText> : null}
+                    <FormText kind="meta" color={theme.secondary} numberOfLines={2}>
+                      <FormText kind="meta" color={published && !entry.archived ? tones.success.fg : theme.secondary} style={styles.status}>{statusLabel(entry)}</FormText>
+                      {` · ${scheduleLabel(entry.schedule)} · ${entry.metadata}`}
+                    </FormText>
+                  </View>
+                </Pressable>
+                {canManage ? <Pressable accessibilityRole="button" accessibilityLabel={`More actions for ${titleOf(entry)}`}
+                  onPress={() => setMenu(entry)} hitSlop={6} style={styles.more} testID={`forms-menu-${entry.id}`}>
+                  <MoreHorizontal size={18} color={theme.secondary} />
+                </Pressable> : null}
+              </View>;
+            })}
+          </ScrollView>
+        </> : null}
+      </View>
+      {wide && hasEntries ? selected ? <FormDetailPanel key={selected.id} teamId={teamId} userId={userId} entry={selected} canManage={canManage}
+        duplicating={duplicating} onOpen={onOpen} onDelete={onDelete} onDuplicate={onDuplicate} onArchive={onArchive} /> : <FormCard style={styles.detailPane} testID="forms-library-panel-empty">
         <FormCardHeader icon={<Layers size={formCardChrome.headerGlyph} color={theme.accent} />} title="Form details"
-          meta={pending ? "Loading forms…" : entries.length ? "Nothing to show yet" : canManage ? "Create your first template" : "No form selected"} />
+          meta={pending ? "Loading forms…" : "Nothing to show"} />
         <View style={styles.placeholder}>
-          <View style={[styles.emptyIcon, { backgroundColor: theme.soft }]}><FileText size={16} color={theme.plum} /></View>
-          <FormText kind="rowTitle" color={theme.ink} style={styles.center}>
-            {entries.length ? "Nothing selected" : canManage ? "Create your first template" : "Nothing here yet"}
-          </FormText>
+          <View style={[styles.emptyIcon, { backgroundColor: theme.surface, borderColor: theme.border }]}><FileText size={18} color={theme.plum} /></View>
+          <FormText kind="rowTitle" color={theme.ink} style={styles.center}>Nothing selected</FormText>
           <FormText kind="supporting" color={theme.secondary} style={styles.center}>
-            {entries.length ? "Choose a template on the left to see its details." : canManage ? "Use New to get started. Details, responses and activity will show here." : "Published forms and checklists will appear here."}
+            {visible.length ? "Choose a template on the left to see its details." : "No forms or checklists match the current filters."}
           </FormText>
         </View>
       </FormCard> : null}
     </View>
+    {!popover ? <FilterSheet visible={filterOpen} draft={draft} onChange={setDraft} onReset={() => setDraft(NO_FILTERS)} onApply={applyFilters} onClose={closeFilters} showStatus={canManage} /> : null}
+    <SortSheet visible={sortOpen} sort={sort} onPick={(next) => { setSort(next); setSortOpen(false); }} onClose={() => setSortOpen(false)} />
     <AlenioBottomSheet visible={Boolean(menu)} title={menu ? titleOf(menu) : ""} subtitle={menu ? `${scheduleLabel(menu.schedule)} · ${statusLabel(menu)}` : undefined} compact onClose={() => setMenu(undefined)} testID="forms-menu-sheet">
       {menu ? <View>
         {([
@@ -189,32 +220,36 @@ export function FormLibraryView({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  body: { flex: 1, width: "100%", maxWidth: 740, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 12 },
-  wide: { flexDirection: "row", maxWidth: 1180, gap: 12 },
-  pane: { flex: 1, minWidth: 0, minHeight: 0 },
-  scroll: { flex: 1, minHeight: 0 },
-  list: { padding: formCardChrome.bodyPad, gap: 0 },
-  controls: { gap: 6, paddingVertical: 8 },
+  body: { flex: 1, width: "100%", maxWidth: 740, alignSelf: "center", paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8 },
+  wide: { flexDirection: "row", maxWidth: 1180, gap: 16 },
+  pane: { flex: 1, minWidth: 0, minHeight: 0, gap: 12 },
+  detailPane: { flex: 1, minWidth: 0, minHeight: 0 },
+  header: { flexDirection: "row", alignItems: "center", gap: 12 },
+  headerCopy: { flex: 1, minWidth: 0, gap: 2 },
+  title: { fontSize: 20, lineHeight: 26, letterSpacing: -0.4 },
+  notice: { gap: 8 },
+  // Above the list and the backdrop so the popover can overlap both.
+  controls: { zIndex: 10, elevation: 10 },
+  controlRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  search: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, height: CONTROL_HEIGHT, borderRadius: CONTROL_RADIUS, borderWidth: 1, gap: 8 },
+  input: { flex: 1, height: CONTROL_HEIGHT, fontSize: 14, paddingVertical: 0 },
+  utility: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, minHeight: 24 },
+  backdrop: { ...StyleSheet.absoluteFill, zIndex: 5, elevation: 5 },
+  scroll: { flex: 1, minHeight: 0, zIndex: 1 },
+  list: { gap: 8, paddingBottom: 24 },
   grow: { flex: 1, minWidth: 0, gap: 1 },
   tile: { width: formCardChrome.headerIcon, height: formCardChrome.headerIcon, borderRadius: formCardChrome.headerIconRadius, alignItems: "center", justifyContent: "center" },
-  search: { flexDirection: "row", alignItems: "center", paddingHorizontal: 10, minHeight: 36, borderRadius: 10, borderWidth: 1, gap: 6 },
-  input: { flex: 1, minHeight: 34, fontSize: 13 },
-  filters: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  segment: { flexDirection: "row", borderWidth: 1, borderRadius: 10, padding: 2, gap: 2 },
-  segmentItem: { flex: 1, minHeight: 26, alignItems: "center", justifyContent: "center", borderRadius: 8 },
-  filter: { minHeight: 28, justifyContent: "center", paddingHorizontal: 12, borderWidth: 1, borderRadius: 14 },
-  filterText: { fontWeight: "600" },
-  entry: { paddingVertical: 2 },
-  row: { flexDirection: "row", alignItems: "center", minHeight: 52, paddingHorizontal: 6, gap: 4, borderRadius: 10 },
-  rowMain: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 8 },
-  titleLine: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
-  more: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  row: { flexDirection: "row", alignItems: "center", minHeight: 60, borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingLeft: 12, paddingRight: 4, gap: 4 },
+  rowMain: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "flex-start", gap: 10, paddingVertical: 11 },
+  status: { fontWeight: "600" },
+  more: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   menuRow: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36, paddingHorizontal: 2 },
   menuText: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
-  badge: { flexDirection: "row", alignItems: "center", borderRadius: 10, paddingHorizontal: 7, paddingVertical: 3, gap: 4 },
-  badgeText: { fontWeight: "600" },
-  empty: { alignItems: "center", gap: 6, paddingVertical: 16 },
-  emptyIcon: { width: formCardChrome.headerIcon, height: formCardChrome.headerIcon, borderRadius: formCardChrome.headerIconRadius, alignItems: "center", justifyContent: "center" },
+  empty: { alignItems: "center", gap: 6, paddingVertical: 32, paddingHorizontal: 12 },
+  emptyFill: { flex: 1, justifyContent: "center", paddingVertical: 0, paddingBottom: 48 },
+  emptyIcon: { width: 48, height: 48, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, alignItems: "center", justifyContent: "center", marginBottom: 6 },
+  emptyBody: { maxWidth: 300 },
+  emptyActions: { width: "100%", maxWidth: 280, gap: 8, marginTop: 14, alignItems: "center" },
   center: { textAlign: "center" },
   placeholder: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6, padding: 24 },
 });

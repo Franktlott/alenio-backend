@@ -238,6 +238,8 @@ function LibraryPage({ teamId, userId, canManage }: Context & { canManage: boole
   ];
   entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const [creating, setCreating] = useState(false);
+  const [createStep, setCreateStep] = useState<"start" | "templates">("start");
+  const openCreate = (step: "start" | "templates" = "start") => { setCreateStep(step); setCreating(true); };
   const [senecaOpen, setSenecaOpen] = useState(false);
   const create = useMutation({
     mutationFn: (definition: FormDefinition) => formsApi.create(teamId, definition),
@@ -305,7 +307,9 @@ function LibraryPage({ teamId, userId, canManage }: Context & { canManage: boole
     onDuplicate={(entry) => duplicate.mutate(entry)}
     onArchive={(entry, archived) => archive.mutate({ id: entry.id, archived })}
     onDelete={(entry) => { remove.reset(); setDeleteTarget(entry); }}
-    create={canManage && library.isSuccess ? <NewFormButton onPress={() => setCreating(true)} disabled={create.isPending} loading={create.isPending} /> : undefined}
+    onCreate={canManage ? () => openCreate() : undefined}
+    onTemplates={canManage ? () => openCreate("templates") : undefined}
+    create={canManage && library.isSuccess ? <NewFormButton onPress={() => openCreate()} disabled={create.isPending} loading={create.isPending} /> : undefined}
     notice={<>
       {create.isError ? <Failure error={create.error} /> : null}
       {duplicate.isError ? <Failure error={duplicate.error} /> : null}
@@ -314,7 +318,7 @@ function LibraryPage({ teamId, userId, canManage }: Context & { canManage: boole
       {library.isError ? <Failure error={library.error} retry={() => void library.refetch()} /> : null}
     </>}
   />
-  {canManage ? <FormCreateSheet visible={creating} busy={create.isPending} onClose={() => setCreating(false)} onPick={(definition) => create.mutate(definition)} onSeneca={() => { setCreating(false); setSenecaOpen(true); }} /> : null}
+  {canManage ? <FormCreateSheet visible={creating} startAt={createStep} busy={create.isPending} onClose={() => setCreating(false)} onPick={(definition) => create.mutate(definition)} onSeneca={() => { setCreating(false); setSenecaOpen(true); }} /> : null}
   {canManage ? <SenecaGenerateFormSheet visible={senecaOpen} teamId={teamId} saving={create.isPending} error={create.isError ? errorText(create.error) : null}
     onClose={() => setSenecaOpen(false)} onCreate={(definition) => create.mutate(definition)} /> : null}
   {canManage && deleteTarget ? <Modal transparent animationType="fade" supportedOrientations={[...MODAL_SUPPORTED_ORIENTATIONS]} onRequestClose={cancelDelete}>

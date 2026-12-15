@@ -20,9 +20,11 @@ const TEMPLATE_ICONS: Record<FormTemplateIcon, typeof Wrench> = {
  * template, or ask Seneca to draft a checklist, then add the fields that make it a survey, a report
  * or a routine.
  */
-export function FormCreateSheet({ visible, busy, onClose, onPick, onSeneca }: {
+export function FormCreateSheet({ visible, busy, startAt = "start", onClose, onPick, onSeneca }: {
   visible: boolean;
   busy?: boolean;
+  /** Which step opens first. "templates" is for the Browse templates shortcut. */
+  startAt?: "start" | "templates";
   onClose: () => void;
   onPick: (definition: FormDefinition) => void;
   /** Opens Seneca to draft a checklist. Omitted where Seneca isn't available. */
@@ -30,7 +32,7 @@ export function FormCreateSheet({ visible, busy, onClose, onPick, onSeneca }: {
 }) {
   const theme = useFormCardTheme();
   const [step, setStep] = useState<"start" | "templates">("start");
-  useEffect(() => { if (!visible) setStep("start"); }, [visible]);
+  useEffect(() => { setStep(visible ? startAt : "start"); }, [visible, startAt]);
 
   const row = (key: string, title: string, body: string, Icon: typeof Wrench | typeof SenecaMark, onPress: () => void, first: boolean, chevron = true) => (
     <Pressable key={key} accessibilityRole="button" accessibilityLabel={title} accessibilityHint={body}
