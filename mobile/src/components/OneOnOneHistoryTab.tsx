@@ -22,6 +22,7 @@ import { toast } from "burnt";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
+import { LinearGradient } from "expo-linear-gradient";
 import {
   Plus,
   X,
@@ -32,8 +33,8 @@ import {
   Sparkles,
   MoreVertical,
   Check,
-  CalendarCheck,
   Calendar,
+  CalendarCheck,
   Trash2,
   Printer,
   Download,
@@ -44,6 +45,7 @@ import {
   LogOut,
   Mic,
 } from "lucide-react-native";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
 import { api } from "@/lib/api/api";
 import type { Task } from "@/lib/types";
 import { invalidateTaskCaches } from "@/lib/invalidate-task-caches";
@@ -60,7 +62,9 @@ import { EmbeddedVideoCall } from "@/components/video/EmbeddedVideoCall";
 import { AlenioHeaderBrand } from "@/components/AlenioHeaderBrand";
 import { CheckInEmptyState } from "@/components/development/CheckInEmptyState";
 import { CheckInTranscriptPanel } from "@/components/development/CheckInTranscriptPanel";
+import { Button } from "@/components/ui";
 import { SenecaIcon } from "@/components/seneca/SenecaIcon";
+import { brandGradient } from "@/theme";
 import { isAudioRecordingSupported } from "@/lib/expo-audio-module";
 import { useCheckInRecordingStore } from "@/lib/state/check-in-recording-store";
 import {
@@ -893,7 +897,7 @@ export function OneOnOneHistoryTab({
                       backgroundColor: "#F0ECFF",
                     }}
                   >
-                    <CalendarCheck size={15} color="#684BFF" strokeWidth={2.2} />
+                    <CheckInIcon size={15} color="#684BFF" strokeWidth={2.2} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
@@ -1009,22 +1013,23 @@ export function OneOnOneHistoryTab({
     void loadMeetings();
   }, [loadMeetings]);
 
-  useEffect(
-    () =>
-      realtimeClient.onInboxUpdated((event) => {
-        if (event.kind !== "team" || event.teamId !== teamId) return;
-        if (
-          event.resource &&
-          event.resource !== "calendar" &&
-          event.resource !== "check_ins"
-        ) {
-          return;
-        }
-        void loadMeetings();
-        void refetchPlannedOneOnOnes();
-      }),
-    [loadMeetings, refetchPlannedOneOnOnes, teamId],
-  );
+  useEffect(() => {
+    const unsubscribe = realtimeClient.onInboxUpdated((event) => {
+      if (event.kind !== "team" || event.teamId !== teamId) return;
+      if (
+        event.resource &&
+        event.resource !== "calendar" &&
+        event.resource !== "check_ins"
+      ) {
+        return;
+      }
+      void loadMeetings();
+      void refetchPlannedOneOnOnes();
+    });
+    return () => {
+      unsubscribe?.();
+    };
+  }, [loadMeetings, refetchPlannedOneOnOnes, teamId]);
 
   useEffect(() => {
     if (
@@ -1247,7 +1252,7 @@ export function OneOnOneHistoryTab({
             flexShrink: 0,
           }}
         >
-          <CalendarCheck size={16} color="#1F2937" strokeWidth={2.2} />
+          <CheckInIcon size={16} color="#1F2937" strokeWidth={2.2} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
@@ -3990,6 +3995,19 @@ export function OneOnOneHistoryTab({
 
   const showEmptyState =
     !loadingMeetings && meetings.length === 0 && activeRecordings.length === 0;
+  const viewAllUpcoming = canViewUpcoming && upcomingPlanned.length > visibleUpcomingCount ? (
+    <Pressable
+      onPress={() => setUpcomingListOpen(true)}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel="View all upcoming check-ins"
+      style={{ alignSelf: "flex-end", paddingHorizontal: 4, minHeight: 28, justifyContent: "center" }}
+    >
+      <Text style={{ fontSize: 10, fontWeight: "700", color: "#4361EE" }}>
+        View all
+      </Text>
+    </Pressable>
+  ) : null;
 
   return (
     <View
@@ -4068,73 +4086,57 @@ export function OneOnOneHistoryTab({
         </View>
       </AlenioBottomSheet>
 
-      <View
-        style={{
-          minHeight: 28,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <Text
+      {!showEmptyState ? (
+        <View
           style={{
-            flexShrink: 1,
-            fontSize: 11,
-            lineHeight: 14,
-            fontWeight: "800",
-            letterSpacing: 0.75,
-            color: "#475569",
-            textTransform: "uppercase",
+            minHeight: 32,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
           }}
         >
-          Check-ins
-        </Text>
-      {(!showEmptyState && canCreate) ||
-      upcomingPlanned.length > visibleUpcomingCount ? (
-        <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
-          {upcomingPlanned.length > visibleUpcomingCount ? (
-            <Pressable
-              onPress={() => setUpcomingListOpen(true)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="View all upcoming check-ins"
-              style={{ paddingHorizontal: 4, minHeight: 28, justifyContent: "center" }}
-            >
-              <Text style={{ fontSize: 10, fontWeight: "700", color: "#4361EE" }}>
-                View all
-              </Text>
-            </Pressable>
-          ) : null}
-          {!showEmptyState && canCreate ? (
-          <>
-          <Pressable
-            onPress={() => void startCreate()}
-            hitSlop={8}
+          <Text
             style={{
-              minHeight: 28,
-              paddingHorizontal: 8,
-              borderRadius: 9,
-              justifyContent: "center",
-              borderWidth: 1,
-              borderColor: "#E2E5EA",
-              backgroundColor: "#FFFFFF",
+              flexShrink: 1,
+              fontSize: 11,
+              lineHeight: 14,
+              fontWeight: "800",
+              letterSpacing: 0.75,
+              color: "#475569",
+              textTransform: "uppercase",
             }}
-            accessibilityRole="button"
-            accessibilityLabel="Start a new check-in"
-            testID="new-check-in-button"
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-              <Plus size={14} color="#172033" strokeWidth={2.4} />
-              <Text style={{ fontSize: 12, fontWeight: "700", color: "#172033" }}>
-                New check-in
-              </Text>
+            Check-ins
+          </Text>
+          {viewAllUpcoming || (canCreate && !isSelf) ? (
+            <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
+              {viewAllUpcoming}
+              {canCreate && !isSelf ? (
+                <Button
+                  size="sm"
+                  onPress={() => void startCreate()}
+                  hitSlop={7}
+                  accessibilityLabel="Start a new check-in"
+                  testID="new-check-in-button"
+                  style={{ height: 32, borderRadius: 10 }}
+                >
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={[brandGradient.colors[0], "#7C3AED"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={[StyleSheet.absoluteFill, { borderRadius: 10 }]}
+                  />
+                  <Plus size={14} color="#FFFFFF" strokeWidth={2.2} />
+                  <Text style={{ fontSize: 12.5, fontWeight: "700", color: "#FFFFFF" }}>
+                    New check-in
+                  </Text>
+                </Button>
+              ) : null}
             </View>
-          </Pressable>
-          </>
           ) : null}
         </View>
       ) : null}
-      </View>
 
       <CheckInListContainer scroll={embeddedListScroll}>
       {plannedLoadError ? (
@@ -4145,23 +4147,26 @@ export function OneOnOneHistoryTab({
             : "."}
         </Text>
       ) : canViewUpcoming && upcomingPlanned.length > 0 ? (
-        <View
-          style={{
-            height: plannedOneOnOneListHeight(visibleUpcomingCount),
-            overflow: "hidden",
-            marginBottom: 2,
-          }}
-          testID="planned-one-on-one-list"
-        >
-          <FlatList
-            data={upcomingPlanned.slice(0, visibleUpcomingCount)}
-            keyExtractor={(event) => event.id}
-            renderItem={renderPlannedOneOnOneRow}
-            scrollEnabled={false}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-          />
-        </View>
+        <>
+          {showEmptyState ? viewAllUpcoming : null}
+          <View
+            style={{
+              height: plannedOneOnOneListHeight(visibleUpcomingCount),
+              overflow: "hidden",
+              marginBottom: 2,
+            }}
+            testID="planned-one-on-one-list"
+          >
+            <FlatList
+              data={upcomingPlanned.slice(0, visibleUpcomingCount)}
+              keyExtractor={(event) => event.id}
+              renderItem={renderPlannedOneOnOneRow}
+              scrollEnabled={false}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            />
+          </View>
+        </>
       ) : null}
 
       {loadingMeetings ? (
@@ -4177,6 +4182,17 @@ export function OneOnOneHistoryTab({
             compact={meetingToolMode || !embeddedListScroll}
             error={err}
             onStart={canCreate ? () => void startCreate() : undefined}
+            onSchedule={
+              canCreate && !isSelf
+                ? () =>
+                    router.push(
+                      planOneOnOneHref(teamId, {
+                        memberUserId,
+                        myRole: myRole ?? undefined,
+                      }),
+                    )
+                : undefined
+            }
           />
         </View>
       ) : recentMeetings.length > 0 || activeRecordings.length > 0 ? (

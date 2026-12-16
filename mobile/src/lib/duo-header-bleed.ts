@@ -1,17 +1,32 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Height of the purple tab header band, mirrored into the Duo status column
- * so the color runs straight across under the clock at the same height.
+ * Full purple band height (Home hero or tab band) — Duo status column match.
  */
 let bleedHeight = 0;
+/**
+ * App chrome only (logo / bell / avatar row). Labeled iPad rail must clear
+ * this — not the tall Home hero — or the white rail drops halfway down.
+ */
+let chromeBleedHeight = 0;
 const listeners = new Set<() => void>();
+
+function emit(): void {
+  listeners.forEach((listener) => listener());
+}
 
 export function setDuoHeaderBleedHeight(height: number): void {
   const next = Math.max(0, Math.round(height));
   if (Math.abs(bleedHeight - next) < 1) return;
   bleedHeight = next;
-  listeners.forEach((listener) => listener());
+  emit();
+}
+
+export function setChromeHeaderBleedHeight(height: number): void {
+  const next = Math.max(0, Math.round(height));
+  if (Math.abs(chromeBleedHeight - next) < 1) return;
+  chromeBleedHeight = next;
+  emit();
 }
 
 function subscribe(listener: () => void): () => void {
@@ -21,10 +36,18 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function getSnapshot(): number {
+function getBleedSnapshot(): number {
   return bleedHeight;
 }
 
+function getChromeSnapshot(): number {
+  return chromeBleedHeight;
+}
+
 export function useDuoHeaderBleedHeight(): number {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useSyncExternalStore(subscribe, getBleedSnapshot, getBleedSnapshot);
+}
+
+export function useChromeHeaderBleedHeight(): number {
+  return useSyncExternalStore(subscribe, getChromeSnapshot, getChromeSnapshot);
 }

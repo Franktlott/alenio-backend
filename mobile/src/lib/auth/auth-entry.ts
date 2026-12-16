@@ -10,15 +10,21 @@ export function mobileHomeHref(_isAdmin: boolean) {
   return "/(app)/home";
 }
 
+/** Coalesce overlapping post-auth navigations (layout + sign-in both used to fire). */
+let homeNavGeneration = 0;
+
 /** Navigate after Stack.Protected mounts the authenticated stack (never call from render). */
 export function navigateToMobileHomeWithRetry(isAdmin: boolean, queryClient?: QueryClient) {
-  let cancelled = false;
+  const generation = ++homeNavGeneration;
+  let finished = false;
   const timers: ReturnType<typeof setTimeout>[] = [];
 
   const attempt = async (label: string) => {
-    if (cancelled) return;
+    if (finished || generation !== homeNavGeneration) return;
     try {
       const destination = await resolveAuthenticatedDestination(isAdmin, queryClient);
+      if (finished || generation !== homeNavGeneration) return;
+      finished = true;
       router.replace(destination as never);
       agentDebugLog("nav attempt", {
         runId: "auth-simplify-v4",
@@ -31,17 +37,17 @@ export function navigateToMobileHomeWithRetry(isAdmin: boolean, queryClient?: Qu
     }
   };
 
+  void attempt("immediate");
   InteractionManager.runAfterInteractions(() => {
     void attempt("afterInteractions");
   });
-
-  void attempt("immediate");
-  for (const ms of [150, 600]) {
-    timers.push(setTimeout(() => void attempt(`t+${ms}`), ms));
-  }
+  // One delayed retry only — older multi-timers felt like the app "refreshing".
+  timers.push(setTimeout(() => void attempt("t+400"), 400));
 
   return () => {
-    cancelled = true;
+    // Clear pending retries only. Do NOT cancel an in-flight resolve —
+    // layout effect cleanup on pathname flicker (/welcome → /) was aborting
+    // a successful destination and leaving the index spinner forever.
     timers.forEach(clearTimeout);
   };
 }

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -39,6 +39,7 @@ function toDateInputValue(d: Date): string {
 
 export function CreateTaskPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [params] = useSearchParams();
   const teamIdFromUrl = params.get("teamId")?.trim() ?? "";
 
@@ -145,6 +146,7 @@ export function CreateTaskPage() {
         isJoint: !isReminder && assigneeIds.length > 1 && isJoint,
         subtasks: subtasks.map((s) => s.trim()).filter(Boolean),
       });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.teamTasks(selectedTeamId) });
       navigate("/workspace/tasks");
     } catch (err) {
       setFormErr(err instanceof Error ? err.message : "Could not create task.");

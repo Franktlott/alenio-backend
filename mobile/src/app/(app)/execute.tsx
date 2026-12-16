@@ -1493,15 +1493,20 @@ export default function TasksScreen() {
     scheduleTaskStatusMutation.mutate(task);
   };
 
+  const openFullTaskDetails = (task: Task) => {
+    if (!activeTeamId) return;
+    clearAgendaSelection();
+    queryClient.setQueryData(["task", task.id, activeTeamId], task);
+    router.push({
+      pathname: "/task-detail",
+      params: { taskId: task.id, teamId: activeTeamId },
+    });
+  };
+
   const completePreviewTask = (task: Task) => {
-    if (isFeedbackTaskDescription(task.description)) {
-      clearAgendaSelection();
-      if (!activeTeamId) return;
-      queryClient.setQueryData(["task", task.id, activeTeamId], task);
-      router.push({
-        pathname: "/task-detail",
-        params: { taskId: task.id, teamId: activeTeamId },
-      });
+    // Form-required and feedback tasks must open detail — never mark done here.
+    if (task.requiredFormId || isFeedbackTaskDescription(task.description)) {
+      openFullTaskDetails(task);
       return;
     }
     scheduleTaskStatusMutation.mutate(task);
@@ -3664,6 +3669,7 @@ export default function TasksScreen() {
             teamId={activeTeamId}
             currentUserId={currentUserId}
             isOwnerOrLeader={isOwnerOrLeader}
+            canWrite={access.canWrite}
             canWriteNotes={
               previewTask ? canWriteTaskNotes(previewTask) : false
             }
@@ -3680,10 +3686,16 @@ export default function TasksScreen() {
                   }
                 : undefined
             }
+            onOpenDetails={
+              previewTask
+                ? () => openFullTaskDetails(previewTask)
+                : undefined
+            }
             onComplete={
               access.canWrite &&
               previewTask &&
-              previewTask.status !== "done"
+              previewTask.status !== "done" &&
+              !previewTask.requiredFormId
                 ? () => completePreviewTask(previewTask)
                 : undefined
             }
@@ -5820,6 +5832,7 @@ export default function TasksScreen() {
                           isOwnerOrLeader={isOwnerOrLeader}
                           teamId={activeTeamId}
                           currentUserId={currentUserId}
+                          canWrite={access.canWrite}
                           canWriteTaskNotes={
                             previewTask ? canWriteTaskNotes(previewTask) : false
                           }
@@ -5859,10 +5872,16 @@ export default function TasksScreen() {
                                 }
                               : undefined
                           }
+                          onOpenTaskDetails={
+                            previewTask
+                              ? () => openFullTaskDetails(previewTask)
+                              : undefined
+                          }
                           onCompleteTask={
                             access.canWrite &&
                             previewTask &&
-                            previewTask.status !== "done"
+                            previewTask.status !== "done" &&
+                            !previewTask.requiredFormId
                               ? () => completePreviewTask(previewTask)
                               : undefined
                           }
@@ -6186,6 +6205,7 @@ export default function TasksScreen() {
                           isOwnerOrLeader={isOwnerOrLeader}
                           teamId={activeTeamId}
                           currentUserId={currentUserId}
+                          canWrite={access.canWrite}
                           canWriteTaskNotes={canWriteTaskNotes(previewTask)}
                           canModerateTaskNotes={canModerateTaskNotes(
                             previewTask,
@@ -6200,8 +6220,13 @@ export default function TasksScreen() {
                                 }
                               : undefined
                           }
+                          onOpenTaskDetails={() =>
+                            openFullTaskDetails(previewTask)
+                          }
                           onCompleteTask={
-                            access.canWrite && previewTask.status !== "done"
+                            access.canWrite &&
+                            previewTask.status !== "done" &&
+                            !previewTask.requiredFormId
                               ? () => completePreviewTask(previewTask)
                               : undefined
                           }

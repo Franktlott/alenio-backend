@@ -4,7 +4,7 @@ import { ArrowUpDown, Check, SlidersHorizontal, X } from "lucide-react-native";
 import { AlenioBottomSheet } from "@/components/AlenioBottomSheet";
 import { FormPrimaryButton } from "./FormScreenChrome";
 import {
-  MODE_OPTIONS, SORT_OPTIONS, STATUS_OPTIONS, appliedFilterLabels, activeFilterCount,
+  SORT_OPTIONS, STATUS_OPTIONS, appliedFilterLabels, activeFilterCount,
   type LibraryFilters, type LibrarySort,
 } from "@/lib/form-library-filters";
 import { FormText, useFormCardTheme } from "./FormCard";
@@ -62,17 +62,14 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   </View>;
 }
 
-/** Execution type and publication status. Status is for managers: members only ever see published work. */
+/** Publication status is for managers: members only ever see published work. */
 function FilterOptions({ draft, onChange, showStatus }: { draft: LibraryFilters; onChange: (next: LibraryFilters) => void; showStatus: boolean }) {
+  if (!showStatus) return null;
   return <View style={styles.sections}>
-    <Section title="Execution type">
-      {MODE_OPTIONS.map((option) => <Option key={option.value} label={option.label} selected={draft.mode === option.value}
-        onPress={() => onChange({ ...draft, mode: option.value })} testID={`forms-filter-mode-${option.value.replace("_", "-")}`} />)}
-    </Section>
-    {showStatus ? <Section title="Publication status">
+    <Section title="Status">
       {STATUS_OPTIONS.map((option) => <Option key={option.value} label={option.label} selected={draft.status === option.value}
         onPress={() => onChange({ ...draft, status: option.value })} testID={`forms-filter-status-${option.value.toLowerCase()}`} />)}
-    </Section> : null}
+    </Section>
   </View>;
 }
 
@@ -95,7 +92,7 @@ type PanelProps = {
 /** Phones: a native-style bottom sheet. */
 export function FilterSheet({ visible, draft, onChange, onReset, onApply, onClose, showStatus }: PanelProps & { visible: boolean }) {
   const theme = useFormCardTheme();
-  const resettable = draft.mode !== "All" || draft.status !== "All";
+  const resettable = draft.status !== "All";
   return <AlenioBottomSheet visible={visible} title="Filters" compact showCloseButton onClose={onClose}
     headerLeading={<SlidersHorizontal size={20} color={theme.plum} />}
     headerRight={<ResetButton onPress={onReset} disabled={!resettable} />}
@@ -108,7 +105,7 @@ export function FilterSheet({ visible, draft, onChange, onReset, onApply, onClos
 /** Tablet and desktop: a popover anchored under the filter button. Render inside the control row's wrapper. */
 export function FilterPopover({ draft, onChange, onReset, onApply, showStatus }: Omit<PanelProps, "onClose">) {
   const theme = useFormCardTheme();
-  const resettable = draft.mode !== "All" || draft.status !== "All";
+  const resettable = draft.status !== "All";
   return <View style={[styles.popover, { backgroundColor: theme.surface, borderColor: theme.border }]} accessibilityViewIsModal testID="forms-filter-popover">
     <View style={styles.popoverHeader}>
       <FormText kind="heading" color={theme.ink} accessibilityRole="header">Filters</FormText>

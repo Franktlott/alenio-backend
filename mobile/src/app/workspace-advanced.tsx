@@ -119,7 +119,8 @@ export default function WorkspaceAdvancedScreen() {
       queryClient,
     );
     toast({ title: message, preset: "done" });
-    router.replace("/(app)/profile");
+    // Pop past Workspace Settings too, so Home opens in the main app stack.
+    router.dismissTo("/(app)/home");
   };
 
   const deleteMutation = useMutation({

@@ -92,18 +92,17 @@ export function createFormReporting(prisma: PrismaClient, refreshStatuses: (team
       };
     },
 
-    async execution(teamId: string, formId: string, range: { from: Date; to: Date }, now = new Date()): Promise<FormExecution> {
+    async execution(teamId: string, formId: string, range: { from: Date; to: Date }, now = new Date(), scheduleId?: string): Promise<FormExecution> {
       await latestDefinition(teamId, formId);
       await refreshStatuses(teamId);
       const rows = await prisma.formOccurrence.findMany({
-        where: { teamId, formId, status: { not: "CANCELLED" }, windowStart: { gte: range.from, lte: range.to } },
+        where: { teamId, formId, ...(scheduleId ? { scheduleId } : {}), status: { not: "CANCELLED" }, windowStart: { gte: range.from, lte: range.to } },
         orderBy: [{ windowStart: "desc" }, { id: "desc" }],
         select: { id: true, windowStart: true, dueAt: true, status: true, assigneeUserId: true, completedAt: true, completedByUserId: true },
       });
-      const schedule = await prisma.formSchedule.findUnique({
-        where: { teamId_formId: { teamId, formId } }, select: { isActive: true, recurrence: true },
-      });
-      const live = Boolean(schedule?.isActive && schedule.recurrence !== "ON_DEMAND");
+      const live = (await prisma.formSchedule.count({
+        where: { teamId, formId, ...(scheduleId ? { id: scheduleId } : {}), isActive: true, cancelledAt: null, recurrence: { not: "ON_DEMAND" } },
+      })) > 0;
       const count = (...statuses: FormOccurrenceStatus[]) => rows.filter((row) => statuses.includes(row.status as FormOccurrenceStatus)).length;
       const completed = count("COMPLETED", "COMPLETED_LATE");
       const completedLate = count("COMPLETED_LATE");

@@ -95,6 +95,16 @@ test("progress shows by setting, and earlier checklists keep it", () => {
   expect(normalizeDefinition({ ...withItems, kind: "form" })).toEqual(withItems);
 });
 
+test("the taking screen can count optional answers when no fields are required", () => {
+  const definition = checklist(
+    { id: "yes", type: "yes_no", label: "Yes or no", helpText: "", required: false },
+    { id: "note", type: "short_text", label: "Note", helpText: "", required: false },
+  );
+  expect(completionProgress(definition, { yes: false, note: " " })).toMatchObject({ done: 0, total: 0 });
+  expect(completionProgress(definition, { yes: false, note: " " }, true)).toMatchObject({ done: 1, total: 2 });
+  expect(missingRequired(definition, {})).toBeUndefined();
+});
+
 test("a checklist can only be completed once required items and required evidence are done", () => {
   const definition = checklist(item("a"), item("b", { required: false }),
     item("c", { evidence: "note", requireEvidence: true }));

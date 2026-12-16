@@ -182,16 +182,9 @@ export function SwitchWorkspaceSheet({ visible, onClose }: Props) {
     });
   };
 
-  const activeTeam = useMemo(
-    () => sortedTeams.find((team) => team.id === activeTeamId) ?? null,
-    [sortedTeams, activeTeamId],
-  );
-  const activeInviteCode = activeTeam?.inviteCode?.trim().toUpperCase() || null;
-
-  const copyJoinCode = async () => {
-    if (!activeInviteCode) return;
+  const copyJoinCode = async (code: string) => {
     try {
-      await Clipboard.setStringAsync(activeInviteCode);
+      await Clipboard.setStringAsync(code);
       toast({ title: "Join code copied", preset: "done" });
     } catch {
       toast({ title: "Couldn’t copy join code", preset: "error" });
@@ -214,7 +207,7 @@ export function SwitchWorkspaceSheet({ visible, onClose }: Props) {
       subtitle={
         leaveTarget
           ? "This removes your access to this team’s work."
-          : "Switch, join, or create a workspace."
+          : "Tap a workspace to switch, or join or create one."
       }
       onClose={handleClose}
       compact
@@ -313,77 +306,89 @@ export function SwitchWorkspaceSheet({ visible, onClose }: Props) {
             const current = team.id === activeTeamId;
             const busy = switchingId === team.id || leavingId === team.id;
             const canLeave = workspaceManagementCapabilities(team.role).canLeave;
+            const inviteCode = current ? team.inviteCode?.trim().toUpperCase() : undefined;
             return (
-              <Pressable
+              <View
                 key={team.id}
-                onPress={() => void onSelect(team.id)}
-                disabled={Boolean(switchingId || leavingId)}
                 style={[styles.workspaceRow, current ? styles.workspaceRowCurrent : null]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: current }}
-                testID={`switch-workspace-${team.id}`}
               >
-                <WorkspaceTeamAvatar
-                  team={team}
-                  size={40}
-                  radius={12}
-                  active={current}
-                />
-                <View style={styles.workspaceText}>
-                  <View style={styles.workspaceNameRow}>
-                    <Text style={styles.workspaceName} numberOfLines={1}>
-                      {team.name}
-                    </Text>
-                    {readOnlyByTeamId.get(team.id) ? (
-                      <View
-                        style={styles.readOnlyBadge}
-                        testID={`switch-workspace-read-only-${team.id}`}
-                      >
-                        <View style={styles.readOnlyBadgeInner}>
-                          <View style={styles.readOnlyBadgeIcon}>
-                            <Lock size={10} color="#4361EE" strokeWidth={2.5} />
-                          </View>
-                          <Text style={styles.readOnlyBadgeText} numberOfLines={1}>
-                            Read-only
-                          </Text>
-                        </View>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text style={styles.workspaceMeta} numberOfLines={1}>
-                    {memberLabel(team)}
-                  </Text>
-                </View>
-                {canLeave ? (
+                <View style={styles.workspaceRowMain}>
                   <Pressable
-                    onPress={(event) => {
-                      event.stopPropagation?.();
-                      askToLeave(team);
-                    }}
-                    hitSlop={8}
+                    onPress={() => void onSelect(team.id)}
                     disabled={Boolean(switchingId || leavingId)}
-                    style={styles.leaveButton}
+                    style={styles.workspaceSelect}
                     accessibilityRole="button"
-                    accessibilityLabel={`Leave ${team.name}`}
-                    testID={`leave-workspace-${team.id}`}
+                    accessibilityState={{ selected: current }}
+                    testID={`switch-workspace-${team.id}`}
                   >
-                    {leavingId === team.id ? (
-                      <ActivityIndicator size="small" color="#DC2626" />
-                    ) : (
-                      <LogOut size={15} color="#DC2626" strokeWidth={2.2} />
-                    )}
+                    <WorkspaceTeamAvatar team={team} size={40} radius={12} active={current} />
+                    <View style={styles.workspaceText}>
+                      <View style={styles.workspaceNameRow}>
+                        <Text style={styles.workspaceName} numberOfLines={1}>
+                          {team.name}
+                        </Text>
+                        {readOnlyByTeamId.get(team.id) ? (
+                          <View
+                            style={styles.readOnlyBadge}
+                            testID={`switch-workspace-read-only-${team.id}`}
+                          >
+                            <View style={styles.readOnlyBadgeInner}>
+                              <View style={styles.readOnlyBadgeIcon}>
+                                <Lock size={10} color="#4361EE" strokeWidth={2.5} />
+                              </View>
+                              <Text style={styles.readOnlyBadgeText} numberOfLines={1}>
+                                Read-only
+                              </Text>
+                            </View>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.workspaceMeta} numberOfLines={1}>
+                        {memberLabel(team)}
+                      </Text>
+                    </View>
+                    {busy && leavingId !== team.id ? (
+                      <ActivityIndicator size="small" color={palette.violet} />
+                    ) : current && !inviteCode ? (
+                      <View style={styles.currentIcon}>
+                        <Check size={14} color="#FFFFFF" strokeWidth={3} />
+                      </View>
+                    ) : !current ? (
+                      <ChevronRight size={16} color={palette.inkMuted} />
+                    ) : null}
                   </Pressable>
-                ) : null}
-                {busy && leavingId !== team.id ? (
-                  <ActivityIndicator size="small" color={palette.violet} />
-                ) : current ? (
-                  <View style={styles.currentIcon}>
-                    <Check size={14} color="#FFFFFF" strokeWidth={3} />
-                  </View>
-                ) : (
-                  <ChevronRight size={16} color={palette.inkMuted} />
-                )}
-              </Pressable>
+                  {inviteCode ? (
+                    <Pressable
+                      onPress={() => void copyJoinCode(inviteCode)}
+                      disabled={Boolean(switchingId || leavingId)}
+                      style={styles.joinCode}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Copy join code ${inviteCode} for ${team.name}`}
+                      testID="show-workspace-join-code"
+                    >
+                      <Text style={styles.joinCodeText}>{inviteCode}</Text>
+                      <Copy size={15} color={palette.violet} strokeWidth={2.3} />
+                    </Pressable>
+                  ) : null}
+                  {canLeave ? (
+                    <Pressable
+                      onPress={() => askToLeave(team)}
+                      hitSlop={8}
+                      disabled={Boolean(switchingId || leavingId)}
+                      style={styles.leaveButton}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Leave ${team.name}`}
+                      testID={`leave-workspace-${team.id}`}
+                    >
+                      {leavingId === team.id ? (
+                        <ActivityIndicator size="small" color="#DC2626" />
+                      ) : (
+                        <LogOut size={15} color="#DC2626" strokeWidth={2.2} />
+                      )}
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
             );
           })}
         </ScrollView>
@@ -392,25 +397,6 @@ export function SwitchWorkspaceSheet({ visible, onClose }: Props) {
       {!isLoading && !leaveTarget ? (
         <View style={styles.actions}>
           <AlenioList>
-            {activeInviteCode ? (
-              <AlenioListRow
-                leading={
-                  <IconTile tint="lavender">
-                    <Copy size={16} color={tintInk("lavender")} strokeWidth={2.2} />
-                  </IconTile>
-                }
-                title="Show join code"
-                subtitle={activeInviteCode}
-                onPress={() => void copyJoinCode()}
-                trailing={
-                  <Text style={styles.copyHint} numberOfLines={1}>
-                    Copy
-                  </Text>
-                }
-                accessibilityLabel={`Show join code ${activeInviteCode}`}
-                testID="show-workspace-join-code"
-              />
-            ) : null}
             <AlenioListRow
               leading={
                 <IconTile tint="lavender">
@@ -480,14 +466,22 @@ const styles = StyleSheet.create({
   },
   workspaceRow: {
     ...elevation.card,
-    minHeight: WORKSPACE_ROW_HEIGHT,
     paddingLeft: 10,
     paddingRight: 12,
+    borderRadius: 16,
+    shadowOpacity: 0.07,
+  },
+  workspaceRowMain: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    borderRadius: 16,
-    shadowOpacity: 0.07,
+  },
+  workspaceSelect: {
+    minHeight: WORKSPACE_ROW_HEIGHT,
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
   },
   workspaceRowCurrent: {
     borderColor: "rgba(109, 40, 217, 0.18)",
@@ -618,10 +612,18 @@ const styles = StyleSheet.create({
     marginTop: 14,
     gap: 10,
   },
-  copyHint: {
-    fontSize: 13,
-    lineHeight: 16,
-    fontWeight: "700",
+  joinCode: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 4,
+  },
+  joinCodeText: {
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: "800",
+    letterSpacing: 0.2,
     color: palette.violet,
   },
 });

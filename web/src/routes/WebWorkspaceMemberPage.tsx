@@ -5,7 +5,6 @@ import {
   CalendarClock,
   Check,
   ChevronDown,
-  ClipboardCheck,
   Crown,
   FileAudio,
   FileText,
@@ -24,6 +23,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { EnterprisePageLoading } from "../components/EnterprisePageLoading";
+import { CheckInIcon } from "../components/icons/CheckInIcon";
 import { UserAvatar } from "../components/UserAvatar";
 import { useEnterpriseShell } from "../contexts/EnterpriseShellContext";
 import { fetchWebTeam } from "../lib/api";
@@ -231,7 +231,7 @@ export function WebWorkspaceMemberPage() {
             onClick={() => setTab("check-ins")}
             data-testid="wm-tab-check-ins"
           >
-            <ClipboardCheck size={15} strokeWidth={2.2} />
+            <CheckInIcon size={15} strokeWidth={2.2} />
             Check-ins
             <span className="wm-tab-count">{meetings.length}</span>
           </button>
@@ -424,7 +424,7 @@ function CheckInsTab({
 
   return (
     <div className="wm-grid">
-      <Panel title="Check-ins" icon={<ClipboardCheck size={16} strokeWidth={2} />} count={meetings.length}>
+      <Panel title="Check-ins" icon={<CheckInIcon size={16} strokeWidth={2} />} count={meetings.length}>
         {error ? (
           <ErrorState>{error}</ErrorState>
         ) : (
@@ -436,17 +436,19 @@ function CheckInsTab({
             empty={
               meetings.length === 0 && active.length === 0 ? (
                 <EmptyState
-                  icon={<ClipboardCheck size={20} strokeWidth={2} />}
+                  icon={<CheckInIcon size={56} strokeWidth={0.72} />}
                   title="No check-ins yet"
                   description={
                     isSelf
-                      ? "When a leader completes a check-in with you, it'll show up here."
-                      : `Start a check-in to capture how ${firstName} is doing and what's next.`
+                      ? "When a leader completes a check-in with you, it will show up here."
+                      : onStart
+                        ? `Start a check-in with ${firstName} now, or schedule one for later.`
+                        : `Check-ins with ${firstName} will appear here once a leader runs one.`
                   }
                   action={
                     onStart ? (
                       <Button variant="primary" icon={<Plus size={16} strokeWidth={2.2} />} onClick={onStart}>
-                        Start check-in
+                        Start a check-in
                       </Button>
                     ) : undefined
                   }
@@ -623,7 +625,7 @@ function CheckInRow({
       onOpen={onToggle}
       leading={
         <span className="al-row-icon al-row-icon--accent">
-          <ClipboardCheck size={15} strokeWidth={2} />
+          <CheckInIcon size={15} strokeWidth={2} />
         </span>
       }
       title={meeting.templateTitle}

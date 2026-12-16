@@ -10,7 +10,6 @@ import {
   Text,
   Pressable,
   StyleSheet,
-  ActivityIndicator,
   Image,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,17 +23,18 @@ import {
   TAB_BAR_LABEL_SIZE,
   TAB_BAR_DIVIDER_COLOR,
   TAB_BAR_ACTIVE_HIGHLIGHT,
-  SENECA_FAB_SIZE,
-  SENECA_FAB_VISIBLE_SIZE,
-  SENECA_FAB_RIGHT_INSET,
 } from "@/lib/tab-bar";
 import { useAdaptiveLayout } from "@/lib/adaptive-layout";
 import { COMPACT_DOCK_WIDTH } from "@/lib/adaptive-navigation";
-import { useDuoHeaderBleedHeight } from "@/lib/duo-header-bleed";
+import {
+  useChromeHeaderBleedHeight,
+  useDuoHeaderBleedHeight,
+} from "@/lib/duo-header-bleed";
+import { CURVED_HEADER_OVERLAP } from "@/components/CurvedTabLayout";
 import { colors, palette, radii } from "@/theme";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api/api";
-import { useSession } from "@/lib/auth/use-session";
+import { useMobileAuthReady, useSession } from "@/lib/auth/use-session";
 import { useTeamStore } from "@/lib/state/team-store";
 import { useUnreadStore, buildDmLastReadMap } from "@/lib/state/unread-store";
 import { useTaskStore } from "@/lib/state/task-store";
@@ -67,6 +67,7 @@ const ALL_TABS = [
 /**
  * Wide screens swap the bottom bar for a side rail. On iPhone Duo the system
  * already owns one vertical edge, so `railEdge` puts ours on the other one.
+ * On iPad the labeled rail sits on the right and hosts Seneca at the bottom.
  */
 function NavigationRail({
   descriptors,
@@ -74,14 +75,32 @@ function NavigationRail({
   edge,
   width,
   insets,
+  senecaOpen,
+  onSenecaPress,
+  chromeBleedHeight,
 }: {
   descriptors: any[];
   onTabPress: (route: any, isFocused: boolean) => void;
   edge: "left" | "right";
   width: number;
   insets: { top: number; bottom: number; left: number; right: number };
+  senecaOpen: boolean;
+  onSenecaPress: () => void;
+  /**
+   * Chrome header height only (not Home’s tall hero). White rail starts
+   * under the logo/bell row so purple runs into the nav across the top.
+   */
+  chromeBleedHeight: number;
 }) {
   const edgeInset = edge === "left" ? insets.left : insets.right;
+  const measured =
+    Number.isFinite(chromeBleedHeight) && chromeBleedHeight > 0
+      ? chromeBleedHeight
+      : 0;
+  const bandClear =
+    measured > 0
+      ? Math.max(1, measured - CURVED_HEADER_OVERLAP)
+      : (Number.isFinite(insets.top) ? insets.top : 0) + 56;
   const items = descriptors.map((descriptor) => {
     const { route, tab, isFocused, badge } = descriptor;
     const { Icon, label, name } = tab;
@@ -139,23 +158,83 @@ function NavigationRail({
 
   return (
     <View
+      pointerEvents="box-none"
       style={[
         railStyles.rail,
         edge === "left" ? { left: 0 } : { right: 0 },
-        edge === "left"
-          ? { borderRightWidth: StyleSheet.hairlineWidth }
-          : { borderLeftWidth: StyleSheet.hairlineWidth },
         {
           width: width + edgeInset,
           paddingLeft: edge === "left" ? insets.left : 0,
           paddingRight: edge === "right" ? insets.right : 0,
-          paddingTop: insets.top + 12,
-          paddingBottom: insets.bottom + 12,
         },
       ]}
       testID="navigation-rail"
     >
-      {items}
+      {/**
+       * Paint the chrome height in plum (band’s right-edge color). Relying on
+       * AppHeaderBand “showing through” left a white cutout beside Chat/Home.
+       */}
+      <View
+        pointerEvents="none"
+        collapsable={false}
+        style={[railStyles.bandCap, { height: bandClear }]}
+      />
+      <View
+        style={[
+          railStyles.surface,
+          edge === "left"
+            ? { borderRightWidth: StyleSheet.hairlineWidth }
+            : { borderLeftWidth: StyleSheet.hairlineWidth },
+          {
+            top: bandClear,
+            paddingBottom: insets.bottom + 12,
+          },
+        ]}
+      >
+        <View style={railStyles.destinations}>{items}</View>
+        <Pressable
+          onPress={onSenecaPress}
+          style={railStyles.item}
+          testID="tab-seneca"
+          accessibilityRole="button"
+          accessibilityLabel="Open Seneca leadership assistant"
+          accessibilityState={{ selected: senecaOpen }}
+        >
+          <View
+            style={[
+              railStyles.itemInner,
+              senecaOpen ? railStyles.itemInnerActive : null,
+            ]}
+          >
+            <View
+              style={[
+                railStyles.senecaDisc,
+                senecaOpen ? railStyles.senecaDiscOpen : null,
+              ]}
+            >
+              <Image
+                source={require("@/assets/seneca-button-icon.png")}
+                style={railStyles.senecaIcon}
+                resizeMode="cover"
+              />
+            </View>
+            <Text
+              style={[
+                tabBarStyles.label,
+                {
+                  color: senecaOpen
+                    ? TAB_BAR_ACTIVE_COLOR
+                    : TAB_BAR_INACTIVE_COLOR,
+                  fontWeight: senecaOpen ? "700" : "500",
+                },
+              ]}
+              numberOfLines={1}
+            >
+              Seneca
+            </Text>
+          </View>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -251,43 +330,6 @@ function DuoIconRail({
   );
 }
 
-/** Floating Seneca control — tucked just above the tab bar / side rail. */
-function SenecaFab({
-  open,
-  onPress,
-  bottom,
-  right,
-}: {
-  open: boolean;
-  onPress: () => void;
-  bottom: number;
-  right: number;
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[tabBarStyles.senecaFab, { bottom, right }]}
-      testID="tab-seneca"
-      accessibilityRole="button"
-      accessibilityLabel="Open Seneca leadership assistant"
-      accessibilityState={{ selected: open }}
-    >
-      <View
-        style={[
-          tabBarStyles.senecaFabDisc,
-          open ? tabBarStyles.senecaFabDiscOpen : null,
-        ]}
-      >
-        <Image
-          source={require("@/assets/seneca-button-icon.png")}
-          style={tabBarStyles.senecaFabIcon}
-          resizeMode="cover"
-        />
-      </View>
-    </Pressable>
-  );
-}
-
 function FixedTabBar({ state, navigation }: any) {
   const insets = useSafeAreaInsets();
   const {
@@ -297,6 +339,7 @@ function FixedTabBar({ state, navigation }: any) {
     iconRailEdge,
     iconRailWidth,
   } = useAdaptiveLayout();
+  const chromeBleedHeight = useChromeHeaderBleedHeight();
   const onTabBarHeightChange = useContext(BottomTabBarHeightCallbackContext);
   const queryClient = useQueryClient();
   const senecaOpen = useSenecaSheetStore((store) => store.open);
@@ -391,29 +434,13 @@ function FixedTabBar({ state, navigation }: any) {
   });
   const eventCount = calendarEvents.length;
 
-  const { data: teamsList = [] } = useQuery({
-    queryKey: ["teams"],
-    queryFn: () => api.get<Team[]>("/api/teams"),
-    enabled: !!session?.user,
-    staleTime: 1000 * 60 * 2,
-  });
-
   // Account-first navigation: main destinations stay in the tab bar. Profile
-  // opens from the header photo. Workspace only appears once the account has
-  // a team — Home already carries join / create.
-  const hasWorkspace = teamsList.length > 0;
+  // opens from the header photo. Workspace stays visible with a promo when
+  // the account has no teams yet.
   const visibleRoutes = state.routes.filter((r: any) => {
     const tab = ALL_TABS.find((t) => t.name === r.name);
-    if (!tab) return false;
-    if (tab.name === "execute" && !hasWorkspace) return false;
-    return true;
+    return Boolean(tab);
   });
-
-  useEffect(() => {
-    if (hasWorkspace) return;
-    if (state.routes[state.index]?.name !== "execute") return;
-    navigation.navigate("home");
-  }, [hasWorkspace, navigation, state.index, state.routes]);
 
   const prefetchRouteData = (routeName: string) => {
     if (!session?.user) return;
@@ -506,21 +533,6 @@ function FixedTabBar({ state, navigation }: any) {
     if (senecaOpen) closeSeneca();
     else openSeneca();
   };
-  // Side rails keep the floating Seneca control; the phone bar hosts Seneca inline.
-  const fabBottom = Math.max(insets.bottom, 8) + 16;
-  const fabRight =
-    showRail && railEdge === "right"
-      ? railWidth + insets.right + SENECA_FAB_RIGHT_INSET
-      : SENECA_FAB_RIGHT_INSET;
-  const senecaFab = (
-    <SenecaFab
-      open={senecaOpen}
-      onPress={toggleSeneca}
-      bottom={fabBottom}
-      right={fabRight}
-    />
-  );
-
   if (iconRailEdge) {
     return (
       <>
@@ -547,8 +559,10 @@ function FixedTabBar({ state, navigation }: any) {
           edge={railEdge}
           width={railWidth}
           insets={insets}
+          senecaOpen={senecaOpen}
+          onSenecaPress={toggleSeneca}
+          chromeBleedHeight={chromeBleedHeight}
         />
-        {senecaFab}
         <SenecaAssistantSheet open={senecaOpen} onClose={closeSeneca} />
       </>
     );
@@ -747,37 +761,6 @@ const tabBarStyles = StyleSheet.create({
     fontSize: 9,
     fontWeight: "700",
   },
-  senecaFab: {
-    position: "absolute",
-    width: SENECA_FAB_SIZE + 8,
-    height: SENECA_FAB_SIZE + 8,
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 10102,
-    elevation: 14,
-  },
-  senecaFabDisc: {
-    width: SENECA_FAB_SIZE + 8,
-    height: SENECA_FAB_SIZE + 8,
-    borderRadius: (SENECA_FAB_SIZE + 8) / 2,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "rgba(105, 71, 232, 0.12)",
-    shadowColor: "#33218A",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.22,
-    shadowRadius: 14,
-  },
-  senecaFabDiscOpen: {
-    borderColor: "#4361EE",
-  },
-  senecaFabIcon: {
-    width: SENECA_FAB_VISIBLE_SIZE + 6,
-    height: SENECA_FAB_VISIBLE_SIZE + 6,
-    borderRadius: (SENECA_FAB_VISIBLE_SIZE + 6) / 2,
-  },
 });
 
 const iconRailStyles = StyleSheet.create({
@@ -849,9 +832,31 @@ const railStyles = StyleSheet.create({
     bottom: 0,
     zIndex: 10100,
     elevation: 10100,
+    backgroundColor: "transparent",
+    alignItems: "stretch",
+  },
+  bandCap: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 2,
+    backgroundColor: palette.plum,
+  },
+  surface: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1,
     backgroundColor: colors.surface,
     borderColor: TAB_BAR_DIVIDER_COLOR,
     alignItems: "stretch",
+    justifyContent: "space-between",
+    paddingTop: 12,
+  },
+  destinations: {
+    flexGrow: 1,
     justifyContent: "center",
     gap: 6,
   },
@@ -871,20 +876,46 @@ const railStyles = StyleSheet.create({
   itemInnerActive: {
     backgroundColor: TAB_BAR_ACTIVE_HIGHLIGHT,
   },
+  senecaDisc: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  senecaDiscOpen: {
+    shadowColor: "#6d28d9",
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  senecaIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+  },
 });
 
 export default function AppLayout() {
   const insets = useSafeAreaInsets();
-  const {
-    showRail,
-    railEdge,
-    railWidth,
-    iconRailEdge,
-    sceneInsetLeft,
-    sceneInsetRight,
-  } = useAdaptiveLayout();
+  const { iconRailEdge, showRail, sceneInsetLeft, sceneInsetRight } =
+    useAdaptiveLayout();
   const duoHeaderBleedHeight = useDuoHeaderBleedHeight();
   const activeTeamId = useTeamStore((s) => s.activeTeamId);
+  /**
+   * Visible purple edge only — full band height includes sheet overlap and
+   * was hanging a purple “drop” beside the page under the rail.
+   */
+  const chromeBleedHeight = useChromeHeaderBleedHeight();
+  const headerBleedHeight =
+    chromeBleedHeight > 0
+      ? Math.max(1, chromeBleedHeight - CURVED_HEADER_OVERLAP)
+      : duoHeaderBleedHeight > 0
+        ? Math.max(1, duoHeaderBleedHeight - CURVED_HEADER_OVERLAP)
+        : showRail || iconRailEdge
+          ? insets.top + 56
+          : 0;
   const duoBleedWidth = Math.max(
     sceneInsetLeft,
     sceneInsetRight,
@@ -892,13 +923,16 @@ export default function AppLayout() {
   );
   const setActiveTeamId = useTeamStore((s) => s.setActiveTeamId);
   const { data: session } = useSession();
+  const { data: authReady } = useMobileAuthReady();
+  /** Match root Stack.Protected — session refetch can lag auth-ready after sign-in. */
+  const signedIn = !!authReady?.me?.id || !!session?.user;
 
   useWorkspaceAccess(activeTeamId);
 
   const { data: teams, isFetched: teamsFetched } = useQuery({
     queryKey: ["teams"],
     queryFn: () => api.get<Team[]>("/api/teams"),
-    enabled: !!session?.user,
+    enabled: signedIn,
     staleTime: 1000 * 60 * 2,
     refetchInterval: (query) => {
       const currentTeams = query.state.data as Team[] | undefined;
@@ -910,9 +944,9 @@ export default function AppLayout() {
   // Zero workspaces is a supported state, not an error: the account itself is the
   // home. Only clear a stale active workspace so tabs do not render another team's data.
   useEffect(() => {
-    if (!session?.user || !teamsFetched) return;
+    if (!signedIn || !teamsFetched) return;
     if ((!teams || teams.length === 0) && activeTeamId) setActiveTeamId(null);
-  }, [activeTeamId, session?.user, setActiveTeamId, teams, teamsFetched]);
+  }, [activeTeamId, signedIn, setActiveTeamId, teams, teamsFetched]);
 
   useEffect(() => {
     if (!teams || teams.length === 0) return;
@@ -922,30 +956,28 @@ export default function AppLayout() {
     }
   }, [teams, activeTeamId, setActiveTeamId]);
 
-  if (!teamsFetched) {
-    return (
-      <View style={[styles.shell, { alignItems: "center", justifyContent: "center", backgroundColor: "transparent" }]}>
-        <ActivityIndicator size="large" color="#4361EE" />
-        <AppReleaseGate enabled={!!session?.user} />
-      </View>
-    );
-  }
-
+  // Do not full-screen-block on teams: root splash already waits, and a hanging
+  // /api/teams fetch used to leave a permanent purple spinner after Alenio.
   return (
     <View style={styles.shell}>
       {/**
-       * Duo status column only — dusk strip matched to the live header height
-       * so purple stops on the same line as the white page (no hanging rail).
+       * Purple under the status column / labeled rail so the header never
+       * leaves a white cutout beside Chat and other band tabs.
        */}
-      {iconRailEdge && duoHeaderBleedHeight > 0 ? (
+      {(showRail || iconRailEdge) && headerBleedHeight > 0 ? (
         <View
           pointerEvents="none"
+          collapsable={false}
           style={[
-            styles.duoHeaderBleed,
+            styles.headerBleed,
             {
-              height: duoHeaderBleedHeight,
-              width: duoBleedWidth,
-              ...(iconRailEdge === "right" ? { right: 0 } : { left: 0 }),
+              height: headerBleedHeight,
+              ...(showRail && !iconRailEdge
+                ? { left: 0, right: 0 }
+                : {
+                    width: duoBleedWidth,
+                    ...(iconRailEdge === "right" ? { right: 0 } : { left: 0 }),
+                  }),
             },
           ]}
         />
@@ -956,17 +988,12 @@ export default function AppLayout() {
         screenOptions={{
           headerShown: false,
           animation: "none",
-          // Duo icon-rail scenes stay full-bleed so the purple band reaches
-          // the glass; content clears the status column itself. Labeled rails
-          // still inset the scene — the rail is a sibling overlay.
+          // Full-bleed scenes so the purple header band runs under the rail.
+          // Sheet content clears the rail via CurvedTabLayout scene insets.
           sceneStyle: {
             backgroundColor: "transparent",
             flex: 1,
             overflow: "visible",
-            paddingLeft:
-              showRail && railEdge === "left" ? railWidth + insets.left : 0,
-            paddingRight:
-              showRail && railEdge === "right" ? railWidth + insets.right : 0,
           },
           // Full-bleed scenes under the fixed overlay tab bar
           tabBarStyle: {
@@ -987,8 +1014,7 @@ export default function AppLayout() {
           name="execute"
           options={{
             title: "Workspace",
-            // Hidden until the account has a workspace; Home owns join / create.
-            href: teams && teams.length > 0 ? undefined : null,
+            // Always visible — zero-workspace accounts get the Workspace promo.
           }}
         />
         <Tabs.Screen name="team" options={{ title: "Team" }} />
@@ -997,7 +1023,7 @@ export default function AppLayout() {
       <MeetingBanner />
       <CheckInRecordingHost />
       <ProfileSheet />
-      <AppReleaseGate enabled={!!session?.user} />
+      <AppReleaseGate enabled={signedIn} />
     </View>
   );
 }
@@ -1007,10 +1033,10 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#FFFFFF",
   },
-  duoHeaderBleed: {
+  headerBleed: {
     position: "absolute",
     top: 0,
-    backgroundColor: palette.dusk,
+    backgroundColor: palette.plum,
     zIndex: 0,
   },
 });

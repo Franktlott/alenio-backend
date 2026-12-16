@@ -214,13 +214,21 @@ export function useAdaptiveLayout(): AdaptiveLayout {
      * Measured on the Duo's inner display, iOS hands us a window that already
      * excludes the bar and reports symmetric insets, so nothing here says
      * which edge it took. The trailing edge is where it sat in every pose we
-     * could observe, so assume that and keep our rail on the leading edge —
-     * which is also the safer guess, since a leading rail matches iPad.
+     * could observe, so assume that and keep our rail on the opposite edge.
      */
     systemBarEdge = "right";
   }
 
-  const railEdge = systemBarEdge === "left" ? "right" : "left";
+  /**
+   * iPad / large tablets: labeled rail on the right with Seneca in the dock.
+   * Duo: keep the rail on the edge opposite the system status column.
+   */
+  const railEdge =
+    systemBarEdge == null
+      ? "right"
+      : systemBarEdge === "left"
+        ? "right"
+        : "left";
   const clusterEdge = statusClusterEdge(width, height, insets);
   /**
    * The Duo's side column keeps the icon rail, including when the inner

@@ -2,12 +2,12 @@ import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import {
-  CalendarCheck,
   CalendarClock,
   ChartColumn,
   Target,
 } from "lucide-react-native";
 import { DevelopmentPeakArt } from "@/components/development/DevelopmentPeakArt";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
 import type {
   GuidanceCheckInSummary,
   MemberDevelopmentSummary,
@@ -61,7 +61,7 @@ export function MemberDevelopmentStatusCard({
       ? [
           {
             key: "check-ins",
-            icon: CalendarCheck,
+            icon: CheckInIcon,
             color: guidanceCheckIns.behind ? "#D9820B" : "#0F9D6E",
             bg: guidanceCheckIns.behind ? "#FEF3E2" : "#E7F8F1",
             value: String(guidanceCheckIns.count),

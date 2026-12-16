@@ -187,7 +187,7 @@ export async function createRecurrenceSeries(
     | "isJoint"
     | "attachmentUrl"
   > &
-    Partial<Pick<Task, "kind" | "momentumEligible">>,
+    Partial<Pick<Task, "kind" | "momentumEligible" | "requiredFormId">>,
   recurrence: RecurrenceInput,
 ): Promise<RecurrenceSeries> {
   const occurrenceCount = resolveRecurrenceOccurrenceCount(recurrence);
@@ -204,6 +204,7 @@ export async function createRecurrenceSeries(
       incognito: task.incognito,
       isJoint: task.isJoint,
       attachmentUrl: task.attachmentUrl,
+      requiredFormId: task.requiredFormId ?? null,
       type: recurrence.type,
       interval: RECURRENCE_STEP_INTERVAL,
       occurrenceCount,
@@ -335,6 +336,7 @@ export async function spawnAllRecurrenceTasks(
             incognito: series.incognito,
             isJoint: series.isJoint,
             attachmentUrl: series.attachmentUrl,
+            requiredFormId: series.requiredFormId,
             recurrenceSeriesId: seriesId,
             ...(assigneeIds.length > 0
               ? { assignments: { create: assigneeIds.map((userId) => ({ userId })) } }

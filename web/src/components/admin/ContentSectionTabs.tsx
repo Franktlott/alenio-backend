@@ -1,8 +1,13 @@
-import { Building2, FileText, Megaphone, Sparkles } from "lucide-react";
+import { Building2, FileText, Megaphone, Sparkles, Star } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-type Section = "discover" | "home-insights" | "home-workspace" | "feed-posts";
+type Section =
+  | "discover"
+  | "home-insights"
+  | "home-workspace"
+  | "feed-posts"
+  | "featured";
 
 export function ContentSectionTabs({
   active,
@@ -51,6 +56,16 @@ export function ContentSectionTabs({
       >
         <Megaphone size={15} strokeWidth={2.2} />
         Feed posts
+      </Link>
+      <Link
+        to="/admin/featured-content"
+        className={`dm-tab${active === "featured" ? " dm-tab--active" : ""}`}
+        aria-current={active === "featured" ? "page" : undefined}
+        data-testid="dm-tab-featured-content"
+        style={{ textDecoration: "none" }}
+      >
+        <Star size={15} strokeWidth={2.2} />
+        Network Welcome Post
       </Link>
       {extra}
     </nav>

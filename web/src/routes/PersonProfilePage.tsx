@@ -43,6 +43,7 @@ import { blockUser, fetchMutualConnections, unblockUser } from "../lib/network-a
 import {
   PROFILE_HERO_CURVE_DEPTH,
   PROFILE_HERO_HEIGHT,
+  headerObjectPosition,
   profileBannerPath,
 } from "../lib/profile-header-curve";
 import { queryKeys } from "../lib/query-keys";
@@ -74,6 +75,8 @@ function capitalize(s: string): string {
  */
 function ProfileHero({
   headerImage,
+  focusX,
+  focusY,
   personId,
   showMore,
   moreOpen,
@@ -81,6 +84,8 @@ function ProfileHero({
   onMore,
 }: {
   headerImage: string | null;
+  focusX?: number | null;
+  focusY?: number | null;
   personId: string;
   showMore: boolean;
   moreOpen: boolean;
@@ -137,9 +142,19 @@ function ProfileHero({
         )
       : "";
 
+  const objectPosition = headerObjectPosition(focusX, focusY);
+
   return (
     <header ref={ref} className="pp-hero">
-      {width > 0 ? (
+      {headerImage ? (
+        <img
+          className="pp-hero-photo"
+          src={headerImage}
+          alt=""
+          style={{ objectPosition }}
+        />
+      ) : null}
+      {width > 0 && !headerImage ? (
         <svg
           className="pp-hero-svg"
           width={width}
@@ -165,20 +180,10 @@ function ProfileHero({
               <circle cx="1" cy="1" r="1" fill="#fff" fillOpacity="0.08" />
             </pattern>
           </defs>
-          {headerImage ? (
-            <image
-              href={headerImage}
-              width={width}
-              height={height}
-              preserveAspectRatio="xMidYMid slice"
-              clipPath={`url(#${clipId})`}
-            />
-          ) : (
-            <g clipPath={`url(#${clipId})`}>
-              <rect width={width} height={height} fill={`url(#${bandId})`} />
-              <rect width={width} height={height} fill={`url(#${dotsId})`} />
-            </g>
-          )}
+          <g clipPath={`url(#${clipId})`}>
+            <rect width={width} height={height} fill={`url(#${bandId})`} />
+            <rect width={width} height={height} fill={`url(#${dotsId})`} />
+          </g>
         </svg>
       ) : null}
       <span className="pp-hero-scrim" aria-hidden />
@@ -280,6 +285,8 @@ export function PersonProfilePage() {
       <ProfileHero
         personId={userId}
         headerImage={headerImage}
+        focusX={p?.profileHeaderFocusX}
+        focusY={p?.profileHeaderFocusY}
         showMore={!isSelf}
         moreOpen={Boolean(menu)}
         onBack={() =>
@@ -468,6 +475,7 @@ export function PersonProfilePage() {
             <section className="dm-card nw-feed pp-activity" aria-label="Activity">
               <div className="nw-feed-head pp-activity-head">
                 <div>
+                onOpenPerson={(id) => navigate(`/people/${encodeURIComponent(id)}`)}
                   <h2>{isSelf ? "Your activity" : `${firstName}'s Activity`}</h2>
                   <p className="nw-muted">{isSelf ? "Everything you've shared." : "Posts and shares visible to you."}</p>
                 </div>
@@ -475,7 +483,6 @@ export function PersonProfilePage() {
               <PostList
                 meId={me.id}
                 authorId={userId}
-                onOpenPerson={(id) => navigate(`/people/${encodeURIComponent(id)}`)}
                 empty={
                   isSelf
                     ? { title: "No posts yet", body: "Share an update from your Network feed and it will show up here." }

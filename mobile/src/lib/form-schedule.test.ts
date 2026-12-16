@@ -1,14 +1,10 @@
 // @ts-expect-error Bun supplies this module at test runtime, outside Expo's types.
 import { expect, test } from "bun:test";
 import {
-  isNotOpenYet, opensLabel,
-  defaultScheduleInput, defaultWindow, formMode, minutesLabel, modeOf, scheduleLabel, windowsEvery, parseClock, scheduleIssue, scheduleRequest, scheduleSummary, scheduleToInput,
+  defaultScheduleDraft, draftFromSchedule, draftToInput, dueLabel, isNotOpenYet, minutesLabel, needsCompletionChoice, opensLabel,
+  parseClock, scheduleIssue, scheduleLabel, windowForDue,
 } from "./form-schedule";
-import type { FormScheduleInput } from "./forms";
-
-const daily = (over: Partial<FormScheduleInput> = {}): FormScheduleInput => ({
-  ...defaultScheduleInput(), recurrence: "DAILY", windows: [defaultWindow()], ...over,
-});
+import type { FormSchedule } from "./forms";
 
 test("clock labels and typed times round-trip", () => {
   expect(minutesLabel(0)).toBe("12:00 AM");
@@ -23,67 +19,86 @@ test("clock labels and typed times round-trip", () => {
   expect(parseClock("noon")).toBeUndefined();
 });
 
-test("schedule problems are explained before saving", () => {
-  expect(scheduleIssue(defaultScheduleInput())).toBeUndefined();
-  expect(scheduleIssue(daily())).toBeUndefined();
-  expect(scheduleIssue(daily({ windows: [] }))).toMatch(/time window/);
-  expect(scheduleIssue(daily({ recurrence: "WEEKLY" }))).toMatch(/day of the week/);
-  expect(scheduleIssue(daily({ recurrence: "ONCE" }))).toMatch(/date/);
-  expect(scheduleIssue(daily({ windows: [{ startMinutes: 480, dueMinutes: 480, graceMinutes: 0 }] }))).toMatch(/differ/);
-  expect(scheduleIssue(daily({ windows: [{ startMinutes: 480, dueMinutes: 600, graceMinutes: 60 }, { startMinutes: 630, dueMinutes: 700, graceMinutes: 0 }] }))).toMatch(/overlap/);
-  expect(scheduleIssue(daily({ assignScope: "USER" }))).toMatch(/person/);
-  expect(scheduleIssue(daily({ startDate: "2026-12-10", endDate: "2026-12-01" }))).toMatch(/end date/);
+const schedule = (over: Partial<FormSchedule> = {}): FormSchedule => ({
+  id: "s1", formId: "f", name: "Opening", timezone: "UTC", recurrence: "DAILY", daysOfWeek: [], dayOfMonth: null,
+  startDate: "2026-12-14", endDate: null, windows: [windowForDue(6 * 60)], assignScope: "WORKSPACE", assignRole: null,
+  assignUserIds: [], completionMode: "SHARED", reminderMinutes: null, isActive: true, status: "ACTIVE", assignedTo: null,
+  nextDueAt: null, recent: { completed: 0, missed: 0, overdue: 0, completionPct: null }, ...over,
 });
 
-test("summaries read naturally and requests drop fields that do not apply", () => {
-  expect(scheduleSummary(daily())).toBe("Every day, 8:00 AM – 10:00 AM.");
-  expect(scheduleSummary(daily({ recurrence: "WEEKLY", daysOfWeek: [3, 1] }))).toBe("Every Monday, Wednesday, 8:00 AM – 10:00 AM.");
-  expect(scheduleSummary(daily({ recurrence: "MONTHLY", dayOfMonth: 22 }))).toMatch(/^Monthly on the 22nd/);
-  expect(scheduleSummary(defaultScheduleInput())).toMatch(/whenever/);
-  expect(scheduleRequest(daily({ recurrence: "WEEKLY", daysOfWeek: [2] })).daysOfWeek).toEqual([2]);
-  expect(scheduleRequest(daily({ daysOfWeek: [2] })).daysOfWeek).toEqual([]);
-  expect(scheduleRequest(daily({ recurrence: "MONTHLY" })).dayOfMonth).toBe(1);
-  expect(scheduleRequest(daily({ recurrence: "ON_DEMAND" })).windows).toEqual([]);
+test("a due time becomes one daily item that stays completable, as late, until the end of the day", () => {
+  expect(windowForDue(6 * 60)).toEqual({ startMinutes: 0, dueMinutes: 360, graceMinutes: 1080 });
+  expect(windowForDue(0)).toEqual({ startMinutes: 0, dueMinutes: 1440, graceMinutes: 0 });
+  expect(windowForDue(23 * 60 + 59)).toEqual({ startMinutes: 0, dueMinutes: 1439, graceMinutes: 1 });
 });
 
-test("a saved schedule loads back into editable input", () => {
-  const input = scheduleToInput({
-    formId: "f", timezone: "UTC", recurrence: "WEEKLY", daysOfWeek: [1], dayOfMonth: null, startDate: "2026-12-01", endDate: null,
-    windows: [defaultWindow()], assignScope: "ROLE", assignRole: "member", assignUserIds: [], completionMode: "INDIVIDUAL", isActive: true,
-  });
-  expect(input).toMatchObject({ recurrence: "WEEKLY", assignRole: "member", completionMode: "INDIVIDUAL", startDate: "2026-12-01" });
-  expect("formId" in input).toBe(false);
-  expect(scheduleToInput(null).recurrence).toBe("ON_DEMAND");
+test("problems are explained before saving", () => {
+  const draft = defaultScheduleDraft("Opening", new Date(2026, 11, 14));
+  expect(scheduleIssue(draft)).toBeUndefined();
+  expect(scheduleIssue({ ...draft, dueDate: "" })).toMatch(/due date/);
+  expect(scheduleIssue({ ...draft, repeat: "custom" })).toMatch(/day of the week/);
+  expect(scheduleIssue({ ...draft, assignScope: "ROLE" })).toMatch(/assigned/);
+  expect(scheduleIssue({ ...draft, assignScope: "USER" })).toMatch(/person/);
+  expect(scheduleIssue({ ...draft, endDate: "2026-12-01" })).toMatch(/end date/);
 });
 
-test("a form's mode comes from how it is scheduled, never from a template type", () => {
-  expect(formMode(undefined)).toBe("on_demand");
-  expect(modeOf("ON_DEMAND")).toBe("on_demand");
-  expect(modeOf("ONCE")).toBe("assigned");
-  for (const recurrence of ["DAILY", "WEEKLY", "MONTHLY"] as const) expect(modeOf(recurrence)).toBe("recurring");
+test("repeat choices map onto the existing recurrence model", () => {
+  const draft = { ...defaultScheduleDraft("Opening", new Date(2026, 11, 14)), dueMinutes: 8 * 60 };
+  expect(draftToInput(draft)).toMatchObject({ recurrence: "ONCE", daysOfWeek: [], startDate: "2026-12-14", endDate: null, assignScope: "WORKSPACE", isActive: true });
+  expect(draftToInput({ ...draft, repeat: "daily" }).recurrence).toBe("DAILY");
+  expect(draftToInput({ ...draft, repeat: "weekly" })).toMatchObject({ recurrence: "WEEKLY", daysOfWeek: [1] });
+  expect(draftToInput({ ...draft, repeat: "custom", customDays: [5, 1, 3] })).toMatchObject({ recurrence: "WEEKLY", daysOfWeek: [1, 3, 5] });
+  expect(draftToInput({ ...draft, repeat: "monthly" })).toMatchObject({ recurrence: "MONTHLY", dayOfMonth: 14 });
+  expect(draftToInput({ ...draft, repeat: "daily" }).daysOfWeek).toEqual([]);
+  expect(draftToInput({ ...draft, name: "  " }).name).toBeUndefined();
 });
 
-test("library schedule labels read naturally", () => {
-  const base = { timezone: "UTC", daysOfWeek: [] as number[], dayOfMonth: null, startDate: "2026-12-14", endDate: null };
-  const window = (startMinutes: number) => ({ startMinutes, dueMinutes: startMinutes + 60, graceMinutes: 0 });
-  expect(scheduleLabel(undefined)).toBe("On demand");
-  expect(scheduleLabel({ ...base, recurrence: "DAILY", windows: [window(360)] })).toBe("Daily at 6:00 AM");
-  expect(scheduleLabel({ ...base, recurrence: "DAILY", windows: [window(360), window(720)] })).toBe("Daily at 6:00 AM, 12:00 PM");
-  expect(scheduleLabel({ ...base, recurrence: "DAILY", windows: [window(480), window(600), window(720), window(840)] })).toBe("Every 2 hours");
-  expect(scheduleLabel({ ...base, recurrence: "WEEKLY", daysOfWeek: [3, 1], windows: [window(420)] })).toBe("Mon, Wed at 7:00 AM");
-  expect(scheduleLabel({ ...base, recurrence: "MONTHLY", dayOfMonth: 1, windows: [window(540)] })).toBe("Monthly on the 1st at 9:00 AM");
-  expect(scheduleLabel({ ...base, recurrence: "ONCE", windows: [window(540)] })).toBe("Assigned 2026-12-14, due 10:00 AM");
-  expect(scheduleLabel({ ...base, recurrence: "ONCE", windows: [{ startMinutes: 0, dueMinutes: 1439, graceMinutes: 0 }] })).toBe("Assigned 2026-12-14");
+test("assignment decides who completes it, and is optional", () => {
+  const draft = defaultScheduleDraft("Opening", new Date(2026, 11, 14));
+  const open = draftToInput({ ...draft, completionMode: "INDIVIDUAL" });
+  expect(open).toMatchObject({ assignScope: "WORKSPACE", completionMode: "SHARED", assignUserIds: [] });
+  const role = draftToInput({ ...draft, assignScope: "ROLE", assignRole: "member", completionMode: "INDIVIDUAL" });
+  expect(role).toMatchObject({ assignRole: "member", completionMode: "INDIVIDUAL" });
+  expect(draftToInput({ ...draft, assignScope: "USER", assignUserIds: ["u1"], assignRole: "member" })).toMatchObject({ assignRole: null, assignUserIds: ["u1"] });
+  expect(needsCompletionChoice(draft)).toBe(false);
+  expect(needsCompletionChoice({ assignScope: "ROLE", assignUserIds: [] })).toBe(true);
+  expect(needsCompletionChoice({ assignScope: "USER", assignUserIds: ["a"] })).toBe(false);
+  expect(needsCompletionChoice({ assignScope: "USER", assignUserIds: ["a", "b"] })).toBe(true);
 });
 
-test("evenly spaced windows cover a span without overlapping", () => {
-  const windows = windowsEvery(120, 8 * 60, 14 * 60);
-  expect(windows.map((window) => window.startMinutes)).toEqual([480, 600, 720, 840]);
-  expect(windows.every((window) => window.dueMinutes - window.startMinutes === 120)).toBe(true);
-  expect(scheduleIssue({ ...defaultScheduleInput(), recurrence: "DAILY", windows })).toBeUndefined();
-  expect(windowsEvery(60, 600, 600, 30)).toEqual([{ startMinutes: 600, dueMinutes: 630, graceMinutes: 0 }]);
-  expect(windowsEvery(5, 0, 600)).toEqual([]);
-  expect(windowsEvery(60, 600, 500)).toEqual([]);
+test("a saved schedule loads back into the sheet and saves unchanged", () => {
+  const saved = schedule({ recurrence: "WEEKLY", daysOfWeek: [1], assignScope: "ROLE", assignRole: "member", completionMode: "INDIVIDUAL", reminderMinutes: 60 });
+  const draft = draftFromSchedule(saved);
+  expect(draft).toMatchObject({ name: "Opening", repeat: "weekly", dueMinutes: 360, dueDate: "2026-12-14", reminderMinutes: 60, assignRole: "member" });
+  expect(draftToInput(draft)).toMatchObject({ recurrence: "WEEKLY", daysOfWeek: [1], windows: saved.windows, assignRole: "member", completionMode: "INDIVIDUAL", reminderMinutes: 60 });
+  expect(draftFromSchedule(schedule({ recurrence: "WEEKLY", daysOfWeek: [3, 1] })).repeat).toBe("custom");
+  expect(draftFromSchedule(schedule({ recurrence: "ONCE" })).repeat).toBe("never");
+  expect(draftFromSchedule(schedule({ windows: [windowForDue(0)] })).dueMinutes).toBe(0);
+});
+
+test("older schedules with several windows keep them when edited", () => {
+  const windows = [{ startMinutes: 360, dueMinutes: 420, graceMinutes: 0 }, { startMinutes: 720, dueMinutes: 780, graceMinutes: 0 }];
+  const draft = draftFromSchedule(schedule({ windows, endDate: "2027-01-01" }));
+  expect(draftToInput(draft)).toMatchObject({ windows, endDate: "2027-01-01" });
+});
+
+test("schedule labels read naturally", () => {
+  const base = { daysOfWeek: [] as number[], dayOfMonth: null, startDate: "2026-12-14" };
+  const window = [{ startMinutes: 0, dueMinutes: 360, graceMinutes: 0 }];
+  expect(scheduleLabel({ ...base, recurrence: "DAILY", windows: window })).toBe("Daily · due 6:00 AM");
+  expect(scheduleLabel({ ...base, recurrence: "WEEKLY", daysOfWeek: [1], windows: window })).toBe("Weekly on Monday · due 6:00 AM");
+  expect(scheduleLabel({ ...base, recurrence: "WEEKLY", daysOfWeek: [3, 1], windows: window })).toBe("Mon, Wed · due 6:00 AM");
+  expect(scheduleLabel({ ...base, recurrence: "MONTHLY", dayOfMonth: 1, windows: window })).toBe("Monthly on the 1st · due 6:00 AM");
+  expect(scheduleLabel({ ...base, recurrence: "ONCE", windows: window })).toMatch(/^Once · \w+ 14, due 6:00\sAM$/);
+  expect(scheduleLabel({ ...base, recurrence: "DAILY", windows: [...window, ...window] })).toBe("Daily · 2 times a day");
+});
+
+test("due labels say when, relative to today", () => {
+  const now = new Date(2026, 11, 13, 5, 0);
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).toISOString();
+  expect(dueLabel(at(13, 6), now)).toMatch(/^today 6:00\sAM$/);
+  expect(dueLabel(at(14, 6), now)).toMatch(/^tomorrow /);
+  expect(dueLabel(at(30, 6), now)).toMatch(/^Dec 30 /);
 });
 
 test("not-open-yet is decided by time and labelled without nudging", () => {

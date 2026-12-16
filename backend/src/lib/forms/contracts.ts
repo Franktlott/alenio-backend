@@ -80,15 +80,30 @@ export const formSubmissionSchema = z.object({
   answers: z.record(z.string(), z.unknown()),
   // Completes a scheduled occurrence instead of an on-demand response.
   occurrenceId: formStableIdSchema.optional(),
+  // Completes a form-required Task (materialized occurrence). Mutually exclusive with occurrenceId.
+  taskId: formStableIdSchema.optional(),
+}).superRefine((value, ctx) => {
+  if (value.occurrenceId && value.taskId) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["taskId"],
+      message: "A response cannot complete both a scheduled form and a task",
+    });
+  }
 });
 
+/** ON_DEMAND only appears on schedules saved before a form could have many; it means "no schedule". */
 export const FORM_RECURRENCES = ["ON_DEMAND", "ONCE", "DAILY", "WEEKLY", "MONTHLY"] as const;
+export const FORM_SCHEDULE_REPEATS = ["ONCE", "DAILY", "WEEKLY", "MONTHLY"] as const;
 export const FORM_ASSIGN_SCOPES = ["WORKSPACE", "ROLE", "USER"] as const;
 export const FORM_COMPLETION_MODES = ["SHARED", "INDIVIDUAL"] as const;
 const localDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a YYYY-MM-DD date");
+export const MAX_REMINDER_MINUTES = 7 * 24 * 60;
 export const formScheduleSchema = z.object({
+  /** Shown in lists and the Agenda; defaults to the form name. */
+  name: text(120).optional(),
   timezone: z.string().max(100).optional(),
-  recurrence: z.enum(FORM_RECURRENCES),
+  recurrence: z.enum(FORM_SCHEDULE_REPEATS),
   daysOfWeek: z.array(z.number().int().min(0).max(6)).max(7).optional(),
   dayOfMonth: z.number().int().min(1).max(31).optional(),
   startDate: localDate.optional(),
@@ -102,6 +117,8 @@ export const formScheduleSchema = z.object({
   assignRole: text(100).nullable().optional(),
   assignUserIds: z.array(z.string().min(1).max(128)).max(500).optional(),
   completionMode: z.enum(FORM_COMPLETION_MODES).default("SHARED"),
+  /** Remind assignees this many minutes before each item is due. Omit for no reminder. */
+  reminderMinutes: z.number().int().min(5).max(MAX_REMINDER_MINUTES).nullable().optional(),
   isActive: z.boolean().default(true),
 });
 
@@ -127,20 +144,25 @@ export type FormResponse = {
   submittedByName: string | null;
   /** Set when this response completed a scheduled occurrence. */
   occurrenceId: string | null;
+  /** Set when this response completed a form-required Task (Task.id). */
+  taskId: string | null;
 };
 export type FormStats = { responseCount: number; lastResponseAt: string | null };
-/** How a form runs, for the library. A form with no entry here is on demand. */
-export type FormScheduleSummary = Pick<FormSchedule, "timezone" | "recurrence" | "daysOfWeek" | "dayOfMonth" | "startDate" | "endDate" | "windows">;
 export type FormLibrary = {
   drafts: FormDraft[]; published: FormPublished[]; stats: Record<string, FormStats>;
-  schedules: Record<string, FormScheduleSummary>;
+  /** Live schedules (running, upcoming or paused) per form. Forms without any are absent. */
+  scheduleCounts: Record<string, number>;
 };
 export type FormProgress = { versionId: string; answers: FormAnswers; updatedAt: string };
 export type FormSubmission = z.infer<typeof formSubmissionSchema>;
 
 export type FormScheduleInput = z.infer<typeof formScheduleSchema>;
+export type FormScheduleStatus = "ACTIVE" | "UPCOMING" | "PAUSED" | "COMPLETED" | "CANCELLED";
 export type FormSchedule = {
+  id: string;
   formId: string;
+  /** Always set: falls back to the form name. */
+  name: string;
   timezone: string;
   recurrence: typeof FORM_RECURRENCES[number];
   daysOfWeek: number[];
@@ -152,13 +174,29 @@ export type FormSchedule = {
   assignRole: string | null;
   assignUserIds: string[];
   completionMode: typeof FORM_COMPLETION_MODES[number];
+  reminderMinutes: number | null;
   isActive: boolean;
+  status: FormScheduleStatus;
+  /** Who it is assigned to, as a label. Null when it is open to every eligible member. */
+  assignedTo: string | null;
+  /** The next occurrence that still needs doing, if any. */
+  nextDueAt: string | null;
+  /** Last 30 days: finished, missed or overdue, and the share finished once anything has come due. */
+  recent: { completed: number; missed: number; overdue: number; completionPct: number | null };
 };
 export type FormOccurrenceStatus = "UPCOMING" | "AVAILABLE" | "COMPLETED" | "COMPLETED_LATE" | "MISSED" | "CANCELLED";
 export type FormOccurrence = {
   id: string;
   formId: string;
+  scheduleId: string;
+  /** The form's name. */
   title: string;
+  /** The schedule's own name, when it differs from the form's. */
+  scheduleName: string | null;
+  /** A form with completion checkboxes presents as a checklist. */
+  kind: "form" | "checklist";
+  /** Role or people the schedule is assigned to; null when open to every eligible member. */
+  assignedTo: string | null;
   windowStart: string;
   dueAt: string;
   graceEndsAt: string;

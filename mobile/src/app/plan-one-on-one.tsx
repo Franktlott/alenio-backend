@@ -4,17 +4,15 @@ import {
   Text,
   Pressable,
   ActivityIndicator,
-  Modal,
   Platform,
   Switch,
   StyleSheet,
+  TouchableOpacity,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { SafeKeyboardAwareScrollView as KeyboardAwareScrollView } from "@/lib/safe-keyboard-controller";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import {
-  X,
   Calendar,
+  ChevronLeft,
   ChevronRight,
   Clock,
   UserRound,
@@ -37,10 +35,24 @@ import {
   oneOnOneEventTitle,
   type OneOnOneCalendarEventFields,
 } from "@/lib/plan-one-on-one";
-import { formatEventTimeRange } from "@/lib/format-event-time";
 import { durationMinutesFromRange } from "@/lib/video-meeting-duration";
 import { UserAvatar } from "@/components/UserAvatar";
 import { AlenioBottomSheet } from "@/components/AlenioBottomSheet";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
+import { Button, SegmentedControl } from "@/components/ui";
+import { workspaceColors } from "@/components/workspace/workspace-colors";
+
+/** Shared primary-button look (matches Mark complete). */
+const PRIMARY_BUTTON_STYLE = {
+  backgroundColor: workspaceColors.light.accent,
+  shadowOpacity: 0,
+  elevation: 0,
+} as const;
+
+const DURATION_OPTIONS = ONE_ON_ONE_DURATION_OPTIONS.map((minutes) => ({
+  key: String(minutes),
+  label: `${minutes} min`,
+}));
 
 type CalendarEvent = OneOnOneCalendarEventFields & {
   id: string;
@@ -56,10 +68,54 @@ type CalendarEvent = OneOnOneCalendarEventFields & {
   isVideoMeeting?: boolean;
 };
 
-function memberDisplayName(name: string | null | undefined, email: string | null | undefined): string {
+function memberDisplayName(
+  name: string | null | undefined,
+  email: string | null | undefined,
+): string {
   const trimmed = name?.trim();
   if (trimmed) return trimmed;
   return email?.split("@")[0] ?? "Team member";
+}
+
+function FieldRow({
+  icon: Icon,
+  value,
+  placeholder,
+  onPress,
+  testID,
+  leading,
+  accessibilityLabel,
+}: {
+  icon?: typeof Calendar;
+  value: string;
+  placeholder?: boolean;
+  onPress: () => void;
+  testID?: string;
+  leading?: React.ReactNode;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.72}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? value}
+      testID={testID}
+    >
+      <View style={styles.fieldRow}>
+        <View style={styles.fieldLeading}>
+          {leading ?? (Icon ? <Icon size={16} color="#64748B" strokeWidth={2} /> : null)}
+        </View>
+        <Text
+          style={[styles.fieldValue, placeholder ? styles.fieldPlaceholder : null]}
+          numberOfLines={1}
+        >
+          {value}
+        </Text>
+        <ChevronRight size={14} color="#64748B" strokeWidth={2.2} />
+      </View>
+    </TouchableOpacity>
+  );
 }
 
 export default function PlanOneOnOneScreen() {
@@ -68,11 +124,13 @@ export default function PlanOneOnOneScreen() {
     memberUserId: initialMemberUserId,
     myRole,
     eventId,
+    startDate: initialStartDate,
   } = useLocalSearchParams<{
     teamId: string;
     memberUserId?: string;
     myRole?: string;
     eventId?: string;
+    startDate?: string;
   }>();
 
   const { data: session } = useSession();
@@ -105,10 +163,15 @@ export default function PlanOneOnOneScreen() {
   const resolvedUserId = meProfile?.id || sessionUserId;
   const listTeamRole = teamsList.find((t) => t.id === teamId)?.role;
   const membership =
-    team?.members?.find((m) => resolvedUserId && (m.userId === resolvedUserId || m.user.id === resolvedUserId)) ??
+    team?.members?.find(
+      (m) =>
+        resolvedUserId &&
+        (m.userId === resolvedUserId || m.user.id === resolvedUserId),
+    ) ??
     team?.members?.find((m) => memberMatchesUserId(m, "", myEmail)) ??
     null;
-  const paramRole = typeof myRole === "string" ? myRole : Array.isArray(myRole) ? myRole[0] : undefined;
+  const paramRole =
+    typeof myRole === "string" ? myRole : Array.isArray(myRole) ? myRole[0] : undefined;
   const resolvedRole =
     (team as Team & { role?: string } | undefined)?.role ||
     listTeamRole ||
@@ -119,15 +182,34 @@ export default function PlanOneOnOneScreen() {
   const isOwnerOrLeader = isLeaderRole(resolvedRole);
   const isEditing = !!eventId;
 
-  const cachedEvents = queryClient.getQueryData<CalendarEvent[]>(["calendar-events", teamId]) ?? [];
-  const existingEvent = isEditing ? cachedEvents.find((event) => event.id === eventId) : null;
+  const cachedEvents =
+    queryClient.getQueryData<CalendarEvent[]>(["calendar-events", teamId]) ?? [];
+  const existingEvent = isEditing
+    ? cachedEvents.find((event) => event.id === eventId)
+    : null;
 
+  const paramStartDate =
+    typeof initialStartDate === "string"
+      ? initialStartDate
+      : Array.isArray(initialStartDate)
+        ? initialStartDate[0]
+        : undefined;
   const defaultStart = existingEvent?.startDate
     ? new Date(existingEvent.startDate)
-    : new Date();
+    : paramStartDate && !Number.isNaN(Date.parse(paramStartDate))
+      ? new Date(
+          paramStartDate.includes("T")
+            ? paramStartDate
+            : `${paramStartDate}T12:00:00`,
+        )
+      : new Date();
   if (!existingEvent?.startDate) {
-    defaultStart.setMinutes(0, 0, 0);
-    defaultStart.setHours(defaultStart.getHours() + 1);
+    if (paramStartDate && !paramStartDate.includes("T")) {
+      defaultStart.setHours(12, 0, 0, 0);
+    } else if (!paramStartDate) {
+      defaultStart.setMinutes(0, 0, 0);
+      defaultStart.setHours(defaultStart.getHours() + 1);
+    }
   }
 
   const [selectedMemberUserId, setSelectedMemberUserId] = useState(
@@ -136,7 +218,10 @@ export default function PlanOneOnOneScreen() {
   const [eventStart, setEventStart] = useState<Date>(defaultStart);
   const [durationMinutes, setDurationMinutes] = useState(() => {
     if (existingEvent?.startDate && existingEvent.endDate) {
-      return durationMinutesFromRange(new Date(existingEvent.startDate), new Date(existingEvent.endDate));
+      return durationMinutesFromRange(
+        new Date(existingEvent.startDate),
+        new Date(existingEvent.endDate),
+      );
     }
     return ONE_ON_ONE_DEFAULT_DURATION_MINUTES;
   });
@@ -160,11 +245,13 @@ export default function PlanOneOnOneScreen() {
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [currentUserId, team?.members]);
 
-  const selectedMember = memberOptions.find((member) => member.userId === selectedMemberUserId) ?? null;
+  const selectedMember =
+    memberOptions.find((member) => member.userId === selectedMemberUserId) ?? null;
   const eventEnd = oneOnOneEndFromDuration(eventStart, durationMinutes);
 
   const createMutation = useMutation({
-    mutationFn: (data: object) => api.post<CalendarEvent>(`/api/teams/${teamId}/events`, data),
+    mutationFn: (data: object) =>
+      api.post<CalendarEvent>(`/api/teams/${teamId}/events`, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["calendar-events", teamId] });
       queryClient.invalidateQueries({ queryKey: ["planned-one-on-ones", teamId] });
@@ -224,397 +311,421 @@ export default function PlanOneOnOneScreen() {
 
   if (teamLoading && !resolvedRole) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: "transparent", justifyContent: "center", alignItems: "center" }}>
-        <ActivityIndicator color="#4361EE" />
-      </SafeAreaView>
+      <AlenioBottomSheet
+        asScreen
+        title={isEditing ? "Edit check-in" : "Schedule check-in"}
+        subtitle="Add to this workspace"
+        onClose={() => router.back()}
+        showCloseButton
+        scrollEnabled={false}
+        compact
+        testID="plan-one-on-one-loading"
+      >
+        <View style={{ paddingVertical: 36, alignItems: "center" }}>
+          <ActivityIndicator color={workspaceColors.light.accent} />
+        </View>
+      </AlenioBottomSheet>
     );
   }
 
   if (!isOwnerOrLeader) {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: "transparent", justifyContent: "center", padding: 24 }}>
-        <Text style={{ fontSize: 16, fontWeight: "700", color: "#0F172A", textAlign: "center" }}>
-          Only leaders can schedule check-ins
-        </Text>
-        <Pressable onPress={() => router.back()} style={{ marginTop: 16, alignSelf: "center" }}>
-          <Text style={{ color: "#4361EE", fontWeight: "700" }}>Go back</Text>
-        </Pressable>
-      </SafeAreaView>
+      <AlenioBottomSheet
+        asScreen
+        title="Schedule check-in"
+        subtitle="Leaders only"
+        onClose={() => router.back()}
+        showCloseButton
+        scrollEnabled={false}
+        compact
+        testID="plan-one-on-one-forbidden"
+        footer={
+          <Button
+            variant="secondary"
+            size="lg"
+            fullWidth
+            onPress={() => router.back()}
+            label="Go back"
+          />
+        }
+      >
+        <View style={{ paddingVertical: 20, paddingHorizontal: 8 }}>
+          <Text
+            style={{
+              fontSize: 15,
+              fontWeight: "600",
+              color: "#64748B",
+              textAlign: "center",
+              lineHeight: 22,
+            }}
+          >
+            Only leaders can schedule check-ins.
+          </Text>
+        </View>
+      </AlenioBottomSheet>
     );
   }
 
-  return (
-    <SafeAreaView
-      style={styles.screen}
-      edges={["top"]}
-      testID="plan-one-on-one-modal"
-    >
-      <View style={styles.header}>
-        <View style={styles.headerSide}>
-          <Pressable
-            onPress={() => router.back()}
-            style={styles.headerClose}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-            testID="close-plan-one-on-one-button"
-          >
-            <X size={18} color="#111827" strokeWidth={2.2} />
-          </Pressable>
-        </View>
-
-        <Text style={styles.headerTitle} numberOfLines={1}>
-          {isEditing ? "Edit check-in" : "Schedule check-in"}
-        </Text>
-
-        <View style={[styles.headerSide, styles.headerSideRight]}>
-          <Pressable
-            onPress={handleSave}
-            disabled={isSaving || teamLoading}
-            style={[
-              styles.headerAction,
-              isSaving || teamLoading ? styles.headerActionDisabled : null,
-            ]}
-            accessibilityRole="button"
-            testID="save-plan-one-on-one-button"
-          >
-            {isSaving ? (
-              <ActivityIndicator size="small" color="white" />
-            ) : (
-              <Text style={styles.headerActionText}>{isEditing ? "Save" : "Plan"}</Text>
-            )}
-          </Pressable>
-        </View>
-      </View>
-
-      <KeyboardAwareScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
+  const scheduleForm = (
+    <>
+      <View style={styles.hero}>
         <Text style={styles.intro}>
           Block time on your calendar, then start the check-in when you meet.
         </Text>
+      </View>
 
-        {formError || mutationError ? (
-          <View style={styles.errorCard}>
-            <Text style={styles.errorText}>{formError ?? mutationError}</Text>
-          </View>
-        ) : null}
+      {formError || mutationError ? (
+        <View style={styles.errorCard}>
+          <Text style={styles.errorText}>{formError ?? mutationError}</Text>
+        </View>
+      ) : null}
 
-        <View style={styles.section}>
-          <View style={styles.labelRow}>
-            <UserRound size={12} color="#6D4AFF" strokeWidth={2.2} />
-            <Text style={styles.label}>Team member</Text>
-          </View>
-          <Pressable
-            onPress={() => setShowMemberPicker(true)}
-            style={styles.field}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Who</Text>
+        <View style={styles.card}>
+          <FieldRow
             testID="plan-one-on-one-member-picker"
-          >
-            <View style={styles.fieldIcon}>
-              {selectedMember ? (
+            accessibilityLabel={
+              selectedMember
+                ? `Team member, ${selectedMember.label}`
+                : "Choose team member"
+            }
+            value={selectedMember?.label ?? "Choose team member"}
+            placeholder={!selectedMember}
+            onPress={() => {
+              setShowStartPicker(false);
+              setShowStartTimePicker(false);
+              setShowMemberPicker(true);
+            }}
+            leading={
+              selectedMember ? (
                 <UserAvatar
                   user={selectedMember.user}
                   size={28}
                   radius={14}
-                  backgroundColor="#EDE9FE"
-                  textColor="#6656D9"
-                  fontSize={10}
+                  resetKey={selectedMember.userId}
                 />
               ) : (
-                <UserRound size={17} color="#6656D9" strokeWidth={2} />
-              )}
-            </View>
-            <Text
-              style={[
-                styles.fieldText,
-                !selectedMember ? styles.fieldPlaceholder : null,
-              ]}
-              numberOfLines={1}
-            >
-              {selectedMember?.label ?? "Choose team member"}
-            </Text>
-            <ChevronRight size={16} color="#A3ACBA" strokeWidth={2.1} />
-          </Pressable>
+                <UserRound size={16} color="#64748B" strokeWidth={2} />
+              )
+            }
+          />
         </View>
+      </View>
 
-        <View style={styles.section}>
-          <View style={styles.labelRow}>
-            <Calendar size={12} color="#6D4AFF" strokeWidth={2.2} />
-            <Text style={styles.label}>Date & time</Text>
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>When</Text>
+        <View style={styles.card}>
+          <FieldRow
+            icon={Calendar}
+            accessibilityLabel={`Date, ${eventStart.toLocaleDateString("en-US", {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}`}
+            value={eventStart.toLocaleDateString("en-US", {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}
+            onPress={() => {
+              setShowMemberPicker(false);
+              setShowStartTimePicker(false);
+              setShowStartPicker(true);
+            }}
+          />
+          <View style={styles.cardDivider} />
+          <FieldRow
+            icon={Clock}
+            accessibilityLabel={`Time, ${eventStart.toLocaleTimeString("en-US", {
+              hour: "numeric",
+              minute: "2-digit",
+            })}`}
+            value={eventStart.toLocaleTimeString("en-US", {
+              hour: "numeric",
+              minute: "2-digit",
+            })}
+            onPress={() => {
+              setShowMemberPicker(false);
+              setShowStartPicker(false);
+              setShowStartTimePicker(true);
+            }}
+          />
+        </View>
+        <Text style={styles.helperText}>
+          Ends at{" "}
+          {eventEnd.toLocaleTimeString("en-US", {
+            hour: "numeric",
+            minute: "2-digit",
+          })}
+        </Text>
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Duration</Text>
+        <SegmentedControl
+          options={DURATION_OPTIONS}
+          value={String(durationMinutes)}
+          onChange={(key) => setDurationMinutes(Number(key))}
+          testID="plan-one-on-one-duration"
+          testIDPrefix="plan-one-on-one-duration"
+        />
+      </View>
+
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Meeting</Text>
+        <View style={styles.videoRow}>
+          <Video size={16} color="#64748B" strokeWidth={2} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.videoTitle}>Video meeting</Text>
+            <Text style={styles.videoSubtitle}>
+              Add a join link on the calendar event.
+            </Text>
           </View>
-          <View style={styles.groupedCard}>
-            <Pressable
-              onPress={() => setShowStartPicker(true)}
-              style={styles.groupedRow}
-            >
-              <View style={styles.fieldIcon}>
-                <Calendar size={17} color="#6656D9" strokeWidth={2} />
-              </View>
-              <Text style={styles.fieldText}>
-                {eventStart.toLocaleDateString("en-US", {
-                  weekday: "short",
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                })}
-              </Text>
-              <ChevronRight size={16} color="#A3ACBA" strokeWidth={2.1} />
-            </Pressable>
-            <View style={styles.groupedDivider} />
-            <Pressable
-              onPress={() => setShowStartTimePicker(true)}
-              style={styles.groupedRow}
-            >
-              <View style={styles.fieldIcon}>
-                <Clock size={17} color="#6656D9" strokeWidth={2} />
-              </View>
-              <Text style={styles.fieldText}>
-                {eventStart.toLocaleTimeString("en-US", {
-                  hour: "numeric",
-                  minute: "2-digit",
-                })}
-              </Text>
-              <ChevronRight size={16} color="#A3ACBA" strokeWidth={2.1} />
-            </Pressable>
-          </View>
-          <Text style={styles.helperText}>
-            Ends {formatEventTimeRange(eventStart.toISOString(), eventEnd.toISOString())}
+          <Switch
+            value={isVideoMeeting}
+            onValueChange={setIsVideoMeeting}
+            trackColor={{ false: "#DDE3EA", true: workspaceColors.light.accent }}
+            thumbColor="#FFFFFF"
+            ios_backgroundColor="#DDE3EA"
+          />
+        </View>
+      </View>
+    </>
+  );
+
+  const closePicker = () => {
+    setShowMemberPicker(false);
+    setShowStartPicker(false);
+    setShowStartTimePicker(false);
+  };
+
+  const pickerMode = showMemberPicker
+    ? "member"
+    : showStartPicker
+      ? "date"
+      : showStartTimePicker
+        ? "time"
+        : "form";
+
+  const memberPanel = (
+    <View testID="check-in-member-picker">
+      {memberOptions.length === 0 ? (
+        <View style={styles.emptyMembers}>
+          <Text style={styles.emptyMembersText}>
+            No other team members available.
           </Text>
         </View>
-
-        <View style={styles.section}>
-          <View style={styles.labelRow}>
-            <Clock size={12} color="#6D4AFF" strokeWidth={2.2} />
-            <Text style={styles.label}>Duration</Text>
-          </View>
-          <View style={styles.segmentedControl}>
-            {ONE_ON_ONE_DURATION_OPTIONS.map((minutes) => {
-              const active = durationMinutes === minutes;
-              return (
-                <Pressable
-                  key={minutes}
-                  onPress={() => setDurationMinutes(minutes)}
-                  style={[
-                    styles.segment,
-                    active ? styles.segmentActive : null,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      active ? styles.segmentTextActive : null,
-                    ]}
-                  >
-                    {minutes} min
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <View style={styles.labelRow}>
-            <Video size={12} color="#6D4AFF" strokeWidth={2.2} />
-            <Text style={styles.label}>Video meeting</Text>
-          </View>
-          <View style={styles.videoCard}>
-            <View style={styles.videoIcon}>
-              <Video size={17} color="#6656D9" strokeWidth={2.1} />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.videoTitle}>Video meeting</Text>
-              <Text style={styles.videoSubtitle}>
-                Add a join link on the calendar event.
+      ) : (
+        memberOptions.map((member) => {
+          const active = member.userId === selectedMemberUserId;
+          return (
+            <Pressable
+              key={member.userId}
+              onPress={() => {
+                setSelectedMemberUserId(member.userId);
+                setShowMemberPicker(false);
+              }}
+              style={[styles.memberRow, active ? styles.memberRowActive : null]}
+            >
+              <UserAvatar
+                user={member.user}
+                size={36}
+                radius={18}
+                resetKey={member.userId}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.memberLabel,
+                  active ? styles.memberLabelActive : null,
+                ]}
+              >
+                {member.label}
               </Text>
-            </View>
-            <Switch
-              value={isVideoMeeting}
-              onValueChange={setIsVideoMeeting}
-              trackColor={{ false: "#DDE3EA", true: "#5B45FF" }}
-              thumbColor="#FFFFFF"
-              ios_backgroundColor="#DDE3EA"
-            />
-          </View>
-        </View>
-      </KeyboardAwareScrollView>
+            </Pressable>
+          );
+        })
+      )}
+    </View>
+  );
 
-      <MemberPickerModal
-        visible={showMemberPicker}
-        members={memberOptions}
-        selectedUserId={selectedMemberUserId}
-        onClose={() => setShowMemberPicker(false)}
-        onSelect={(userId) => {
-          setSelectedMemberUserId(userId);
-          setShowMemberPicker(false);
+  const datePanel = (
+    <View style={styles.inlinePickerBody} testID="plan-one-on-one-date-picker">
+      <DateTimePicker
+        value={eventStart}
+        mode="date"
+        display={Platform.OS === "ios" ? "inline" : "calendar"}
+        onChange={(_e, date) => {
+          if (Platform.OS !== "ios") {
+            setShowStartPicker(false);
+          }
+          if (!date) return;
+          const next = new Date(eventStart);
+          next.setFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+          setEventStart(next);
+        }}
+        style={Platform.OS === "ios" ? { alignSelf: "center", marginHorizontal: 8 } : undefined}
+      />
+    </View>
+  );
+
+  const timePanel = (
+    <View style={styles.inlinePickerBody} testID="plan-one-on-one-time-picker">
+      <DateTimePicker
+        value={eventStart}
+        mode="time"
+        display="spinner"
+        onChange={(_e, date) => {
+          if (Platform.OS !== "ios") {
+            setShowStartTimePicker(false);
+          }
+          if (!date) return;
+          const next = new Date(eventStart);
+          next.setHours(date.getHours(), date.getMinutes(), 0, 0);
+          setEventStart(next);
         }}
       />
+    </View>
+  );
 
-      {Platform.OS === "ios" ? (
-        <>
-          <Modal visible={showStartPicker} transparent animationType="slide" onRequestClose={() => setShowStartPicker(false)}>
-            <View style={{ flex: 1, justifyContent: "flex-end" }}>
-              <Pressable
-                style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.4)" }}
-                onPress={() => setShowStartPicker(false)}
-              />
-              <View style={{ backgroundColor: "white", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingBottom: 24 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 16, paddingBottom: 8 }}>
-                  <Pressable onPress={() => setShowStartPicker(false)}>
-                    <Text style={{ color: "#64748B", fontSize: 15 }}>Cancel</Text>
-                  </Pressable>
-                  <Text style={{ fontSize: 15, fontWeight: "700", color: "#0F172A" }}>Date</Text>
-                  <Pressable onPress={() => setShowStartPicker(false)}>
-                    <Text style={{ color: "#4361EE", fontSize: 15, fontWeight: "700" }}>Done</Text>
-                  </Pressable>
-                </View>
-                <DateTimePicker
-                  value={eventStart}
-                  mode="date"
-                  display="inline"
-                  onChange={(_e, date) => {
-                    if (date) {
-                      const next = new Date(eventStart);
-                      next.setFullYear(date.getFullYear(), date.getMonth(), date.getDate());
-                      setEventStart(next);
-                    }
-                  }}
-                  style={{ alignSelf: "center", marginHorizontal: 8 }}
-                />
-              </View>
-            </View>
-          </Modal>
-          <Modal visible={showStartTimePicker} transparent animationType="slide">
-            <Pressable style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.4)" }} onPress={() => setShowStartTimePicker(false)}>
-              <Pressable onPress={(e) => e.stopPropagation?.()}>
-                <View style={{ backgroundColor: "white", paddingBottom: 24 }}>
-                  <DateTimePicker
-                    value={eventStart}
-                    mode="time"
-                    display="spinner"
-                    onChange={(_e, date) => {
-                      if (date) {
-                        const next = new Date(eventStart);
-                        next.setHours(date.getHours(), date.getMinutes(), 0, 0);
-                        setEventStart(next);
-                      }
-                    }}
-                  />
-                </View>
-              </Pressable>
-            </Pressable>
-          </Modal>
-        </>
-      ) : (
-        <>
-          {showStartPicker ? (
-            <DateTimePicker
-              value={eventStart}
-              mode="date"
-              display="calendar"
-              onChange={(_e, date) => {
-                setShowStartPicker(false);
-                if (date) {
-                  const next = new Date(eventStart);
-                  next.setFullYear(date.getFullYear(), date.getMonth(), date.getDate());
-                  setEventStart(next);
-                }
-              }}
-            />
-          ) : null}
-          {showStartTimePicker ? (
-            <DateTimePicker
-              value={eventStart}
-              mode="time"
-              onChange={(_e, date) => {
-                setShowStartTimePicker(false);
-                if (date) {
-                  const next = new Date(eventStart);
-                  next.setHours(date.getHours(), date.getMinutes(), 0, 0);
-                  setEventStart(next);
-                }
-              }}
-            />
-          ) : null}
-        </>
-      )}
-    </SafeAreaView>
+  const sheetTitle =
+    pickerMode === "member"
+      ? "Choose team member"
+      : pickerMode === "date"
+        ? "Date"
+        : pickerMode === "time"
+          ? "Time"
+          : isEditing
+            ? "Edit check-in"
+            : "Schedule check-in";
+
+  const sheetSubtitle =
+    pickerMode === "member"
+      ? "Who is this check-in with?"
+      : pickerMode === "date" || pickerMode === "time"
+        ? "When should this check-in start?"
+        : "Add to this workspace";
+
+  const sheetBody =
+    pickerMode === "member"
+      ? memberPanel
+      : pickerMode === "date"
+        ? datePanel
+        : pickerMode === "time"
+          ? timePanel
+          : scheduleForm;
+
+  const backButton =
+    pickerMode === "form" ? null : (
+      <TouchableOpacity
+        onPress={closePicker}
+        hitSlop={10}
+        accessibilityRole="button"
+        accessibilityLabel="Back"
+        testID="plan-one-on-one-picker-back"
+        style={styles.backBtn}
+      >
+        <ChevronLeft size={20} color="#27304D" strokeWidth={2.4} />
+      </TouchableOpacity>
+    );
+
+  const footer =
+    pickerMode === "form" ? (
+      <Button
+        variant="primary"
+        style={PRIMARY_BUTTON_STYLE}
+        size="lg"
+        fullWidth
+        loading={isSaving}
+        disabled={isSaving || teamLoading}
+        onPress={handleSave}
+        testID="save-plan-one-on-one-button"
+        label={isEditing ? "Save check-in" : "Schedule check-in"}
+      />
+    ) : pickerMode === "member" ? (
+      <Button
+        variant="secondary"
+        size="lg"
+        fullWidth
+        onPress={closePicker}
+        label="Cancel"
+        testID="plan-one-on-one-member-cancel"
+      />
+    ) : (
+      <Button
+        variant="primary"
+        style={PRIMARY_BUTTON_STYLE}
+        size="lg"
+        fullWidth
+        onPress={closePicker}
+        label="Done"
+        testID="plan-one-on-one-picker-done"
+      />
+    );
+
+  return (
+    <AlenioBottomSheet
+      asScreen
+      title={sheetTitle}
+      subtitle={sheetSubtitle}
+      onClose={pickerMode === "form" ? () => router.back() : closePicker}
+      showCloseButton={pickerMode === "form"}
+      showScrollIndicator
+      bodyHeightRatio={0.72}
+      avoidKeyboard={false}
+      testID="plan-one-on-one-modal"
+      headerLeading={
+        pickerMode === "form" ? (
+          <View style={styles.headerIcon}>
+            <CheckInIcon size={18} color="#059669" strokeWidth={1.8} />
+          </View>
+        ) : (
+          backButton
+        )
+      }
+      footer={footer}
+    >
+      {sheetBody}
+    </AlenioBottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-  },
-  header: {
-    minHeight: 58,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    flexDirection: "row",
-    alignItems: "center",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#E8EDF3",
-    backgroundColor: "#FFFFFF",
-  },
-  headerSide: {
-    width: 72,
-    alignItems: "flex-start",
-  },
-  headerSideRight: {
-    alignItems: "flex-end",
-  },
-  headerClose: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+  headerIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F3F5F8",
+    backgroundColor: "#ECFDF5",
   },
-  headerTitle: {
-    flex: 1,
-    color: "#111827",
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: "700",
-    letterSpacing: -0.2,
-    textAlign: "center",
-  },
-  headerAction: {
-    minWidth: 58,
-    minHeight: 34,
-    paddingHorizontal: 14,
+  backBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 17,
-    backgroundColor: "#111827",
+    backgroundColor: "#F1F4FA",
+    marginRight: 2,
   },
-  headerActionDisabled: {
-    opacity: 0.55,
-  },
-  headerActionText: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  content: {
-    paddingHorizontal: 18,
-    paddingTop: 20,
-    paddingBottom: 42,
-    gap: 19,
+  hero: {
+    alignItems: "center",
+    paddingHorizontal: 12,
+    marginBottom: 4,
   },
   intro: {
-    maxWidth: 330,
-    alignSelf: "center",
+    maxWidth: 300,
     color: "#64748B",
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 18,
+    fontWeight: "500",
     textAlign: "center",
   },
   errorCard: {
+    marginTop: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
@@ -629,233 +740,117 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   section: {
-    gap: 7,
+    marginTop: 16,
+    gap: 8,
   },
-  labelRow: {
-    minHeight: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
+  sectionTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#0F172A",
+    letterSpacing: -0.2,
   },
-  label: {
-    color: "#596579",
-    fontSize: 9.5,
-    lineHeight: 13,
-    fontWeight: "800",
-    letterSpacing: 0.65,
-    textTransform: "uppercase",
+  card: {
+    overflow: "hidden",
+    borderRadius: 14,
+    backgroundColor: workspaceColors.light.neutral,
   },
-  field: {
-    minHeight: 52,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+  cardDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 50,
+    backgroundColor: workspaceColors.light.border,
+  },
+  fieldRow: {
+    minHeight: 48,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#E1E6EE",
-    backgroundColor: "#FFFFFF",
   },
-  fieldIcon: {
-    width: 30,
-    height: 30,
+  fieldLeading: {
+    width: 28,
+    height: 28,
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 10,
-    backgroundColor: "#F0EDFF",
   },
-  fieldText: {
+  fieldValue: {
     flex: 1,
     minWidth: 0,
-    color: "#172033",
     fontSize: 14,
     lineHeight: 18,
-    fontWeight: "600",
+    fontWeight: "700",
+    color: "#0F172A",
   },
   fieldPlaceholder: {
-    color: "#8A96A8",
-  },
-  fieldCaption: {
-    marginTop: 1,
-    color: "#98A2B3",
-    fontSize: 10,
-    lineHeight: 13,
-  },
-  groupedCard: {
-    overflow: "hidden",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#E1E6EE",
-    backgroundColor: "#FFFFFF",
-  },
-  groupedRow: {
-    minHeight: 50,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  groupedDivider: {
-    height: StyleSheet.hairlineWidth,
-    marginLeft: 51,
-    backgroundColor: "#E6EBF2",
+    color: "#94A3B8",
+    fontWeight: "600",
   },
   helperText: {
     marginLeft: 2,
-    color: "#98A2B3",
-    fontSize: 10.5,
+    color: "#94A3B8",
+    fontSize: 11,
     lineHeight: 14,
+    fontWeight: "500",
   },
-  segmentedControl: {
-    padding: 3,
-    flexDirection: "row",
-    gap: 3,
-    borderRadius: 13,
-    backgroundColor: "#F1F4F8",
-  },
-  segment: {
-    minHeight: 38,
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-  },
-  segmentActive: {
-    borderWidth: 1,
-    borderColor: "#DDD6FE",
-    backgroundColor: "#FFFFFF",
-    shadowColor: "#27324A",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  segmentText: {
-    color: "#697586",
-    fontSize: 12.5,
-    fontWeight: "700",
-  },
-  segmentTextActive: {
-    color: "#5D48C7",
-  },
-  videoCard: {
-    minHeight: 62,
-    paddingHorizontal: 11,
+  videoRow: {
+    minHeight: 56,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#E1E6EE",
-    backgroundColor: "#FFFFFF",
-  },
-  videoIcon: {
-    width: 32,
-    height: 32,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 10,
-    backgroundColor: "#EAF0FF",
+    backgroundColor: workspaceColors.light.neutral,
   },
   videoTitle: {
-    color: "#172033",
-    fontSize: 13.5,
+    color: "#0F172A",
+    fontSize: 14,
     lineHeight: 18,
     fontWeight: "700",
   },
   videoSubtitle: {
     marginTop: 2,
-    color: "#7C8798",
-    fontSize: 10.5,
-    lineHeight: 14,
+    color: "#64748B",
+    fontSize: 12,
+    lineHeight: 15,
+  },
+  emptyMembers: {
+    paddingHorizontal: 16,
+    paddingVertical: 28,
+    alignItems: "center",
+  },
+  emptyMembersText: {
+    fontSize: 14,
+    color: "#94A3B8",
+    textAlign: "center",
+  },
+  memberRow: {
+    minHeight: 52,
+    marginBottom: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderRadius: 12,
+    backgroundColor: workspaceColors.light.neutral,
+  },
+  memberRowActive: {
+    backgroundColor: workspaceColors.light.soft,
+  },
+  memberLabel: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#0F172A",
+  },
+  memberLabelActive: {
+    fontWeight: "700",
+  },
+  inlinePickerBody: {
+    alignItems: "center",
+    paddingTop: 4,
+    paddingBottom: 8,
   },
 });
-
-function MemberPickerModal({
-  visible,
-  members,
-  selectedUserId,
-  onClose,
-  onSelect,
-}: {
-  visible: boolean;
-  members: {
-    userId: string;
-    label: string;
-    user: { name?: string | null; email?: string | null; image?: string | null };
-  }[];
-  selectedUserId: string;
-  onClose: () => void;
-  onSelect: (userId: string) => void;
-}) {
-  return (
-    <AlenioBottomSheet
-      visible={visible}
-      title="Choose team member"
-      subtitle="Select who you want to schedule a check-in with"
-      onClose={onClose}
-      compact
-      showCloseButton
-      bodyHeightRatio={0.52}
-      showScrollIndicator={members.length > 5}
-      testID="check-in-member-picker"
-    >
-      {members.length === 0 ? (
-        <View style={{ paddingHorizontal: 16, paddingVertical: 28, alignItems: "center" }}>
-          <Text style={{ fontSize: 14, color: "#94A3B8", textAlign: "center" }}>
-            No other team members available.
-          </Text>
-        </View>
-      ) : (
-        members.map((member) => {
-          const active = member.userId === selectedUserId;
-          return (
-            <Pressable
-              key={member.userId}
-              onPress={() => onSelect(member.userId)}
-              style={{
-                minHeight: 52,
-                marginBottom: 6,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: active ? "#DDD6FE" : "#EEF1F5",
-                backgroundColor: active ? "#F5F3FF" : "#FFFFFF",
-              }}
-            >
-              <View style={{ flexShrink: 0 }}>
-                <UserAvatar
-                  user={member.user}
-                  size={36}
-                  radius={18}
-                  backgroundColor="#EDE9FE"
-                  textColor="#7C3AED"
-                  fontSize={12}
-                />
-              </View>
-              <Text
-                numberOfLines={1}
-                style={{
-                  flex: 1,
-                  fontSize: 14,
-                  fontWeight: active ? "700" : "600",
-                  color: "#0F172A",
-                }}
-              >
-                {member.label}
-              </Text>
-            </Pressable>
-          );
-        })
-      )}
-    </AlenioBottomSheet>
-  );
-}

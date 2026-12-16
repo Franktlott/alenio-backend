@@ -19,7 +19,9 @@ import type {
   WorkspaceFiltersState,
 } from "./workspace-types";
 import { DEFAULT_WORKSPACE_FILTERS } from "./workspace-types";
-import { colors } from "@/theme";
+import { workspaceColors } from "./workspace-colors";
+
+const theme = workspaceColors.light;
 
 type Props = {
   picker: FilterPicker;
@@ -58,7 +60,7 @@ function Chip({
       ]}
     >
       {selected ? (
-        <Check size={12} color={colors.brand} strokeWidth={2.5} />
+        <Check size={12} color={theme.accent} strokeWidth={2.5} />
       ) : (
         icon
       )}
@@ -163,19 +165,19 @@ export function WorkspaceFilterPicker({
           label="Active"
           selected={draft.statusTab === "active"}
           onPress={() => setStatusTab("active")}
-          icon={<ListTodo size={13} color="#7B8799" />}
+          icon={<ListTodo size={13} color={theme.secondary} />}
         />
         <Chip
           label="Completed"
           selected={draft.statusTab === "completed"}
           onPress={() => setStatusTab("completed")}
-          icon={<CheckCircle2 size={13} color="#7B8799" />}
+          icon={<CheckCircle2 size={13} color={theme.secondary} />}
         />
         <Chip
           label="Archived"
           selected={draft.statusTab === "archived"}
           onPress={() => setStatusTab("archived")}
-          icon={<Archive size={13} color="#7B8799" />}
+          icon={<Archive size={13} color={theme.secondary} />}
         />
       </View>
 
@@ -188,34 +190,36 @@ export function WorkspaceFilterPicker({
             setAssignedTo("me");
             setMemberPickerOpen(false);
           }}
-          icon={<User size={13} color="#7B8799" />}
+          icon={<User size={13} color={theme.secondary} />}
         />
-        <Chip
-          label="Anyone"
-          selected={draft.assignedTo === "entire_team" && !memberPickerOpen}
-          onPress={() => {
-            setAssignedTo("entire_team");
-            setMemberPickerOpen(false);
-          }}
-          disabled={!isLeader}
-        />
-        <Chip
-          label="Specific Person…"
-          selected={memberPickerOpen || typeof draft.assignedTo === "object"}
-          onPress={() => setMemberPickerOpen(true)}
-          disabled={!isLeader}
-        />
+        {isLeader ? (
+          <>
+            <Chip
+              label="Anyone"
+              selected={draft.assignedTo === "entire_team" && !memberPickerOpen}
+              onPress={() => {
+                setAssignedTo("entire_team");
+                setMemberPickerOpen(false);
+              }}
+            />
+            <Chip
+              label="Specific Person…"
+              selected={memberPickerOpen || typeof draft.assignedTo === "object"}
+              onPress={() => setMemberPickerOpen(true)}
+            />
+          </>
+        ) : null}
       </View>
 
       {memberPickerOpen && isLeader ? (
         <View style={styles.memberPicker}>
           <View style={styles.searchRow}>
-            <Search size={15} color="#8A96A8" />
+            <Search size={15} color={theme.secondary} />
             <TextInput
               value={memberQuery}
               onChangeText={setMemberQuery}
               placeholder="Search workspace members"
-              placeholderTextColor="#9AA5B5"
+              placeholderTextColor={theme.muted}
               style={styles.searchInput}
               autoCapitalize="none"
               autoCorrect={false}
@@ -241,14 +245,14 @@ export function WorkspaceFilterPicker({
                   user={member.user}
                   size={32}
                   radius={16}
-                  backgroundColor="#EFE9FF"
-                  textColor={colors.brand}
+                  backgroundColor={theme.soft}
+                  textColor={theme.accent}
                   fontSize={11}
                 />
                 <Text style={styles.memberName} numberOfLines={1}>
                   {member.user.name ?? member.user.email}
                 </Text>
-                {selected ? <Check size={16} color={colors.brand} /> : null}
+                {selected ? <Check size={16} color={theme.accent} /> : null}
               </Pressable>
             );
           })}
@@ -273,7 +277,7 @@ export function WorkspaceFilterPicker({
             onPress={() => setDueDate(value)}
             icon={
               value === "all" ? (
-                <CalendarDays size={13} color="#7B8799" />
+                <CalendarDays size={13} color={theme.secondary} />
               ) : undefined
             }
           />
@@ -288,54 +292,54 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     fontWeight: "700",
-    color: colors.brand,
+    color: theme.accent,
   },
   sectionTitle: {
     marginTop: 12,
     marginBottom: 5,
     marginLeft: 3,
-    fontSize: 9.5,
-    lineHeight: 12,
-    fontWeight: "800",
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontWeight: "600",
     letterSpacing: 0.7,
-    color: "#7D899C",
+    color: theme.muted,
   },
-  selectedText: { color: colors.brand },
+  selectedText: { color: theme.accent },
   chipRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 6,
   },
   chip: {
-    minHeight: 32,
-    paddingHorizontal: 10,
+    minHeight: 36,
+    paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#E0E5ED",
-    backgroundColor: "#FFFFFF",
+    borderColor: theme.border,
+    backgroundColor: theme.control,
   },
   chipSelected: {
-    borderColor: "#B9C7FF",
-    backgroundColor: "#F1F4FF",
+    borderColor: theme.border,
+    backgroundColor: theme.soft,
   },
   chipDisabled: { opacity: 0.48 },
   chipText: {
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: "600",
-    color: "#536175",
+    color: theme.secondary,
   },
   memberPicker: {
     marginTop: 7,
     overflow: "hidden",
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E2E7EF",
-    backgroundColor: "#FFFFFF",
+    borderColor: theme.border,
+    backgroundColor: theme.control,
   },
   searchRow: {
     height: 36,
@@ -343,14 +347,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#F7F8FB",
+    backgroundColor: theme.neutral,
   },
   searchInput: {
     flex: 1,
     height: "100%",
     paddingVertical: 0,
     fontSize: 12,
-    color: "#253047",
+    color: theme.ink,
   },
   memberRow: {
     minHeight: 42,
@@ -359,20 +363,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#EDF0F4",
+    borderTopColor: theme.divider,
   },
   memberName: {
     flex: 1,
     fontSize: 12,
     fontWeight: "600",
-    color: "#334155",
+    color: theme.ink,
   },
   applyButton: {
-    minHeight: 42,
+    minHeight: 44,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: colors.brand,
+    backgroundColor: theme.accent,
   },
   applyText: {
     fontSize: 13,

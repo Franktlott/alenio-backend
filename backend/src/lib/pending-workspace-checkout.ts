@@ -5,7 +5,7 @@ import { isTeamNameTakenForUser, normalizeTeamName, pendingWorkspaceNameKey } fr
 import { normalizeWorkspaceLocation } from "./workspace-location";
 import { getWorkspaceTrialEligibility } from "./workspace-trial-policy";
 import { resolveTimeZone } from "./timezone";
-import { stripeCustomerIdOfSubscription } from "./stripe-billing";
+import { getStripeClient, stripeCustomerIdOfSubscription } from "./stripe-billing";
 
 // Stripe requires expires_at to remain at least 30 minutes in the future when received.
 const CHECKOUT_TTL_MS = 31 * 60 * 1000;
@@ -33,6 +33,46 @@ function currentPeriodEnd(subscription: Stripe.Subscription): Date | null {
 
 export function canFinalizePendingWorkspaceSubscription(status: string): boolean {
   return status === "active";
+}
+
+export function isSettledWorkspaceCheckout(session: Pick<Stripe.Checkout.Session, "mode" | "status" | "payment_status">): boolean {
+  return session.mode === "subscription" && session.status === "complete" &&
+    (session.payment_status === "paid" || session.payment_status === "no_payment_required");
+}
+
+/** Recover a checkout if the webhook is late or unavailable, using the stored Stripe session only. */
+export async function reconcilePendingWorkspaceCheckout(checkout: {
+  id: string;
+  userId: string;
+  stripeCheckoutSessionId: string;
+}): Promise<void> {
+  const stripe = getStripeClient();
+  if (!stripe) throw new Error("Stripe is not configured");
+  const session = await stripe.checkout.sessions.retrieve(
+    checkout.stripeCheckoutSessionId,
+    { expand: ["subscription"] },
+    { timeout: 8_000, maxNetworkRetries: 0 },
+  );
+  if (session.id !== checkout.stripeCheckoutSessionId ||
+      session.metadata?.pending_workspace_checkout_id !== checkout.id ||
+      session.metadata?.user_id !== checkout.userId ||
+      session.mode !== "subscription") {
+    throw new Error("Pending workspace checkout session mismatch");
+  }
+  if (session.status === "expired") {
+    await prisma.pendingWorkspaceCheckout.updateMany({
+      where: { id: checkout.id, status: { in: ["pending", "awaiting_payment"] }, teamId: null },
+      data: { status: "expired", nameKey: null },
+    });
+    return;
+  }
+  const subscription = session.subscription;
+  if (session.status !== "complete" || !subscription || typeof subscription === "string") return;
+  if (!isSettledWorkspaceCheckout(session) || !canFinalizePendingWorkspaceSubscription(subscription.status)) {
+    await markPendingWorkspaceCheckoutAwaitingPayment(checkout.id, session.id, subscription.id);
+    return;
+  }
+  await finalizePendingWorkspaceCheckout(session, subscription);
 }
 
 export async function markPendingWorkspaceCheckoutAwaitingPayment(
@@ -169,7 +209,7 @@ export async function finalizePendingWorkspaceCheckout(
     session.metadata?.pending_workspace_checkout_id?.trim() ||
     subscription.metadata?.pending_workspace_checkout_id?.trim() ||
     "";
-  if (!checkoutId || !canFinalizePendingWorkspaceSubscription(subscription.status)) return null;
+  if (!checkoutId || !isSettledWorkspaceCheckout(session) || !canFinalizePendingWorkspaceSubscription(subscription.status)) return null;
 
   const existing = await prisma.pendingWorkspaceCheckout.findUnique({
     where: { id: checkoutId },
@@ -184,7 +224,9 @@ export async function finalizePendingWorkspaceCheckout(
   const customerId = stripeCustomerIdOfSubscription(subscription);
   const result = await prisma.$transaction(async (tx) => {
     const claimed = await tx.pendingWorkspaceCheckout.updateMany({
-      where: { id: checkoutId, status: { in: ["pending", "awaiting_payment"] }, teamId: null },
+      // A paid Stripe session may have completed before the local reservation
+      // expired even if its webhook arrived late (or never arrived).
+      where: { id: checkoutId, status: { in: ["pending", "awaiting_payment", "expired"] }, teamId: null },
       data: { status: "processing" },
     });
     if (claimed.count !== 1) {
@@ -236,7 +278,7 @@ export async function finalizePendingWorkspaceCheckout(
   });
 
   if (!result?.teamId) return null;
-  const stripe = (await import("./stripe-billing")).getStripeClient();
+  const stripe = getStripeClient();
   if (stripe) {
     await stripe.subscriptions.update(subscription.id, {
       metadata: {
@@ -244,6 +286,9 @@ export async function finalizePendingWorkspaceCheckout(
         pending_workspace_checkout_id: checkoutId,
         team_id: result.teamId,
       },
+    }, { timeout: 5_000, maxNetworkRetries: 0 }).catch((error: unknown) => {
+      // Provisioning is already committed. Subscription webhooks can look up the team by checkout.
+      console.warn("[workspace-checkout] Failed to sync subscription metadata", checkoutId, error);
     });
   }
   return { teamId: result.teamId };

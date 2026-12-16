@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CalendarPlus,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -13,9 +14,10 @@ import {
   Video,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
+import { CheckInIcon } from "../icons/CheckInIcon";
 import {
   createWebTeamEvent,
   deleteWebTeamEvent,
@@ -26,12 +28,14 @@ import {
 import { TODAY_ITEM_TONE } from "../../lib/home-today";
 import { priorityLabel } from "../../lib/task-display";
 import { getUSHolidays } from "../../lib/us-federal-holidays";
+import { calendarOverdueAt, isDateOnlyCalendarDue, isDateOnlyDueValue, partitionWorkspaceAgenda } from "../../lib/workspace-calendar-agenda";
 import "../../routes/discover/discover-categories-drawer.css";
 
 const eventsKey = (teamId: string) => ["workspace", "events", teamId] as const;
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const DEFAULT_COLOR = "#6d5ef8";
+const NO_TASKS: ApiTask[] = [];
 
 type View = "month" | "week";
 
@@ -125,23 +129,32 @@ const KIND_COLOR: Record<ItemKind, string> = {
 };
 
 /** Left column of an agenda row: a main line and a quieter second line. */
-function timeParts(item: CalendarItem): { main: string; sub: string } {
+function timeParts(item: CalendarItem, overdue = false, today?: Date): { main: string; sub: string } {
+  if (overdue) {
+    const dateOnly = isDateOnlyDueValue(item.at);
+    const due = new Date(dateOnly ? `${item.at.slice(0, 10)}T12:00:00` : item.at);
+    return {
+      main: due.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }),
+      sub: today && sameDay(due, today) && !dateOnly && !isDateOnlyCalendarDue(due) ? formatTime(item.at) : "",
+    };
+  }
   if (item.kind === "holiday" || item.allDay) return { main: "All day", sub: "" };
   if (item.event) return { main: formatTime(item.event.startDate), sub: item.event.endDate ? formatTime(item.event.endDate) : "" };
   if (item.done) return { main: "Done", sub: "" };
   const due = new Date(item.at);
-  const dayOnly = due.getHours() === 23 && due.getMinutes() === 59;
+  const dayOnly = isDateOnlyDueValue(item.at) || isDateOnlyCalendarDue(due);
   return dayOnly ? { main: "Any time", sub: "Due" } : { main: formatTime(item.at), sub: "Due" };
 }
 
 /** A due time of 11:59:59 PM means "that day", not a chosen clock time. */
-function taskTimeLabel(due: Date): string {
-  const dayOnly = due.getHours() === 23 && due.getMinutes() === 59;
+function taskTimeLabel(due: Date, dateOnly: boolean): string {
+  const dayOnly = dateOnly || isDateOnlyCalendarDue(due);
   return dayOnly ? "Due today" : `Due ${due.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
 
 function isMine(task: ApiTask, meId: string): boolean {
   if (task.kind === "reminder") return task.creatorId === meId || task.creator?.id === meId || task.assignments.some((a) => a.user?.id === meId);
+  if (task.kind === "location_task") return true;
   return task.assignments.some((a) => a.user?.id === meId);
 }
 
@@ -151,15 +164,16 @@ function taskItems(tasks: ApiTask[], meId: string): CalendarItem[] {
     if (task.archivedAt || !task.dueDate || !isMine(task, meId)) continue;
     const due = new Date(task.dueDate);
     if (Number.isNaN(due.getTime())) continue;
+    const dateOnly = isDateOnlyDueValue(task.dueDate);
     const kind: ItemKind = task.kind === "reminder" ? "reminder" : "task";
     out.push({
       id: `${kind}-${task.id}`,
       kind,
       title: task.title,
-      days: [dayKey(due)],
+      days: [dateOnly ? task.dueDate.slice(0, 10) : dayKey(due)],
       allDay: false,
-      at: due.toISOString(),
-      timeLabel: task.status === "done" ? "Completed" : taskTimeLabel(due),
+      at: dateOnly ? task.dueDate : due.toISOString(),
+      timeLabel: task.status === "done" ? "Completed" : taskTimeLabel(due, dateOnly),
       color: KIND_COLOR[kind],
       done: task.status === "done",
       task,
@@ -201,6 +215,7 @@ function ChipIcon({ item }: { item: CalendarItem }) {
   if (item.kind === "holiday") return <Flag size={11} strokeWidth={2.4} />;
   if (item.kind === "reminder") return <Bell size={11} strokeWidth={2.4} />;
   if (item.kind === "task") return <span className={`ws-cal-chip-check${item.done ? " is-done" : ""}`}>{item.done ? <Check size={8} strokeWidth={3.5} /> : null}</span>;
+  if (item.event?.isOneOnOne) return <CheckInIcon size={11} strokeWidth={2.2} />;
   if (item.event?.isVideoMeeting) return <Video size={11} strokeWidth={2.4} />;
   return <i aria-hidden />;
 }
@@ -215,7 +230,8 @@ export function WorkspaceCalendar({
   teamId,
   meId,
   canManage,
-  tasks = [],
+  tasks = NO_TASKS,
+  tasksLoading = false,
 }: {
   teamId: string;
   meId: string;
@@ -223,15 +239,20 @@ export function WorkspaceCalendar({
   canManage: boolean;
   /** Workspace tasks; the viewer's own tasks and reminders are shown on their due day. */
   tasks?: ApiTask[];
+  tasksLoading?: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const today = useMemo(() => startOfDay(new Date()), []);
+  const [now, setNow] = useState(() => new Date());
+  const today = startOfDay(now);
   const [view, setView] = useState<View>("month");
   const [anchor, setAnchor] = useState<Date>(today);
   const [selected, setSelected] = useState<Date>(today);
   const [composeOpen, setComposeOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [attentionExpanded, setAttentionExpanded] = useState(true);
+  const attentionListId = useId();
+  const closeCompose = useCallback(() => setComposeOpen(false), []);
 
   const events = useQuery({
     queryKey: eventsKey(teamId),
@@ -240,10 +261,11 @@ export function WorkspaceCalendar({
   });
 
   const year = anchor.getFullYear();
+  const personalItems = useMemo(() => taskItems(tasks, meId), [tasks, meId]);
   const byDay = useMemo(() => {
     const items = [
       ...(events.data ?? []).filter((event) => !event.isHidden).map(eventItem),
-      ...taskItems(tasks, meId),
+      ...personalItems,
       ...holidayItems([year - 1, year, year + 1]),
     ];
     const map = new Map<string, CalendarItem[]>();
@@ -264,7 +286,24 @@ export function WorkspaceCalendar({
       );
     }
     return map;
-  }, [events.data, tasks, meId, year]);
+  }, [events.data, personalItems, year]);
+
+  useEffect(() => {
+    const refreshClock = () => setNow(new Date());
+    let next = startOfDay(addDays(now, 1)).getTime();
+    for (const item of personalItems) {
+      const overdueAt = calendarOverdueAt(item);
+      if (overdueAt !== null && overdueAt > now.getTime()) next = Math.min(next, overdueAt);
+    }
+    const timer = window.setTimeout(refreshClock, Math.max(0, next - Date.now()));
+    window.addEventListener("focus", refreshClock);
+    document.addEventListener("visibilitychange", refreshClock);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refreshClock);
+      document.removeEventListener("visibilitychange", refreshClock);
+    };
+  }, [now, personalItems]);
 
   const remove = useMutation({
     mutationFn: (eventId: string) => deleteWebTeamEvent(teamId, eventId),
@@ -283,19 +322,112 @@ export function WorkspaceCalendar({
     );
   };
   const goToday = () => {
-    setAnchor(today);
-    setSelected(today);
+    const current = new Date();
+    const day = startOfDay(current);
+    setNow(current);
+    setAnchor(day);
+    setSelected(day);
   };
   const pick = (day: Date) => {
     setSelected(day);
     if (view === "month" && day.getMonth() !== anchor.getMonth()) setAnchor(day);
   };
 
-  const selectedItems = byDay.get(dayKey(selected)) ?? [];
+  const selectedIsToday = sameDay(selected, today);
+  useEffect(() => {
+    if (selectedIsToday) setAttentionExpanded(true);
+  }, [selectedIsToday, teamId]);
+  const { attention, agenda } = partitionWorkspaceAgenda(byDay.get(dayKey(selected)) ?? [], personalItems, selectedIsToday, now);
+  const agendaLoading = events.isLoading || (selectedIsToday && tasksLoading);
   const openItem = (item: CalendarItem) => {
     if (item.task) navigate(`/tasks/${encodeURIComponent(item.task.id)}?teamId=${encodeURIComponent(teamId)}`);
   };
   const maxChips = view === "month" ? 3 : 8;
+
+  const renderAgendaItem = (item: CalendarItem, overdue = false) => {
+    const event = item.event;
+    const canDelete = !!event && (canManage || event.createdById === meId || event.createdBy?.id === meId);
+    const time = timeParts(item, overdue, today);
+    const KindIcon = event?.isVideoMeeting ? Video : item.kind === "holiday" ? Flag : item.kind === "reminder" ? Bell : item.kind === "task" ? Check : Clock;
+    const assignees = overdue
+      ? item.task?.assignments.map(({ user }) => user?.name?.trim() || user?.email).filter(Boolean).join(", ")
+      : null;
+    const meta = [
+      event?.approvalStatus === "pending" ? "Awaiting approval" : null,
+      event?.createdBy?.name ? `Added by ${event.createdBy.name}` : null,
+      item.task && !item.done ? `${priorityLabel(item.task.priority)} priority` : null,
+      assignees || (overdue && item.task?.kind === "location_task" ? "Anyone" : null),
+      item.done ? "Completed" : null,
+    ].filter((entry): entry is string => Boolean(entry));
+    const content = (
+      <>
+        <span className="ws-agenda-time">
+          <span>{time.main}</span>
+          {time.sub ? <small>{time.sub}</small> : null}
+        </span>
+        <span className="ws-agenda-rail" aria-hidden />
+        <span className="ws-agenda-body">
+          <span className={`ws-agenda-title${item.done ? " is-done" : ""}`}>{item.title}</span>
+          <span className="ws-agenda-meta">
+            <span className="ws-agenda-kind" title={overdue ? KIND_LABEL[item.kind] : undefined}>
+              <KindIcon size={11} strokeWidth={2.6} aria-hidden />
+              {overdue ? null : KIND_LABEL[item.kind]}
+            </span>
+            {meta.map((m) => (
+              <span key={m} className={m === "Awaiting approval" ? "ws-agenda-pending" : undefined}>
+                {m}
+              </span>
+            ))}
+          </span>
+          {event?.description ? <span className="ws-agenda-desc">{event.description}</span> : null}
+        </span>
+      </>
+    );
+    return (
+      <li
+        key={item.id}
+        className={`ws-agenda-item ws-agenda-item--${item.kind}${item.done ? " is-done" : ""}`}
+        style={{ ["--chip" as string]: item.color }}
+        data-testid={event ? `ws-cal-event-${event.id}` : `ws-cal-item-${item.id}`}
+      >
+        {item.task ? (
+          <button
+            type="button"
+            className="ws-agenda-row ws-cal-agenda-open"
+            onClick={() => openItem(item)}
+            aria-label={`Open ${KIND_LABEL[item.kind].toLowerCase()}: ${item.title}`}
+            aria-describedby={overdue ? `${attentionListId}-${item.id}` : undefined}
+          >
+            {content}
+            <ChevronRight className="ws-agenda-chevron" size={16} strokeWidth={2.2} aria-hidden />
+          </button>
+        ) : (
+          <div className="ws-agenda-row">
+            {content}
+            {canDelete && event ? (
+              <button
+                type="button"
+                className="ws-agenda-delete"
+                aria-label={`Delete ${event.title}`}
+                title="Delete event"
+                disabled={remove.isPending}
+                onClick={() => {
+                  if (window.confirm(`Delete "${event.title}"?`)) remove.mutate(event.id);
+                }}
+              >
+                <Trash2 size={14} strokeWidth={2.2} />
+              </button>
+            ) : null}
+          </div>
+        )}
+        {overdue ? (
+          <span className="al-sr-only" id={`${attentionListId}-${item.id}`}>
+            {time.main}{time.sub ? `, ${time.sub}` : ""}{assignees ? `. Assigned to ${assignees}` : ""}
+          </span>
+        ) : null}
+      </li>
+    );
+  };
 
   return (
     <section className="dm-card ws-cal" aria-label="Workspace calendar" data-testid="ws-calendar">
@@ -426,8 +558,8 @@ export function WorkspaceCalendar({
         <aside className="ws-cal-agenda" aria-label="Selected day">
           <header className="ws-agenda-head">
             <div className="ws-agenda-heading">
-              <span className={`ws-agenda-eyebrow${sameDay(selected, today) ? " is-today" : ""}`}>
-                {sameDay(selected, today) ? "Today" : selected.toLocaleDateString(undefined, { weekday: "long" })}
+              <span className={`ws-agenda-eyebrow${selectedIsToday ? " is-today" : ""}`}>
+                {selectedIsToday ? "Today" : selected.toLocaleDateString(undefined, { weekday: "long" })}
               </span>
               <h3>{selected.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })}</h3>
             </div>
@@ -437,10 +569,40 @@ export function WorkspaceCalendar({
             </button>
           </header>
 
-          {selectedItems.length > 0 ? (
+          {selectedIsToday && attention.length > 0 ? (
+            <section className="ws-agenda-section ws-agenda-attention" aria-label="Needs attention">
+              <h4 className="ws-agenda-section-heading">
+                <button
+                  type="button"
+                  className="ws-agenda-disclosure"
+                  aria-expanded={attentionExpanded}
+                  aria-controls={attentionListId}
+                  onClick={() => setAttentionExpanded((expanded) => !expanded)}
+                >
+                  Needs attention
+                  <span className="ws-agenda-count ws-agenda-count--attention">{attention.length} overdue</span>
+                  <ChevronDown className="ws-agenda-disclosure-chevron" size={16} aria-hidden />
+                </button>
+              </h4>
+              <div id={attentionListId} hidden={!attentionExpanded}>
+                <ol className="ws-agenda-list ws-agenda-attention-list">
+                  {attention.map((item) => renderAgendaItem(item, true))}
+                </ol>
+              </div>
+            </section>
+          ) : null}
+
+          {selectedIsToday ? (
+            <h4 className="ws-agenda-section-heading ws-agenda-today-heading">
+              Today’s agenda
+              <span className="ws-agenda-count">{agenda.length}</span>
+            </h4>
+          ) : null}
+
+          {!selectedIsToday && agenda.length > 0 ? (
             <ul className="ws-agenda-summary" aria-label="Summary">
               {(["event", "task", "reminder", "holiday"] as ItemKind[]).map((kind) => {
-                const n = selectedItems.filter((i) => i.kind === kind).length;
+                const n = agenda.filter((i) => i.kind === kind).length;
                 if (n === 0) return null;
                 return (
                   <li key={kind} style={{ ["--chip" as string]: KIND_COLOR[kind] }}>
@@ -453,8 +615,11 @@ export function WorkspaceCalendar({
             </ul>
           ) : null}
 
-          {events.isLoading ? <p className="ws-agenda-loading">Loading…</p> : null}
-          {!events.isLoading && selectedItems.length === 0 ? (
+          {agendaLoading ? <p className="ws-agenda-loading">Loading…</p> : null}
+          {selectedIsToday && !agendaLoading && agenda.length === 0 ? (
+            <p className="ws-agenda-today-empty">Nothing else scheduled for today.</p>
+          ) : null}
+          {!selectedIsToday && !events.isLoading && agenda.length === 0 ? (
             <div className="ws-agenda-empty">
               <span className="ws-agenda-empty-icon">
                 <CalendarDays size={18} strokeWidth={2} />
@@ -468,82 +633,11 @@ export function WorkspaceCalendar({
             </div>
           ) : null}
 
-          <ol className="ws-agenda-list">
-            {selectedItems.map((item) => {
-              const event = item.event;
-              const canDelete = !!event && (canManage || event.createdById === meId || event.createdBy?.id === meId);
-              const time = timeParts(item);
-              const KindIcon = event?.isVideoMeeting ? Video : item.kind === "holiday" ? Flag : item.kind === "reminder" ? Bell : item.kind === "task" ? Check : Clock;
-              const meta = [
-                event?.approvalStatus === "pending" ? "Awaiting approval" : null,
-                event?.createdBy?.name ? `Added by ${event.createdBy.name}` : null,
-                item.task && !item.done ? `${priorityLabel(item.task.priority)} priority` : null,
-                item.done ? "Completed" : null,
-              ].filter(Boolean) as string[];
-              const content = (
-                <>
-                  <span className="ws-agenda-time">
-                    <span>{time.main}</span>
-                    {time.sub ? <small>{time.sub}</small> : null}
-                  </span>
-                  <span className="ws-agenda-rail" aria-hidden />
-                  <span className="ws-agenda-body">
-                    <span className={`ws-agenda-title${item.done ? " is-done" : ""}`}>{item.title}</span>
-                    <span className="ws-agenda-meta">
-                      <span className="ws-agenda-kind">
-                        <KindIcon size={11} strokeWidth={2.6} />
-                        {KIND_LABEL[item.kind]}
-                      </span>
-                      {meta.map((m) => (
-                        <span key={m} className={m === "Awaiting approval" ? "ws-agenda-pending" : undefined}>
-                          {m}
-                        </span>
-                      ))}
-                    </span>
-                    {event?.description ? <span className="ws-agenda-desc">{event.description}</span> : null}
-                  </span>
-                </>
-              );
-              return (
-                <li
-                  key={item.id}
-                  className={`ws-agenda-item ws-agenda-item--${item.kind}${item.done ? " is-done" : ""}`}
-                  style={{ ["--chip" as string]: item.color }}
-                  data-testid={event ? `ws-cal-event-${event.id}` : `ws-cal-item-${item.id}`}
-                >
-                  {item.task ? (
-                    <button
-                      type="button"
-                      className="ws-agenda-row ws-cal-agenda-open"
-                      onClick={() => openItem(item)}
-                      aria-label={`Open ${KIND_LABEL[item.kind].toLowerCase()}: ${item.title}`}
-                    >
-                      {content}
-                      <ChevronRight className="ws-agenda-chevron" size={16} strokeWidth={2.2} aria-hidden />
-                    </button>
-                  ) : (
-                    <div className="ws-agenda-row">
-                      {content}
-                      {canDelete && event ? (
-                        <button
-                          type="button"
-                          className="ws-agenda-delete"
-                          aria-label={`Delete ${event.title}`}
-                          title="Delete event"
-                          disabled={remove.isPending}
-                          onClick={() => {
-                            if (window.confirm(`Delete "${event.title}"?`)) remove.mutate(event.id);
-                          }}
-                        >
-                          <Trash2 size={14} strokeWidth={2.2} />
-                        </button>
-                      ) : null}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+          {agenda.length > 0 ? (
+            <ol className="ws-agenda-list" aria-label={selectedIsToday ? "Today’s agenda" : undefined}>
+              {agenda.map((item) => renderAgendaItem(item))}
+            </ol>
+          ) : null}
         </aside>
       </div>
 
@@ -551,7 +645,7 @@ export function WorkspaceCalendar({
         open={composeOpen}
         teamId={teamId}
         initialDay={selected}
-        onClose={() => setComposeOpen(false)}
+        onClose={closeCompose}
         onCreated={(event) => {
           setComposeOpen(false);
           setSelected(startOfDay(new Date(event.startDate)));

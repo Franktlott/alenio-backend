@@ -7,7 +7,8 @@ import {
   type ReactNode,
 } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import { ChevronLeft, ChevronRight, ClipboardCheck, Sparkles } from "lucide-react-native";
+import { ChevronLeft, ChevronRight, Sparkles } from "lucide-react-native";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
 import { AlenioBottomSheet } from "@/components/AlenioBottomSheet";
 import { OneOnOneHistoryTab } from "@/components/OneOnOneHistoryTab";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -287,7 +288,7 @@ export function MeetingCheckInTool({
                 backgroundColor: "#F0ECFF",
               }}
             >
-              <ClipboardCheck size={18} color="#684BFF" strokeWidth={2.2} />
+              <CheckInIcon size={18} color="#684BFF" strokeWidth={2.2} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 13, fontWeight: "800", color: "#172033" }}>

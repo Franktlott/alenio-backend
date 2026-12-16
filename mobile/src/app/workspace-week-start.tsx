@@ -189,7 +189,7 @@ export default function WorkspaceWeekStartScreen() {
                     First day of the week
                   </AppText>
                   <AppText variant="supporting" style={{ marginTop: 2 }}>
-                    Controls the Operations Agenda and workspace calendar week layout.
+                    Controls the Workspace Agenda and workspace calendar week layout.
                   </AppText>
                 </View>
               </View>

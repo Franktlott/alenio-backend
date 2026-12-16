@@ -7,6 +7,32 @@ export const PROFILE_HERO_HEIGHT = 280;
 /** Slight scoop under the avatar — straight elsewhere. */
 export const PROFILE_HERO_CURVE_DEPTH = 26;
 
+export type HeaderFocusPoint = { x: number; y: number };
+
+/** Center when a header was saved before focus existed. */
+export function resolveHeaderFocus(
+  x?: number | null,
+  y?: number | null,
+): HeaderFocusPoint {
+  return {
+    x: typeof x === "number" && Number.isFinite(x) ? clamp01(x) : 0.5,
+    y: typeof y === "number" && Number.isFinite(y) ? clamp01(y) : 0.5,
+  };
+}
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+/** CSS object-position from a 0–1 hotspot. */
+export function headerObjectPosition(
+  focusX?: number | null,
+  focusY?: number | null,
+): string {
+  const point = resolveHeaderFocus(focusX, focusY);
+  return `${point.x * 100}% ${point.y * 100}%`;
+}
+
 /**
  * Purple banner silhouette: flat sides, soft scoop under `mid`.
  */

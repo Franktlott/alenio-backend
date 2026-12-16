@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -33,10 +32,11 @@ import {
   alenioSheetStyles,
 } from "@/components/AlenioBottomSheet";
 import { colors } from "@/theme";
-import { clearProfileHeaderImage, profileHeaderSource } from "@/lib/profile-header";
+import { clearProfileHeaderImage } from "@/lib/profile-header";
 import { useHeaderPhotoChooser } from "@/components/profile/use-header-photo";
 import { AlenioDefaultProfileHeader } from "@/components/profile/AlenioDefaultProfileHeader";
 import { ProfileHeaderCurve } from "@/components/profile/ProfileHeaderCurve";
+import { ProfileHeaderImage } from "@/components/profile/ProfileHeaderImage";
 import {
   HEADER_SIZE_NOTE,
   headerBannerHeight,
@@ -56,6 +56,8 @@ type EditableProfile = {
   profileLocation: string | null;
   profileBio: string | null;
   profileHeaderImage: string | null;
+  profileHeaderFocusX?: number | null;
+  profileHeaderFocusY?: number | null;
 };
 
 type ProfileDraft = {
@@ -111,9 +113,16 @@ export default function EditProfileScreen() {
   };
 
   const headerPhoto = useHeaderPhotoChooser({
-    onSaved: async (url) => {
+    onSaved: async (url, focus) => {
       queryClient.setQueryData<EditableProfile>(ME_QUERY_KEY, (current) =>
-        current ? { ...current, profileHeaderImage: url } : current,
+        current
+          ? {
+              ...current,
+              profileHeaderImage: url,
+              profileHeaderFocusX: focus.x,
+              profileHeaderFocusY: focus.y,
+            }
+          : current,
       );
       await refreshIdentity();
     },
@@ -123,7 +132,14 @@ export default function EditProfileScreen() {
     mutationFn: clearProfileHeaderImage,
     onSuccess: async () => {
       queryClient.setQueryData<EditableProfile>(ME_QUERY_KEY, (current) =>
-        current ? { ...current, profileHeaderImage: null } : current,
+        current
+          ? {
+              ...current,
+              profileHeaderImage: null,
+              profileHeaderFocusX: null,
+              profileHeaderFocusY: null,
+            }
+          : current,
       );
       await refreshIdentity();
     },
@@ -251,13 +267,14 @@ export default function EditProfileScreen() {
                     overflow: "hidden",
                   }}
                 >
-                  <Image
-                    source={profileHeaderSource(profile.profileHeaderImage)}
+                  <ProfileHeaderImage
+                    uri={profile.profileHeaderImage.trim()}
+                    focusX={profile.profileHeaderFocusX}
+                    focusY={profile.profileHeaderFocusY}
                     style={{
                       width: headerPreviewWidth,
                       height: headerPreviewHeight,
                     }}
-                    resizeMode="cover"
                   />
                   <ProfileHeaderCurve width={headerPreviewWidth} />
                 </View>

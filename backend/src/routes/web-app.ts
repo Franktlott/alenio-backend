@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { staffAccessFields } from "../lib/staff-roles";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
@@ -28,8 +29,17 @@ import {
   canChangeWorkspaceTimeZone,
   validateWorkspaceTimeZone,
 } from "../lib/workspace-timezone";
+import {
+  canChangeWorkspaceWeekStartsOn,
+  validateWorkspaceWeekStartsOn,
+} from "../lib/workspace-week-start";
 import { isPrismaUniqueOnName, isTeamNameTakenForUser } from "../lib/team-name";
-import { deleteReplacedStorageObject } from "../lib/firebase-storage";
+import {
+  deleteReplacedStorageObject,
+  isFirebaseStorageConfigured,
+  uploadFileToFirebaseStorage,
+} from "../lib/firebase-storage";
+import { assertWorkspaceCanWrite, workspaceReadOnlyError } from "../lib/workspace-access";
 import { validateVideoMeetingSchedule } from "../lib/video-meeting-duration";
 import {
   canApproveCalendarEvent,
@@ -255,7 +265,7 @@ webRouter.get("/api/teams/:id", async (c) => {
   const team = await prisma.team.findUnique({
     where: { id },
     select: {
-      id: true, name: true, image: true, timezone: true, createdAt: true, inviteCode: true, workplaceStandards: true, goFrontendSettings: true,
+      id: true, name: true, image: true, coverImage: true, timezone: true, createdAt: true, inviteCode: true, workplaceStandards: true, goFrontendSettings: true,
       _count: {
         select: {
           members: true,
@@ -296,6 +306,67 @@ webRouter.get("/api/teams/:id", async (c) => {
   });
 });
 
+const MAX_TEAM_COVER_BYTES = 10 * 1024 * 1024;
+const TEAM_COVER_MEDIA_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+// The existing team-photo upload removes the old logo, so upload a fresh team
+// object and save it directly to the shared coverImage field instead.
+webRouter.on(["POST", "DELETE"], "/api/teams/:id/cover", bodyLimit({
+  maxSize: MAX_TEAM_COVER_BYTES + 64 * 1024,
+  onError: (c) => c.json({ error: { message: "Choose a cover image under 10 MB." } }, 413),
+}), async (c) => {
+  if (!(await getWebSession(c))) return c.json({ error: "Unauthorized" }, 401);
+  const userId = webPrismaUserIdFromContext(c);
+  if (!userId) return c.json({ error: "Unauthorized" }, 401);
+  const { id } = c.req.param();
+  const membership = await prisma.teamMember.findUnique({ where: { userId_teamId: { userId, teamId: id } } });
+  if (!canManageWorkspaceSettings(membership?.role)) {
+    return c.json({ error: { message: "Only owners and team leaders can edit the cover." } }, 403);
+  }
+  const guard = await assertWorkspaceCanWrite(id);
+  if (!guard.ok) return c.json(workspaceReadOnlyError(guard.access), 403);
+  const team = await prisma.team.findUnique({ where: { id }, select: { image: true, coverImage: true } });
+  if (!team) return c.json({ error: "Not found" }, 404);
+
+  let coverImage: string | null = null;
+  if (c.req.method === "POST") {
+    const form = await c.req.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!(file instanceof File) || file.size === 0 || !TEAM_COVER_MEDIA_TYPES.has(file.type)) {
+      return c.json({ error: { message: "Choose a JPEG, PNG, or WebP cover image." } }, 400);
+    }
+    if (file.size > MAX_TEAM_COVER_BYTES) {
+      return c.json({ error: { message: "Choose a cover image under 10 MB." } }, 413);
+    }
+    if (!isFirebaseStorageConfigured()) {
+      return c.json({ error: { message: "Cover uploads are unavailable because file storage is not configured." } }, 503);
+    }
+    try {
+      coverImage = (await uploadFileToFirebaseStorage({ userId, file, slot: "team", teamId: id })).url;
+    } catch (error) {
+      console.error("[web-app] workspace cover upload failed", error);
+      return c.json({ error: { message: "Could not upload the workspace cover." } }, 502);
+    }
+  }
+
+  // Don't overwrite a different cover saved while this upload was in flight.
+  const updated = await prisma.team.updateMany({
+    where: { id, coverImage: team.coverImage },
+    data: { coverImage },
+  }).catch(async (error: unknown) => {
+    await deleteReplacedStorageObject(coverImage, null);
+    throw error;
+  });
+  if (updated.count === 0) {
+    await deleteReplacedStorageObject(coverImage, null);
+    return c.json({ error: { message: "The workspace cover changed. Refresh and try again." } }, 409);
+  }
+  // Use the logo as the comparison URL so even legacy covers that share its
+  // storage object never delete the logo during replacement or reset.
+  await deleteReplacedStorageObject(team.coverImage, team.image);
+  return c.json({ data: { coverImage } });
+});
+
 // ── API: edit team name ───────────────────────────────────────────────────────
 webRouter.patch("/api/teams/:id", async (c) => {
   if (!(await getWebSession(c))) return c.json({ error: "Unauthorized" }, 401);
@@ -310,23 +381,32 @@ webRouter.patch("/api/teams/:id", async (c) => {
     name?: string;
     image?: string | null;
     timezone?: string;
+    weekStartsOn?: number;
     workplaceStandards?: unknown;
     goFrontendSettings?: unknown;
   };
   const nameTrim = typeof body.name === "string" ? body.name.trim() : "";
   const hasImage = "image" in body;
   const hasTimezone = body.timezone !== undefined;
+  const hasWeekStartsOn = body.weekStartsOn !== undefined;
   if (hasTimezone && !canChangeWorkspaceTimeZone(membership?.role)) {
     return c.json({ error: { message: "Only the workspace owner can change its timezone", code: "FORBIDDEN" } }, 403);
+  }
+  if (hasWeekStartsOn && !canChangeWorkspaceWeekStartsOn(membership?.role)) {
+    return c.json({ error: { message: "Only the workspace owner can change the first day of the week", code: "FORBIDDEN" } }, 403);
   }
   const parsedTimezone = hasTimezone ? validateWorkspaceTimeZone(body.timezone) : null;
   if (parsedTimezone && !parsedTimezone.ok) {
     return c.json({ error: { message: parsedTimezone.message, code: "VALIDATION_ERROR" } }, 400);
   }
+  const parsedWeekStartsOn = hasWeekStartsOn ? validateWorkspaceWeekStartsOn(body.weekStartsOn) : null;
+  if (parsedWeekStartsOn && !parsedWeekStartsOn.ok) {
+    return c.json({ error: { message: parsedWeekStartsOn.message, code: "VALIDATION_ERROR" } }, 400);
+  }
   const hasWorkplaceStandards = body.workplaceStandards !== undefined;
   const hasGoFrontendSettings = body.goFrontendSettings !== undefined;
-  if (!nameTrim && !hasImage && !hasTimezone && !hasWorkplaceStandards && !hasGoFrontendSettings) {
-    return c.json({ error: { message: "Name, image, timezone, workplace standards, or Alenio Go settings is required" } }, 400);
+  if (!nameTrim && !hasImage && !hasTimezone && !hasWeekStartsOn && !hasWorkplaceStandards && !hasGoFrontendSettings) {
+    return c.json({ error: { message: "Name, image, timezone, first day of week, workplace standards, or Alenio Go settings is required" } }, 400);
   }
 
   let parsedStandards: ReturnType<typeof parseWorkplaceStandardsPatch> | null = null;
@@ -380,6 +460,7 @@ webRouter.patch("/api/teams/:id", async (c) => {
         ...(nameTrim ? { name: nameTrim } : {}),
         ...(hasImage ? { image: body.image ?? null } : {}),
         ...(parsedTimezone?.ok ? { timezone: parsedTimezone.value } : {}),
+        ...(parsedWeekStartsOn?.ok ? { weekStartsOn: parsedWeekStartsOn.value } : {}),
         ...(parsedStandards?.ok
           ? { workplaceStandards: serializeWorkplaceStandards(parsedStandards.value) }
           : {}),
@@ -387,7 +468,16 @@ webRouter.patch("/api/teams/:id", async (c) => {
           ? { goFrontendSettings: serializeGoFrontendSettings(parsedGoFrontendSettings.value) }
           : {}),
       },
-      select: { id: true, name: true, image: true, timezone: true, inviteCode: true, workplaceStandards: true, goFrontendSettings: true },
+      select: {
+        id: true,
+        name: true,
+        image: true,
+        timezone: true,
+        weekStartsOn: true,
+        inviteCode: true,
+        workplaceStandards: true,
+        goFrontendSettings: true,
+      },
     });
   } catch (err) {
     if (isPrismaUniqueOnName(err)) {
@@ -831,6 +921,7 @@ webRouter.patch("/api/tasks/:id", async (c) => {
     select: {
       kind: true,
       creatorId: true,
+      requiredFormId: true,
       assignments: { where: { userId }, select: { userId: true } },
     },
   });
@@ -840,6 +931,18 @@ webRouter.patch("/api/tasks/:id", async (c) => {
   }
   const body = await c.req.json().catch(() => ({}));
   const { title, description, priority, dueDate, status, timeZone: bodyTimeZone } = body;
+  if (status === "done" && taskCheck.requiredFormId) {
+    const linked = await prisma.formResponse.findUnique({
+      where: { taskId: id },
+      select: { id: true },
+    });
+    if (!linked) {
+      return c.json(
+        { error: { message: "Complete this task by submitting the required form.", code: "FORM_SUBMISSION_REQUIRED" } },
+        400,
+      );
+    }
+  }
   const userTimeZone = await getWebUserTimeZone(userId, bodyTimeZone);
   const updateData: any = {};
   if (title !== undefined) updateData.title = title.trim();
@@ -933,6 +1036,7 @@ webRouter.patch("/api/tasks/:id/status", async (c) => {
     select: {
       kind: true,
       creatorId: true,
+      requiredFormId: true,
       assignments: { where: { userId }, select: { userId: true } },
     },
   });
@@ -944,6 +1048,18 @@ webRouter.patch("/api/tasks/:id/status", async (c) => {
     return c.json({ error: "Not found" }, 404);
   }
   const { status } = await c.req.json();
+  if (status === "done" && taskCheck.requiredFormId) {
+    const linked = await prisma.formResponse.findUnique({
+      where: { taskId: id },
+      select: { id: true },
+    });
+    if (!linked) {
+      return c.json(
+        { error: { message: "Complete this task by submitting the required form.", code: "FORM_SUBMISSION_REQUIRED" } },
+        400,
+      );
+    }
+  }
   const transitionAt = new Date();
   const result = await withSerializableMomentumTransaction(prisma, async (tx) => {
     const before = await tx.task.findUnique({ where: { id }, select: { status: true } });

@@ -18,7 +18,8 @@ import {
   touchChatCallParticipant,
 } from "../lib/chat-call-sessions";
 import {
-  parseVideoMeetingParticipantIds,
+  getCalendarVideoCallRecipientIds,
+  isInvitedToCalendarVideoMeeting,
   resolveVideoCheckInContext,
   VideoRoomAccessError,
 } from "../lib/video-check-in-context";
@@ -28,6 +29,7 @@ import {
 } from "../lib/video-host-access";
 import { buildVideoInviteEmail } from "../lib/video-invite-email";
 import type {
+  CalendarVideoCallPushData,
   EndVideoMeetingResponse,
   VideoCheckInContextResponse,
 } from "../types";
@@ -377,17 +379,17 @@ async function ringVideoCallPeers(input: {
 
   const event = await prisma.calendarEvent.findUnique({
     where: { id: roomId },
-    select: { teamId: true, title: true },
+    select: {
+      teamId: true,
+      title: true,
+      isOneOnOne: true,
+      reminderMinutes: true,
+      createdById: true,
+      oneOnOneMemberUserId: true,
+    },
   });
   if (event) {
-    const members = await prisma.teamMember.findMany({
-      where: {
-        teamId: event.teamId,
-        userId: { not: callerId },
-      },
-      select: { userId: true },
-    });
-    const memberIds = members.map((m) => m.userId);
+    const memberIds = await getCalendarVideoCallRecipientIds(prisma, event, callerId);
     if (memberIds.length === 0) return { kind: "calendar", sent: 0 };
     if (!claimCalendarCallNotify(roomId)) return { kind: "calendar", sent: 0 };
     const { title, body } = buildCalendarCallPushCopy({
@@ -403,7 +405,8 @@ async function ringVideoCallPeers(input: {
         type: "video_call",
         roomId,
         roomName: event.title || "Video Call",
-      },
+        ...(event.isOneOnOne ? { callKind: "check_in" } : {}),
+      } satisfies CalendarVideoCallPushData,
       "notifMeetings",
       event.teamId,
     );
@@ -665,6 +668,7 @@ videoRouter.get("/upcoming", async (c) => {
   });
 
   const result = events
+    .filter((event) => isInvitedToCalendarVideoMeeting(event, user.id))
     .map((event) => {
       const membership = memberships.find((m) => m.teamId === event.teamId);
       return {
@@ -672,10 +676,6 @@ videoRouter.get("/upcoming", async (c) => {
         teamName: membership?.team.name ?? "",
         userRole: membership?.role ?? "member",
       };
-    })
-    .filter((item) => {
-      const assigneeIds = parseVideoMeetingParticipantIds(item.event.reminderMinutes);
-      return assigneeIds.length === 0 || assigneeIds.includes(user.id);
     });
 
   return c.json({ data: result });

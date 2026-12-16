@@ -64,6 +64,61 @@ import {
 } from "../lib/task-attachments";
 import { isSubtaskSharedComplete } from "../lib/subtask-completion";
 import { checkTaskNudge, getLastTaskNudge, recordTaskNudge, taskNudgeBody } from "../lib/task-nudge";
+import { createFormsService, FORM_SUBMISSION_REQUIRED } from "../lib/forms/service";
+import { formsDatabaseSchema } from "../lib/forms/migrate";
+import { env } from "../env";
+import { FormsError } from "../lib/forms/validation";
+
+const formsService = createFormsService(prisma, formsDatabaseSchema(env.DATABASE_URL));
+
+/** Resolve published form ids for task create; rejects drafts / archived / missing. */
+async function resolveRequiredFormId(teamId: string, raw: unknown): Promise<string | null> {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (typeof raw !== "string" || !raw.trim()) {
+    throw Object.assign(new Error("requiredFormId must be a form id"), { code: "VALIDATION_ERROR", status: 400 as const });
+  }
+  const formId = raw.trim();
+  const form = await prisma.workspaceForm.findFirst({
+    where: { teamId, id: formId },
+    select: { id: true, archivedAt: true },
+  });
+  if (!form || form.archivedAt) {
+    throw Object.assign(new Error("Select a published form from the Form Library"), {
+      code: "FORM_NOT_PUBLISHED",
+      status: 400 as const,
+    });
+  }
+  const published = await prisma.formVersion.findFirst({
+    where: { teamId, formId },
+    select: { id: true },
+  });
+  if (!published) {
+    throw Object.assign(new Error("Select a published form from the Form Library"), {
+      code: "FORM_NOT_PUBLISHED",
+      status: 400 as const,
+    });
+  }
+  return formId;
+}
+
+async function attachFormResponseIds<T extends { id: string }>(
+  teamId: string,
+  tasks: T[],
+): Promise<Array<T & { formResponseId: string | null }>> {
+  if (!tasks.length) return [];
+  try {
+    const links = await prisma.formResponse.findMany({
+      where: { teamId, taskId: { in: tasks.map((task) => task.id) } },
+      select: { id: true, taskId: true },
+    });
+    const byTask = new Map(links.map((row) => [row.taskId!, row.id]));
+    return tasks.map((task) => ({ ...task, formResponseId: byTask.get(task.id) ?? null }));
+  } catch (error) {
+    // Schema lag must not blank the Tasks tab; formResponseId is enrichment only.
+    console.error("[tasks] attachFormResponseIds failed:", error instanceof Error ? error.message : error);
+    return tasks.map((task) => ({ ...task, formResponseId: null }));
+  }
+}
 
 type Variables = {
   user: typeof auth.$Infer.Session.user | null;
@@ -153,6 +208,7 @@ async function buildRecurrenceTaskFields(
     attachmentUrl?: string | null;
     kind: "workspace_task" | "location_task" | "reminder";
     momentumEligible: boolean;
+    requiredFormId?: string | null;
   },
   recurrence: RecurrenceBody | undefined,
   dueDate: string | null | undefined,
@@ -167,6 +223,7 @@ async function buildRecurrenceTaskFields(
       ...taskSeed,
       description: taskSeed.description ?? null,
       attachmentUrl: taskSeed.attachmentUrl ?? null,
+      requiredFormId: taskSeed.requiredFormId ?? null,
     },
     { ...recurrence, timeZone },
   );
@@ -375,12 +432,15 @@ tasksRouter.get("/", async (c) => {
   const lastTask = tasks.length === limit ? tasks[tasks.length - 1] : undefined;
   const nextCursor = lastTask?.id ?? null;
 
+  const listed = tasks.map(({ _count, ...task }) => ({
+    ...task,
+    noteCount: _count.notes,
+  }));
+  const withForms = await attachFormResponseIds(teamId, listed);
+
   return c.json({
     data: {
-      tasks: tasks.map(({ _count, ...task }) => ({
-        ...task,
-        noteCount: _count.notes,
-      })),
+      tasks: withForms,
       nextCursor,
     },
   });
@@ -425,6 +485,17 @@ tasksRouter.post("/", async (c) => {
   }
   const resolvedAttachmentUrl = attachmentPolicy.attachmentUrl;
   const resolvedAttachments = attachmentPolicy.attachments;
+
+  let requiredFormId: string | null = null;
+  try {
+    requiredFormId = await resolveRequiredFormId(teamId, body.requiredFormId);
+  } catch (error) {
+    const err = error as { message?: string; code?: string; status?: number };
+    return c.json(
+      { error: { message: err.message ?? "Invalid form", code: err.code ?? "VALIDATION_ERROR" } },
+      (err.status ?? 400) as 400,
+    );
+  }
 
   if (isSharedTeamTask(classification)) {
     const subscription = await getTeamSubscription(teamId);
@@ -487,6 +558,17 @@ tasksRouter.post("/", async (c) => {
       : parseTaskDueDate(dueDate, userTimeZone)
     : null;
   const normalizedStatus = status ? normalizeTaskStatus(status) : "todo";
+  if (requiredFormId && normalizedStatus === "done") {
+    return c.json(
+      {
+        error: {
+          message: "Form-required tasks must be completed by submitting the form.",
+          code: FORM_SUBMISSION_REQUIRED,
+        },
+      },
+      400,
+    );
+  }
 
   const subtaskList: { title: string; order: number }[] = Array.isArray(subtasks)
     ? subtasks.map((s: { title: string }, i: number) => ({ title: s.title.trim(), order: i }))
@@ -502,6 +584,7 @@ tasksRouter.post("/", async (c) => {
     incognito: effectiveIncognito,
     kind: classification.kind,
     momentumEligible: classification.momentumEligible,
+    requiredFormId,
     teamId,
     creatorId: user.id,
     ...(resolvedAttachmentUrl ? { attachmentUrl: resolvedAttachmentUrl } : {}),
@@ -523,6 +606,7 @@ tasksRouter.post("/", async (c) => {
     attachmentUrl: resolvedAttachmentUrl,
     kind: classification.kind,
     momentumEligible: classification.momentumEligible,
+    requiredFormId,
   };
 
   let tasks: CreatedTask[];
@@ -646,7 +730,7 @@ tasksRouter.post("/", async (c) => {
     emitTaskChange(teamId, task.id, "created", user.id);
   }
 
-  return c.json({ data: tasks }, 201);
+  return c.json({ data: await attachFormResponseIds(teamId, tasks) }, 201);
 });
 
 // GET /api/teams/:teamId/tasks/member-stats - task stats per team member
@@ -1014,6 +1098,46 @@ tasksRouter.get("/monthly-completion", async (c) => {
   return c.json({ data: result });
 });
 
+// GET /api/teams/:teamId/tasks/:taskId/form-response — linked submission for form-required tasks
+tasksRouter.get("/:taskId/form-response", async (c) => {
+  const user = c.get("user")!;
+  const teamId = c.req.param("teamId") as string;
+  const { taskId } = c.req.param();
+
+  const membership = await getMembership(user.id, teamId);
+  if (!membership) {
+    return c.json({ error: { message: "Not a team member", code: "FORBIDDEN" } }, 403);
+  }
+
+  const task = await prisma.task.findFirst({
+    where: { id: taskId, teamId },
+    select: {
+      id: true,
+      kind: true,
+      creatorId: true,
+      requiredFormId: true,
+      assignments: { select: { userId: true } },
+    },
+  });
+  if (!task) return c.json({ error: { message: "Task not found", code: "NOT_FOUND" } }, 404);
+  if (!canAccessTask(task, user.id)) {
+    return c.json({ error: { message: "Task not found", code: "NOT_FOUND" } }, 404);
+  }
+  if (!task.requiredFormId) {
+    return c.json({ error: { message: "This task has no linked form", code: "NOT_FOUND" } }, 404);
+  }
+
+  try {
+    const response = await formsService.getResponseForTask(teamId, taskId);
+    return c.json({ data: response });
+  } catch (error) {
+    if (error instanceof FormsError) {
+      return c.json({ error: { message: error.message, code: error.code } }, error.status as 404);
+    }
+    throw error;
+  }
+});
+
 // GET /api/teams/:teamId/tasks/:taskId/notes
 tasksRouter.get("/:taskId/notes", async (c) => {
   const user = c.get("user")!;
@@ -1219,7 +1343,8 @@ tasksRouter.get("/:taskId", async (c) => {
   }
 
   const { _count, ...taskData } = task;
-  return c.json({ data: { ...taskData, noteCount: _count.notes } });
+  const [enriched] = await attachFormResponseIds(teamId, [{ ...taskData, noteCount: _count.notes }]);
+  return c.json({ data: enriched });
 });
 
 // PATCH /api/teams/:teamId/tasks/:taskId
@@ -1328,6 +1453,25 @@ tasksRouter.patch("/:taskId", async (c) => {
       },
       400,
     );
+  }
+
+  // Form-required tasks can only be completed by submitting that form with this taskId.
+  if (status === "done" && task.status !== "done" && task.requiredFormId) {
+    const linked = await prisma.formResponse.findUnique({
+      where: { taskId: task.id },
+      select: { id: true },
+    });
+    if (!linked) {
+      return c.json(
+        {
+          error: {
+            message: "Complete this task by submitting the required form.",
+            code: FORM_SUBMISSION_REQUIRED,
+          },
+        },
+        400,
+      );
+    }
   }
 
   if (status === "done") {

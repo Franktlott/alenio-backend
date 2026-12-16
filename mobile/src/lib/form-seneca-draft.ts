@@ -45,11 +45,13 @@ export function definitionFromDraft(input: { title: string; description: string;
       required: item.required,
       ...(item.evidence !== "none" && { evidence: item.evidence, evidenceWhen: "checked" as const, requireEvidence: false }),
     }));
+  const title = input.title.trim().slice(0, 300) || "Checklist";
   return {
-    title: input.title.trim().slice(0, 300) || "Checklist",
+    title,
     description: input.description.trim(),
     showProgress: input.showProgress,
-    sections: [{ id: formId("group"), title: "", fields }],
+    // Match backend Seneca drafts: a named section so the editor shows Save draft cleanly.
+    sections: [{ id: formId("group"), title, fields }],
   };
 }
 

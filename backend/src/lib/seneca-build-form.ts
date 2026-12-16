@@ -117,7 +117,9 @@ export function finalizeBuildFormProposal(
     title,
     description,
     showProgress,
-    sections: [{ id: newId("group"), title: "", fields: items.map(toField) }],
+    // Named sections keep the editor chrome (Save draft / section list) coherent
+    // after Seneca creates the draft — empty titles look like a broken form.
+    sections: [{ id: newId("group"), title, fields: items.map(toField) }],
   };
   const parsed = formDefinitionSchema.safeParse(definition);
   if (!parsed.success) return null;

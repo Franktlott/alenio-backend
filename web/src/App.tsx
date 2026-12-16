@@ -38,6 +38,10 @@ const AdminFeedPostsPage = lazyPage(
   () => import("./routes/admin/AdminFeedPostsPage"),
   "AdminFeedPostsPage",
 );
+const FeaturedContentPage = lazyPage(
+  () => import("./routes/admin/FeaturedContentPage"),
+  "FeaturedContentPage",
+);
 const HelpCenterPage = lazyPage(() => import("./routes/HelpCenterPage"), "HelpCenterPage");
 const HelpArticlePage = lazyPage(() => import("./routes/HelpArticlePage"), "HelpArticlePage");
 const AdminPage = lazyPage(() => import("./routes/AdminPage"), "AdminPage");
@@ -251,6 +255,7 @@ export default function App() {
           <Route path="/admin/home-workspace/new" element={<HomeWorkspaceEditorPage />} />
           <Route path="/admin/home-workspace/:cardId" element={<HomeWorkspaceEditorPage />} />
           <Route path="/admin/feed-posts" element={<AdminFeedPostsPage />} />
+          <Route path="/admin/featured-content" element={<FeaturedContentPage />} />
           <Route path="/settings" element={<ProfilePage />} />
           <Route path="/settings/ai" element={<SettingsAiHubPage />} />
           <Route path="/settings/ai/seneca-studio" element={<Navigate to="/admin/seneca" replace />} />

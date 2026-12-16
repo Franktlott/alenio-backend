@@ -65,7 +65,7 @@ describe("Forms HTTP authorization and limits", () => {
     for (const [method, suffix] of [
       ["GET", ""], ["POST", ""], ["GET", "/form/draft"], ["PUT", "/form/draft"], ["POST", "/form/publish"],
       ["DELETE", "/form"],
-      ["GET", "/form/published"], ["GET", "/occurrences"], ["GET", "/form/schedule"], ["GET", "/form/analytics"], ["GET", "/form/execution"], ["GET", "/form/responses.csv"], ["GET", "/form/export"], ["POST", "/seneca-draft"], ["PUT", "/form/schedule"], ["POST", "/form/responses"], ["GET", "/form/responses"],
+      ["GET", "/form/published"], ["GET", "/occurrences"], ["GET", "/form/schedules"], ["GET", "/form/analytics"], ["GET", "/form/execution"], ["GET", "/form/responses.csv"], ["GET", "/form/export"], ["POST", "/seneca-draft"], ["POST", "/form/schedules"], ["PUT", "/form/schedules/s1"], ["PUT", "/form/schedules/s1/pause"], ["POST", "/form/schedules/s1/cancel"], ["POST", "/form/responses"], ["GET", "/form/responses"],
       ["GET", "/form/responses/response"], ["DELETE", "/form/responses/response"], ["POST", "/assets"], ["GET", "/assets/asset"],
     ]) {
       const result = await call(app, `${path}${suffix}`, "member", method);
@@ -207,11 +207,32 @@ beforeAll(async () => {
     "momentumEligible" BOOLEAN NOT NULL DEFAULT false, "status" TEXT NOT NULL DEFAULT 'todo',
     "priority" TEXT NOT NULL DEFAULT 'medium', "dueDate" TIMESTAMP(3), "completedAt" TIMESTAMP(3),
     "archivedAt" TIMESTAMP(3), "attachmentUrl" TEXT, "attachments" JSONB, "incognito" BOOLEAN NOT NULL DEFAULT false,
-    "isJoint" BOOLEAN NOT NULL DEFAULT false, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "isJoint" BOOLEAN NOT NULL DEFAULT false, "requiredFormId" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL, "teamId" TEXT NOT NULL, "creatorId" TEXT NOT NULL,
     "oneOnOneMeetingId" TEXT, "recurrenceSeriesId" TEXT
   )`;
-  await prisma.$executeRaw`INSERT INTO "User" ("id", "name") VALUES ('member', 'Member Name'), ('peer', 'Peer Name')`;
+  await prisma.$executeRaw`CREATE TABLE "TaskAssignment" (
+    "id" TEXT PRIMARY KEY, "taskId" TEXT NOT NULL REFERENCES "Task"("id") ON DELETE CASCADE,
+    "userId" TEXT NOT NULL, "assignedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE ("taskId", "userId")
+  )`;
+  await prisma.$executeRaw`CREATE TABLE "Subtask" (
+    "id" TEXT PRIMARY KEY, "title" TEXT NOT NULL, "completed" BOOLEAN NOT NULL DEFAULT false,
+    "taskId" TEXT NOT NULL REFERENCES "Task"("id") ON DELETE CASCADE, "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "order" INTEGER NOT NULL DEFAULT 0
+  )`;
+  await prisma.$executeRaw`CREATE TABLE "SubtaskCompletion" (
+    "id" TEXT PRIMARY KEY, "subtaskId" TEXT NOT NULL REFERENCES "Subtask"("id") ON DELETE CASCADE,
+    "userId" TEXT NOT NULL, "completedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE ("subtaskId", "userId")
+  )`;
+  await prisma.$executeRaw`CREATE TABLE "MomentumCompletionCredit" (
+    "id" TEXT PRIMARY KEY, "teamId" TEXT NOT NULL, "sourceTaskId" TEXT NOT NULL,
+    "creditedUserId" TEXT NOT NULL, "creditedTeamMemberId" TEXT, "completedAt" TIMESTAMP(3) NOT NULL,
+    "onTime" BOOLEAN, "revokedAt" TIMESTAMP(3), UNIQUE ("teamId", "sourceTaskId", "creditedUserId")
+  )`;
+  await prisma.$executeRaw`INSERT INTO "User" ("id", "name") VALUES ('member', 'Member Name'), ('peer', 'Peer Name'), ('owner', 'Owner Name')`;
   await prisma.$executeRaw`INSERT INTO "Team" ("id") VALUES ('team-a'), ('team-b')`;
   await prisma.$executeRaw`INSERT INTO "TeamMember" ("id", "teamId", "userId", "role") VALUES
     ('a1', 'team-a', 'owner', 'owner'), ('a2', 'team-a', 'leader', 'team_leader'),
@@ -259,7 +280,7 @@ test.skipIf(!database)("PostgreSQL: migration, roles, CAS, publishing and idempo
   expect(data<FormDraft>((await call(app, `${item}/draft`, "owner")).body).revision).toBe(initial.revision);
   expect((await call(app, `${item}/draft`, "member")).status).toBe(403);
   expect((await call(app, `${item}/published`, "member")).status).toBe(404);
-  expect((await call(app, path, "member")).body).toEqual({ data: { drafts: [], published: [], stats: {}, schedules: {} } });
+  expect((await call(app, path, "member")).body).toEqual({ data: { drafts: [], published: [], stats: {}, scheduleCounts: {} } });
 
   const saves = await Promise.all([1, 2].map(() => call(app, `${item}/draft`, "owner", "PUT", {
     revision: initial.revision, definition: simple,
@@ -273,7 +294,7 @@ test.skipIf(!database)("PostgreSQL: migration, roles, CAS, publishing and idempo
   expect(publishes.map(({ status }) => status).sort()).toEqual([201, 409]);
   const v1 = data<FormPublished>(publishes.find(({ status }) => status === 201)!.body);
   expect(v1.version).toBe(1);
-  expect((await call(app, path, "member")).body).toEqual({ data: { drafts: [], published: [v1], stats: {}, schedules: {} } });
+  expect((await call(app, path, "member")).body).toEqual({ data: { drafts: [], published: [v1], stats: {}, scheduleCounts: {} } });
 
   const send = (userId: string, clientId: string, versionId: string) => call(app, `${item}/responses`, userId, "POST", {
     clientId, versionId, answers: { quantity: 8, sum: "do not trust" },
@@ -296,7 +317,7 @@ test.skipIf(!database)("PostgreSQL: migration, roles, CAS, publishing and idempo
   })).body);
   expect(v2.version).toBe(2);
   expect((await call(app, `${item}/published`, "member")).body).toEqual({ data: v2 });
-  expect((await call(app, path, "member")).body).toEqual({ data: { drafts: [], published: [v2], stats: {}, schedules: {} } });
+  expect((await call(app, path, "member")).body).toEqual({ data: { drafts: [], published: [v2], stats: {}, scheduleCounts: {} } });
   expect((await send("member", "same-client-id", v1.versionId)).body).toEqual({ data: original });
   const stale = await send("member", "unsaved-id", v1.versionId);
   expect(stale.status).toBe(409);
@@ -474,24 +495,27 @@ test.skipIf(!database)("PostgreSQL: schedules create one occurrence per window a
   const publish = async () => data<FormPublished>((await call(app, `${item}/publish`, "owner", "POST", { revision: created.revision })).body);
   const wholeDay = { startMinutes: 0, dueMinutes: 1439, graceMinutes: 0 };
   const occurrences = (user: string, query = "") => call(app, `${path}/occurrences${query}`, user);
-  type Row = { id: string; formId: string; status: string; assigneeUserId: string; responseId: string | null; completedByName: string | null };
+  type Row = { id: string; formId: string; scheduleId: string; kind: string; assignedTo: string | null; status: string; assigneeUserId: string; responseId: string | null; completedByName: string | null };
   const mine = async (user: string) => data<Row[]>((await occurrences(user, `?formId=${created.id}`)).body);
 
   // Invalid schedules are rejected with a reason; members can't read or change schedules.
-  expect((await call(app, `${item}/schedule`, "member", "PUT", { recurrence: "DAILY", timezone: "UTC", windows: [wholeDay] })).status).toBe(403);
-  const bad = await call(app, `${item}/schedule`, "owner", "PUT", { recurrence: "WEEKLY", timezone: "UTC", windows: [wholeDay] });
-  expect(bad.status).toBe(400);
-  expect((await call(app, `${item}/schedule`, "owner", "PUT", { recurrence: "DAILY", timezone: "Mars/Base", windows: [wholeDay] })).status).toBe(400);
-  expect(data((await call(app, `${item}/schedule`, "owner")).body)).toBeNull();
+  const make = (extra: Record<string, unknown> = {}) => ({ recurrence: "DAILY", timezone: "UTC", windows: [wholeDay], ...extra });
+  expect((await call(app, `${item}/schedules`, "member", "POST", make())).status).toBe(403);
+  expect((await call(app, `${item}/schedules`, "owner", "POST", make({ recurrence: "WEEKLY" }))).status).toBe(400);
+  expect((await call(app, `${item}/schedules`, "owner", "POST", make({ timezone: "Mars/Base" }))).status).toBe(400);
+  expect((await call(app, `${item}/schedules`, "owner", "POST", make({ recurrence: "ON_DEMAND" }))).status).toBe(400);
+  expect((await call(app, `${item}/schedules`, "owner", "POST", make({ reminderMinutes: 1 }))).status).toBe(400);
+  expect(data<unknown[]>((await call(app, `${item}/schedules`, "owner")).body)).toEqual([]);
 
   // An unpublished form offers nothing; once published a daily schedule yields today's occurrence.
-  const saved = await call(app, `${item}/schedule`, "owner", "PUT", { recurrence: "DAILY", timezone: "UTC", windows: [wholeDay] });
-  expect(saved.status).toBe(200);
+  const saved = await call(app, `${item}/schedules`, "owner", "POST", make({ name: "Morning close" }));
+  expect(saved.status).toBe(201);
+  expect(data<{ name: string; status: string }>(saved.body)).toMatchObject({ name: "Morning close", status: "ACTIVE" });
   expect(await mine("member")).toEqual([]);
   const v1 = await publish();
-  expect((await call(app, `${item}/schedule`, "owner", "PUT", { recurrence: "DAILY", timezone: "UTC", windows: [wholeDay] })).status).toBe(200);
+  await call(app, `${item}/schedules/${data<{ id: string }>(saved.body).id}`, "owner", "PUT", make({ name: "Morning close" }));
   const [today] = await mine("member");
-  expect(today).toMatchObject({ formId: created.id, status: "AVAILABLE", assigneeUserId: "", responseId: null });
+  expect(today).toMatchObject({ formId: created.id, status: "AVAILABLE", assigneeUserId: "", responseId: null, kind: "checklist", assignedTo: null });
   // Saving again does not duplicate: one occurrence per window per day.
   expect((await mine("owner")).filter((row) => row.id === today!.id)).toHaveLength(1);
   expect((await mine("owner")).length).toBe((await mine("member")).length);
@@ -519,13 +543,16 @@ test.skipIf(!database)("PostgreSQL: schedules create one occurrence per window a
   expect(await mine("member")).toEqual([]);
   await call(app, `${item}/archive`, "owner", "PUT", { archived: false });
 
-  // Individual mode: each assignee has their own occurrence, nobody completes someone else's.
-  const individual = await call(app, `${item}/schedule`, "owner", "PUT", {
-    recurrence: "DAILY", timezone: "UTC", windows: [wholeDay], completionMode: "INDIVIDUAL",
-    assignScope: "USER", assignUserIds: ["member", "peer"],
-  });
-  expect(individual.status).toBe(200);
-  const openNow = async (user: string) => (await mine(user)).filter((row) => row.status === "AVAILABLE");
+  // A second, independent schedule for the same form: assigned people each complete their own item.
+  const individual = await call(app, `${item}/schedules`, "owner", "POST", make({
+    name: "Manager sign-off", completionMode: "INDIVIDUAL", assignScope: "USER", assignUserIds: ["member", "peer"],
+  }));
+  expect(individual.status).toBe(201);
+  const individualId = data<{ id: string }>(individual.body).id;
+  const all = data<{ id: string; name: string; assignedTo: string | null }[]>((await call(app, `${item}/schedules`, "owner")).body);
+  expect(all.map((schedule) => schedule.name)).toEqual(["Morning close", "Manager sign-off"]);
+  expect(all[1]!.assignedTo).toMatch(/Member Name/);
+  const openNow = async (user: string, scheduleId = individualId) => (await mine(user)).filter((row) => row.status === "AVAILABLE" && row.scheduleId === scheduleId);
   expect((await openNow("member")).map((row) => row.assigneeUserId)).toEqual(["member"]);
   expect((await openNow("peer")).map((row) => row.assigneeUserId)).toEqual(["peer"]);
   expect((await openNow("owner")).map((row) => row.assigneeUserId).sort()).toEqual(["member", "peer"]);
@@ -535,10 +562,104 @@ test.skipIf(!database)("PostgreSQL: schedules create one occurrence per window a
   expect((await complete("peer", "o-5", peerRow.id)).status).toBe(201);
   expect((await openNow("member")).map((row) => row.assigneeUserId)).toEqual(["member"]);
   expect((await mine("peer")).find((row) => row.id === peerRow.id)?.status).toBe("COMPLETED");
+  // Completing the second schedule never completes the first one's item.
+  expect((await mine("owner")).find((row) => row.id === today!.id)).toMatchObject({ status: "COMPLETED", scheduleId: today!.scheduleId });
 
-  // On demand again: open occurrences go away and nothing new appears.
-  expect((await call(app, `${item}/schedule`, "owner", "PUT", { recurrence: "ON_DEMAND", timezone: "UTC" })).status).toBe(200);
-  expect((await mine("owner")).filter((row) => row.status === "AVAILABLE" || row.status === "UPCOMING")).toEqual([]);
+  // Pausing one schedule leaves the other alone; cancelling keeps what was already done.
+  const firstId = all[0]!.id;
+  expect(data<{ status: string }>((await call(app, `${item}/schedules/${individualId}/pause`, "owner", "PUT", { paused: true })).body).status).toBe("PAUSED");
+  expect(await openNow("member")).toEqual([]);
+  expect((await mine("owner")).find((row) => row.id === today!.id)?.status).toBe("COMPLETED");
+  expect(data<{ status: string }>((await call(app, `${item}/schedules/${individualId}/pause`, "owner", "PUT", { paused: false })).body).status).toBe("ACTIVE");
+  expect((await openNow("member")).length).toBe(1);
+  expect((await call(app, `${item}/schedules/${individualId}/pause`, "member", "PUT", { paused: true })).status).toBe(403);
+  const cancelled = await call(app, `${item}/schedules/${individualId}/cancel`, "owner", "POST");
+  expect(data<{ status: string }>(cancelled.body).status).toBe("CANCELLED");
+  expect(await openNow("member")).toEqual([]);
+  expect((await mine("owner")).find((row) => row.id === peerRow.id)?.status).toBe("COMPLETED");
+  expect((await call(app, `${item}/schedules/${individualId}`, "owner", "PUT", make())).status).toBe(409);
+  expect((await call(app, `${item}/schedules/${individualId}/pause`, "owner", "PUT", { paused: false })).status).toBe(409);
+  expect((await call(app, `${secondPath}/${created.id}/schedules/${firstId}/pause`, "owner", "PUT", { paused: true })).status).toBe(404);
+  expect(data<{ scheduleCounts: Record<string, number> }>((await call(app, path, "owner")).body).scheduleCounts[created.id]).toBe(1);
+  expect(data<{ scheduleCounts: object }>((await call(app, path, "member")).body).scheduleCounts).toEqual({});
+}, 30_000);
+
+test.skipIf(!database)("PostgreSQL: reminders go out once per occurrence, only to assignees", async () => {
+  await call(app, `${path}/settings`, "owner", "PUT", { enabled: true });
+  const created = data<FormDraft>((await call(app, path, "owner", "POST", { definition: {
+    title: "Fridge check", description: "",
+    sections: [{ id: "s1", title: "", fields: [{ id: "c1", type: "completion", label: "Temp ok", helpText: "", required: true }] }],
+  } })).body);
+  const item = `${path}/${created.id}`;
+  await call(app, `${item}/publish`, "owner", "POST", { revision: created.revision });
+  const sent: { userIds: string[]; title: string }[] = [];
+  const reminders = createFormScheduleService(prisma!, { notify: async (userIds, title) => { sent.push({ userIds, title }); } });
+  const wholeDay = { startMinutes: 0, dueMinutes: 1439, graceMinutes: 0 };
+  // Due at the end of today with a 7 day reminder: already inside the reminder window.
+  const made = await call(app, `${item}/schedules`, "owner", "POST", {
+    recurrence: "DAILY", timezone: "UTC", windows: [wholeDay], assignScope: "USER", assignUserIds: ["peer"], reminderMinutes: 7 * 24 * 60,
+  });
+  expect(data<{ reminderMinutes: number }>(made.body).reminderMinutes).toBe(7 * 24 * 60);
+  expect(await reminders.sendReminders()).toBeGreaterThan(0);
+  expect(sent.every((entry) => entry.userIds.join() === "peer" && entry.title === "Fridge check")).toBe(true);
+  const count = sent.length;
+  expect(await reminders.sendReminders()).toBe(0);
+  expect(sent).toHaveLength(count);
+  // No reminder configured, nothing sent.
+  const quiet = await call(app, `${item}/schedules`, "owner", "POST", { recurrence: "DAILY", timezone: "UTC", windows: [wholeDay] });
+  expect(data<{ reminderMinutes: number | null }>(quiet.body).reminderMinutes).toBeNull();
+  expect(await reminders.sendReminders()).toBe(0);
+}, 20_000);
+
+test.skipIf(!database)("PostgreSQL: existing on demand, assigned and recurring schedules survive the multi-schedule migration", async () => {
+  if (!admin) return;
+  const legacy = `forms_legacy_${crypto.randomUUID().replace(/-/g, "")}`;
+  await admin.$executeRawUnsafe(`CREATE SCHEMA "${legacy}"`);
+  const url = new URL(database!);
+  url.searchParams.set("schema", legacy);
+  const client = new PrismaClient({ datasourceUrl: url.href });
+  try {
+    await client.$executeRaw`CREATE TABLE "Team" ("id" TEXT PRIMARY KEY)`;
+    await client.$executeRaw`CREATE TABLE "TeamMember" ("id" TEXT PRIMARY KEY, "teamId" TEXT NOT NULL REFERENCES "Team"("id"), "userId" TEXT NOT NULL, "role" TEXT NOT NULL, UNIQUE ("userId", "teamId"))`;
+    await client.$executeRaw`CREATE TABLE "User" ("id" TEXT PRIMARY KEY, "name" TEXT)`;
+    await client.$executeRaw`CREATE TABLE "Task" ("id" TEXT PRIMARY KEY, "title" TEXT NOT NULL, "teamId" TEXT NOT NULL)`;
+    await client.$executeRaw`INSERT INTO "Team" ("id") VALUES ('t1')`;
+    // The schema as it was before forms could have several schedules: the first four migrations only.
+    const files = ["20261212000100_workspace_forms", "20261213000100_forms_checklists", "20261214000100_form_schedules", "20261215000100_form_follow_ups"];
+    await client.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('search_path', quote_ident(${legacy}), true)`;
+      for (const name of files) {
+        const sql = await Bun.file(new URL(`../../../prisma/migrations/${name}/migration.sql`, import.meta.url)).text();
+        for (const statement of sql.split(";").map((part) => part.trim()).filter(Boolean)) await tx.$executeRawUnsafe(statement);
+      }
+      for (const [id, recurrence] of [["f-demand", "ON_DEMAND"], ["f-assigned", "ONCE"], ["f-recurring", "DAILY"]] as const) {
+        await tx.$executeRawUnsafe(`INSERT INTO "WorkspaceForm" ("id","teamId","definition","updatedAt") VALUES ('${id}','t1','{}', now())`);
+        await tx.$executeRawUnsafe(`INSERT INTO "FormVersion" ("id","teamId","formId","version","definition") VALUES ('v-${id}','t1','${id}',1,'{}')`);
+        await tx.$executeRawUnsafe(`INSERT INTO "FormSchedule" ("id","teamId","formId","timezone","recurrence","updatedAt") VALUES ('s-${id}','t1','${id}','UTC','${recurrence}', now())`);
+      }
+      await tx.$executeRawUnsafe(`INSERT INTO "FormOccurrence" ("id","teamId","formId","scheduleId","windowStart","dueAt","graceEndsAt","status","updatedAt")
+        VALUES ('o1','t1','f-recurring','s-f-recurring', now(), now(), now(), 'COMPLETED', now())`);
+      await tx.$executeRawUnsafe(`INSERT INTO "FormResponse" ("id","teamId","formId","versionId","submitterId","clientId","answers","occurrenceId")
+        VALUES ('r1','t1','f-recurring','v-f-recurring','u1','c1','{}','o1')`);
+    });
+    // The new migration only adds columns and relaxes the one-schedule-per-form index.
+    await ensureFormsSchema(client, legacy);
+    await ensureFormsSchema(client, legacy);
+    expect(await client.formSchedule.count()).toBe(3);
+    expect(await client.formOccurrence.count()).toBe(1);
+    expect(await client.formResponse.count()).toBe(1);
+    expect((await client.formResponse.findUniqueOrThrow({ where: { id: "r1" } })).occurrenceId).toBe("o1");
+    const migrated = await client.formSchedule.findMany({ orderBy: { id: "asc" } });
+    expect(migrated.map((row) => [row.recurrence, row.name, row.reminderMinutes, row.cancelledAt])).toEqual([
+      ["ONCE", null, null, null], ["ON_DEMAND", null, null, null], ["DAILY", null, null, null],
+    ]);
+    // A form can now hold several.
+    await client.formSchedule.create({ data: { teamId: "t1", formId: "f-recurring", timezone: "UTC", recurrence: "WEEKLY", name: "Weekly" } });
+    expect(await client.formSchedule.count({ where: { formId: "f-recurring" } })).toBe(2);
+  } finally {
+    await client.$disconnect();
+    await admin.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${legacy}" CASCADE`);
+  }
 }, 30_000);
 
 test.skipIf(!database)("PostgreSQL: unchecked follow-up items create one corrective task per submitted response", async () => {
@@ -638,10 +759,10 @@ test.skipIf(!database)("PostgreSQL: mixed forms, adaptive reporting and CSV expo
     sections: [{ id: "s1", title: "", fields: [{ id: "n", type: "short_text", label: "Summary", helpText: "", required: true }] }],
   });
   const wholeDay = { startMinutes: 0, dueMinutes: 1439, graceMinutes: 0 };
-  expect((await call(app, `${plain.item}/schedule`, "owner", "PUT", { recurrence: "DAILY", timezone: "UTC", windows: [wholeDay] })).status).toBe(200);
-  const library = data<{ schedules: Record<string, { recurrence: string }> }>((await call(app, path, "member")).body);
-  expect(library.schedules[plain.id]?.recurrence).toBe("DAILY");
-  expect(library.schedules[mixed.id]).toBeUndefined();
+  expect((await call(app, `${plain.item}/schedules`, "owner", "POST", { recurrence: "DAILY", timezone: "UTC", windows: [wholeDay] })).status).toBe(201);
+  const library = data<{ scheduleCounts: Record<string, number> }>((await call(app, path, "owner")).body);
+  expect(library.scheduleCounts[plain.id]).toBe(1);
+  expect(library.scheduleCounts[mixed.id]).toBeUndefined();
 
   const rows = data<{ id: string; status: string }[]>((await call(app, `${path}/occurrences?formId=${plain.id}`, "member")).body);
   const open = rows.find((row) => row.status === "AVAILABLE")!;
@@ -659,3 +780,82 @@ test.skipIf(!database)("PostgreSQL: mixed forms, adaptive reporting and CSV expo
   expect(after).toMatchObject({ applicable: true, completed: 1, completedLate: 0 });
   expect(after.history.find((row) => row.status === "COMPLETED")?.responseId).not.toBeNull();
 }, 30_000);
+
+test.skipIf(!database)("PostgreSQL: form-required tasks complete only via taskId-scoped submit", async () => {
+  await call(app, `${path}/settings`, "owner", "PUT", { enabled: true });
+  const definition: FormDefinition = {
+    title: "Safety check",
+    description: "",
+    sections: [{
+      id: "s1",
+      title: "",
+      fields: [{ id: "ok", type: "yes_no", label: "Safe?", helpText: "", required: true }],
+    }],
+  };
+  const created = data<FormDraft>((await call(app, path, "owner", "POST", { definition })).body);
+  const item = `${path}/${created.id}`;
+  const published = data<FormPublished>((await call(app, `${item}/publish`, "owner", "POST", { revision: created.revision })).body);
+
+  const seedTask = async (id: string, formId: string | null = created.id) => {
+    await prisma!.$executeRawUnsafe(
+      `INSERT INTO "Task" ("id","title","kind","momentumEligible","status","priority","isJoint","incognito","requiredFormId","updatedAt","teamId","creatorId")
+       VALUES ($1,'Form task','workspace_task',false,'todo','medium',false,false,$2,now(),'team-a','owner')`,
+      id,
+      formId,
+    );
+    await prisma!.$executeRawUnsafe(
+      `INSERT INTO "TaskAssignment" ("id","taskId","userId") VALUES ($1,$2,'member')`,
+      `asg-${id}`,
+      id,
+    );
+  };
+
+  await seedTask("task-form-a");
+  await seedTask("task-form-b");
+  await seedTask("task-form-wrong", "other-form");
+
+  const submit = (user: string, clientId: string, extra: Record<string, unknown> = {}) =>
+    call(app, `${item}/responses`, user, "POST", {
+      versionId: published.versionId,
+      clientId,
+      answers: { ok: true },
+      ...extra,
+    });
+
+  // Library submit does not complete the task.
+  expect((await submit("member", "lib-1")).status).toBe(201);
+  const openA = await prisma!.task.findUnique({ where: { id: "task-form-a" }, select: { status: true, completedAt: true } });
+  expect(openA).toMatchObject({ status: "todo", completedAt: null });
+
+  // Wrong form / unknown task / mismatch rejected.
+  expect(errors((await submit("member", "bad-1", { taskId: "missing-task" })).body)).toBe("NOT_FOUND");
+  expect(errors((await submit("member", "bad-2", { taskId: "task-form-wrong" })).body)).toBe("FORM_TASK_MISMATCH");
+  expect(errors((await submit("member", "bad-3", { taskId: "task-form-a", occurrenceId: "fake" })).body)).toBe("VALIDATION_ERROR");
+
+  // Peer is not assigned — forbidden.
+  expect((await submit("peer", "peer-1", { taskId: "task-form-a" })).status).toBe(403);
+
+  // Completing with taskId marks that task done and binds the response.
+  const done = await submit("member", "task-a-1", { taskId: "task-form-a" });
+  expect(done.status).toBe(201);
+  expect(data<FormResponse>(done.body).taskId).toBe("task-form-a");
+  const completedA = await prisma!.task.findUnique({ where: { id: "task-form-a" }, select: { status: true, completedAt: true } });
+  expect(completedA?.status).toBe("done");
+  expect(completedA?.completedAt).not.toBeNull();
+
+  // Idempotent retry does not reopen or double-write.
+  const replay = await submit("member", "task-a-1", { taskId: "task-form-a" });
+  expect(replay.status).toBe(200);
+  expect(replay.body).toEqual(done.body);
+
+  // Second client cannot complete the same task again.
+  const second = await submit("member", "task-a-2", { taskId: "task-form-a" });
+  expect(second.status).toBe(200);
+  expect(data<FormResponse>(second.body).id).toBe(data<FormResponse>(done.body).id);
+
+  // Sibling task still open until its own submission.
+  const openB = await prisma!.task.findUnique({ where: { id: "task-form-b" }, select: { status: true } });
+  expect(openB?.status).toBe("todo");
+  expect((await submit("member", "task-b-1", { taskId: "task-form-b" })).status).toBe(201);
+  expect((await prisma!.task.findUnique({ where: { id: "task-form-b" }, select: { status: true } }))?.status).toBe("done");
+}, 20_000);

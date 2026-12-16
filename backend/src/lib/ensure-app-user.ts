@@ -85,9 +85,8 @@ export async function syncAppUserFromAuth(authUser: AppUser): Promise<{
           updates.email = sessionEmail;
         }
       }
-      if (authUser.name && authUser.name !== byId.name) {
-        updates.name = authUser.name;
-      }
+      // Do not overwrite an existing display name from the auth provider.
+      // OAuth often keeps the legal/provider name and would clobber in-app renames.
       if (shouldSyncAuthImage(byId.id, byId.image, authUser.image)) {
         // Keep provider photos fresh, but never replace a user-uploaded app photo.
         updates.image = authUser.image!;

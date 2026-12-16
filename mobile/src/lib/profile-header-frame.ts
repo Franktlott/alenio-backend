@@ -184,4 +184,39 @@ export function clampHeaderCrop(
 
 /** Shown wherever members choose or change a header. */
 export const HEADER_SIZE_NOTE =
-  "Headers may look slightly different on a smaller screen than on a larger screen. Alenio keeps the center of your photo in view.";
+  "Screens crop the banner differently. Drag the pin onto the most important spot — we’ll keep that in view on phone and web.";
+
+export type HeaderFocusPoint = { x: number; y: number };
+
+/** Center when a header was saved before focus existed. */
+export function resolveHeaderFocus(
+  x?: number | null,
+  y?: number | null,
+): HeaderFocusPoint {
+  return {
+    x: typeof x === "number" && Number.isFinite(x) ? clamp01(x) : 0.5,
+    y: typeof y === "number" && Number.isFinite(y) ? clamp01(y) : 0.5,
+  };
+}
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+/** CSS / SVG object-position from a 0–1 hotspot. */
+export function headerObjectPosition(focus?: HeaderFocusPoint | null): string {
+  const point = resolveHeaderFocus(focus?.x, focus?.y);
+  return `${point.x * 100}% ${point.y * 100}%`;
+}
+
+/** expo-image contentPosition from a 0–1 hotspot. */
+export function headerContentPosition(focus?: HeaderFocusPoint | null): {
+  left: string;
+  top: string;
+} {
+  const point = resolveHeaderFocus(focus?.x, focus?.y);
+  return {
+    left: `${point.x * 100}%`,
+    top: `${point.y * 100}%`,
+  };
+}

@@ -126,11 +126,11 @@ async function readJson<T>(res: Response): Promise<T | null> {
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   assertProductionApiConfigured();
   const baseUrl = apiBaseUrl();
-  const headers: HeadersInit = { ...(init?.headers as Record<string, string> | undefined) };
-  const h = new Headers(headers);
+  const h = new Headers(init?.headers);
+  const sendsJson = init?.body && !(init.body instanceof FormData);
   let token = getAccessToken();
   if (token) h.set("Authorization", `Bearer ${token}`);
-  if (init?.body && !h.has("Content-Type")) {
+  if (sendsJson && !h.has("Content-Type")) {
     h.set("Content-Type", "application/json");
   }
 
@@ -147,7 +147,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       token = getAccessToken();
       const h2 = new Headers(init?.headers as HeadersInit);
       if (token) h2.set("Authorization", `Bearer ${token}`);
-      if (init?.body && !h2.has("Content-Type")) {
+      if (sendsJson && !h2.has("Content-Type")) {
         h2.set("Content-Type", "application/json");
       }
       try {
@@ -406,6 +406,8 @@ export type ConnectionsPerson = {
   image: string | null;
   profileTitle?: string | null;
   profileHeaderImage?: string | null;
+  profileHeaderFocusX?: number | null;
+  profileHeaderFocusY?: number | null;
 };
 
 export type ConnectionEntry = {
@@ -460,6 +462,8 @@ export type PublicPersonProfile = {
   profileLocation?: string | null;
   profileWebsite?: string | null;
   profileHeaderImage?: string | null;
+  profileHeaderFocusX?: number | null;
+  profileHeaderFocusY?: number | null;
   connectionStatus?: string;
   canMessage?: boolean;
   isSelf?: boolean;
@@ -2134,6 +2138,8 @@ export type WebTeamDetail = {
   id: string;
   name: string;
   image?: string | null;
+  coverImage?: string | null;
+  timezone?: string | null;
   createdAt: string;
   inviteCode?: string | null;
   _count?: { members: number; tasks: number };
@@ -2218,6 +2224,15 @@ export function patchApiTeam(teamId: string, body: { name?: string; image?: stri
     `/api/teams/${encodeURIComponent(teamId)}`,
     body,
   ).then((r) => r.data);
+}
+
+/** Upload a custom workspace cover, or reset to the built-in cover. */
+export function saveWebTeamCover(teamId: string, file: File | null) {
+  const path = `/web/api/teams/${encodeURIComponent(teamId)}/cover`;
+  if (!file) return apiDeleteJson<{ data: { coverImage: null } }>(path).then((r) => r.data);
+  const body = new FormData();
+  body.append("file", file);
+  return apiRequest<{ data: { coverImage: string } }>(path, { method: "POST", body }).then((r) => r.data);
 }
 
 export function patchWebTeamWorkplaceStandards(

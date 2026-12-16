@@ -1,901 +1,317 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Image,
-  ImageBackground,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  Search,
-  Sparkles,
-  X,
-} from "lucide-react-native";
+import { ArrowRight, ChevronLeft, ChevronRight, Search, X } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  fetchDiscoverArticles,
-  fetchDiscoverCategories,
-  type DiscoverArticleSummary,
-  type DiscoverCategory,
-} from "@/lib/discover";
-import {
-  discoverCardImageSource,
-  discoverTopicPhotoSource,
-} from "@/lib/discover-topic-photos";
-import { palette } from "@/theme";
+import { AppText, EmptyState } from "@/components/ui";
+import { useStatusClusterInset } from "@/lib/adaptive-layout";
+import { fetchDiscoverArticles, fetchDiscoverCategories, type DiscoverArticleSummary } from "@/lib/discover";
+import { exploreTopics, selectExploreArticles } from "@/lib/discover-explore";
+import { discoverCardImageSource } from "@/lib/discover-topic-photos";
+import { colors, palette, radii, space } from "@/theme";
 
-const PURPLE = palette.violet;
-const HERO_IMAGE = require("@/assets/alenio-welcome-mountain-ridge-v2.jpg");
-
-const CATEGORY_COLOR: Record<string, string> = {
-  reflection: "#6D5EF8",
-  growth: "#0F9D6E",
-  leadership: "#4F46E5",
-  communication: "#7C3AED",
-  connection: "#059669",
-  wellbeing: "#DB2777",
-  "well-being": "#DB2777",
-  productivity: "#D97706",
-  "help-article": "#6366F1",
-};
-
-function topicPhotoSource(category: DiscoverCategory): number {
-  return discoverTopicPhotoSource(category);
-}
-
-function publishedTime(article: DiscoverArticleSummary): number {
-  return article.publishedAt ? Date.parse(article.publishedAt) : 0;
-}
-
-function matchesSearch(article: DiscoverArticleSummary, term: string): boolean {
-  if (!term) return true;
-  const haystack = [
-    article.title,
-    article.excerpt,
-    article.category?.name ?? "",
-  ]
-    .join(" ")
-    .toLowerCase();
-  return term
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((word) => haystack.includes(word));
-}
+const MAX_CONTENT_WIDTH = 1040;
+const CANVAS = "#FAF9FC";
+const EDITORIAL_FONT = Platform.select({ ios: "Georgia", android: "serif", web: "Georgia" });
 
 function openArticle(slug: string) {
   router.push({ pathname: "/discover/[slug]", params: { slug } });
 }
 
-function ArticleRow({ article }: { article: DiscoverArticleSummary }) {
-  const color = CATEGORY_COLOR[article.category?.slug ?? ""] ?? PURPLE;
-  const [coverFailed, setCoverFailed] = useState(false);
+function ArticleImage({ article }: { article: DiscoverArticleSummary }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <Image
+      source={discoverCardImageSource(article.coverImageUrl, article.category, { coverFailed: failed })}
+      style={styles.image}
+      resizeMode="cover"
+      onError={() => setFailed(true)}
+      accessible={false}
+      accessibilityIgnoresInvertColors
+    />
+  );
+}
+
+function LeadArticle({
+  article,
+  curated,
+  wide,
+}: {
+  article: DiscoverArticleSummary;
+  curated: boolean;
+  wide: boolean;
+}) {
+  const meta = [article.category?.name, article.readingTimeMinutes > 0 ? `${article.readingTimeMinutes} min read` : null]
+    .filter(Boolean).join(" · ");
+  return (
+    <Pressable
+      onPress={() => openArticle(article.slug)}
+      style={[styles.lead, wide && styles.leadWide]}
+      accessibilityRole="button"
+      accessibilityLabel={article.title}
+      accessibilityHint="Read article"
+      testID="discover-featured-article"
+    >
+      <View style={[styles.leadCopy, wide && styles.leadCopyWide]}>
+        <View style={styles.leadMeta}>
+          <AppText variant="meta" color={colors.brand} style={styles.kicker}>
+            {curated ? "FEATURED" : "LATEST"}
+          </AppText>
+          {meta ? <AppText variant="meta" color={palette.inkSecondary}>{meta}</AppText> : null}
+        </View>
+        <AppText variant="pageTitle" style={[styles.leadTitle, wide && styles.leadTitleWide]} numberOfLines={3}>
+          {article.title}
+        </AppText>
+        {article.excerpt ? (
+          <AppText variant="body" color={palette.inkSecondary} style={styles.excerpt} numberOfLines={3}>
+            {article.excerpt}
+          </AppText>
+        ) : null}
+        <View style={styles.readAction}>
+          <AppText variant="supporting" color={colors.brand} style={styles.actionText}>Read article</AppText>
+          <ArrowRight size={15} color={colors.brand} strokeWidth={2} />
+        </View>
+      </View>
+      <View style={[styles.leadArt, wide ? styles.leadArtWide : styles.leadArtStacked]}>
+        <ArticleImage key={article.coverImageUrl ?? ""} article={article} />
+      </View>
+    </Pressable>
+  );
+}
+
+function ArticleRow({ article, wide }: { article: DiscoverArticleSummary; wide: boolean }) {
+  const time = article.readingTimeMinutes > 0 ? `${article.readingTimeMinutes} min read` : "";
   return (
     <Pressable
       onPress={() => openArticle(article.slug)}
       style={styles.row}
       accessibilityRole="button"
-      accessibilityLabel={article.title}
+      accessibilityLabel={time ? `${article.title}, ${time}` : article.title}
       testID={`discover-row-${article.slug}`}
     >
-      <Image
-        source={discoverCardImageSource(
-          article.coverImageUrl,
-          article.category,
-          { coverFailed },
-        )}
-        style={styles.thumb}
-        resizeMode="cover"
-        onError={() => setCoverFailed(true)}
-      />
-      <View style={styles.copy}>
-        {article.category ? (
-          <Text style={[styles.kicker, { color }]}>
-            {article.category.name.toUpperCase()}
-          </Text>
-        ) : null}
-        <Text style={styles.title} numberOfLines={2}>
-          {article.title}
-        </Text>
-        {article.excerpt ? (
-          <Text style={styles.excerpt} numberOfLines={2}>
-            {article.excerpt}
-          </Text>
-        ) : null}
-        {article.readingTimeMinutes > 0 ? (
-          <View style={styles.metaRow}>
-            <Clock3 size={12} color="#8B95A5" strokeWidth={2.2} />
-            <Text style={styles.meta}>
-              {article.readingTimeMinutes} min read
-            </Text>
-          </View>
-        ) : null}
+      <View style={styles.thumb}>
+        <ArticleImage key={article.coverImageUrl ?? ""} article={article} />
       </View>
-      <ChevronRight size={16} color="#C4B5FD" />
+      <View style={styles.rowCopy}>
+        {article.category ? (
+          <AppText variant="meta" color={colors.brand} numberOfLines={1}>{article.category.name}</AppText>
+        ) : null}
+        <AppText variant="rowTitle" numberOfLines={2}>{article.title}</AppText>
+        {!wide && time ? <AppText variant="meta" color={palette.inkSecondary}>{time}</AppText> : null}
+      </View>
+      {wide && time ? <AppText variant="meta" color={palette.inkSecondary}>{time}</AppText> : null}
+      <ChevronRight size={16} color={colors.textSecondary} strokeWidth={1.8} />
     </Pressable>
   );
 }
 
-function FeaturedPlaceholder({ topicName }: { topicName?: string }) {
-  return (
-    <View
-      style={styles.featuredBlock}
-      testID="discover-featured-placeholder"
-      accessibilityLabel="Featured article coming soon"
-    >
-      <View style={[styles.featured, styles.featuredPlaceholder]}>
-        <LinearGradient
-          colors={["#2A2160", "#4F3CC4", "#6D55E7"]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.featuredFade}
-        >
-          <View style={styles.placeholderOrbRow} pointerEvents="none">
-            <View style={styles.placeholderOrbOne} />
-            <View style={styles.placeholderOrbTwo} />
-          </View>
-          <View style={styles.placeholderMark}>
-            <Sparkles size={22} color="#FFFFFF" strokeWidth={2} />
-          </View>
-          <Text style={styles.featuredKicker}>
-            {topicName
-              ? `FEATURED · ${topicName.toUpperCase()}`
-              : "FEATURED"}
-          </Text>
-          <Text style={styles.featuredTitle}>
-            Featured article coming soon
-          </Text>
-          <Text style={styles.featuredExcerpt}>
-            {topicName
-              ? `A premium pick for ${topicName} is on the way. Browse the latest articles below.`
-              : "A premium Explore highlight is on the way. Browse the latest articles below."}
-          </Text>
-          <View style={styles.featuredFooter}>
-            <View style={styles.comingSoonChip}>
-              <Text style={styles.comingSoonText}>Coming soon</Text>
-            </View>
-          </View>
-        </LinearGradient>
-      </View>
-      <View style={styles.featuredDots} accessibilityElementsHidden />
-    </View>
-  );
-}
-
-function FeaturedCarousel({
-  articles,
-  topicName,
-  showPlaceholder,
-}: {
-  articles: DiscoverArticleSummary[];
-  topicName?: string;
-  showPlaceholder?: boolean;
+function TopicChip({ label, selected, onPress, testID }: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  testID: string;
 }) {
-  const [index, setIndex] = useState(0);
-  const count = articles.length;
-
-  useEffect(() => {
-    setIndex(0);
-  }, [articles]);
-
-  if (count === 0) {
-    return showPlaceholder ? (
-      <FeaturedPlaceholder topicName={topicName} />
-    ) : null;
-  }
-  const article = articles[Math.min(index, count - 1)]!;
-  const categoryName = article.category?.name?.toUpperCase();
-
-  const coverSource = discoverCardImageSource(
-    article.coverImageUrl,
-    article.category,
-  );
-
   return (
-    <View style={styles.featuredBlock} testID="discover-featured-carousel">
-      <Pressable
-        onPress={() => openArticle(article.slug)}
-        style={styles.featured}
-        accessibilityRole="button"
-        accessibilityLabel={`Featured: ${article.title}`}
-      >
-        <ImageBackground
-          source={coverSource}
-          style={[
-            styles.featuredBg,
-            !coverSource ? styles.featuredPhotoBlank : null,
-          ]}
-          imageStyle={styles.featuredBgImage}
-        >
-          <LinearGradient
-            colors={["rgba(15,12,36,0.05)", "rgba(15,12,36,0.55)", "rgba(15,12,36,0.92)"]}
-            locations={[0, 0.45, 1]}
-            style={styles.featuredFade}
-          >
-            <Text style={styles.featuredKicker}>
-              {categoryName ? `FEATURED · ${categoryName}` : "FEATURED"}
-            </Text>
-            <Text style={styles.featuredTitle} numberOfLines={2}>
-              {article.title || "Featured article"}
-            </Text>
-            {article.excerpt ? (
-              <Text style={styles.featuredExcerpt} numberOfLines={2}>
-                {article.excerpt}
-              </Text>
-            ) : null}
-            <View style={styles.featuredFooter}>
-              {article.readingTimeMinutes > 0 ? (
-                <View style={styles.featuredMeta}>
-                  <Clock3
-                    size={13}
-                    color="rgba(255,255,255,0.9)"
-                    strokeWidth={2.2}
-                  />
-                  <Text style={styles.featuredMetaText}>
-                    {article.readingTimeMinutes} min read
-                  </Text>
-                </View>
-              ) : (
-                <View />
-              )}
-              <View style={styles.featuredCta}>
-                <Text style={styles.featuredCtaText}>Read article</Text>
-                <ChevronRight size={14} color="#FFFFFF" strokeWidth={2.6} />
-              </View>
-            </View>
-          </LinearGradient>
-        </ImageBackground>
-      </Pressable>
-      <View style={styles.featuredDots}>
-        {count > 1
-          ? articles.map((item, i) => (
-              <Pressable
-                key={item.id}
-                onPress={() => setIndex(i)}
-                style={[styles.dot, i === index && styles.dotActive]}
-                accessibilityRole="button"
-                accessibilityLabel={`Show featured article ${i + 1}`}
-              />
-            ))
-          : null}
-      </View>
-    </View>
+    <Pressable
+      onPress={onPress}
+      style={[styles.chip, selected && styles.chipSelected]}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      testID={testID}
+    >
+      <AppText variant="supporting" color={selected ? colors.brand : palette.inkSecondary} style={selected && styles.actionText}>
+        {label}
+      </AppText>
+    </Pressable>
   );
 }
 
 export default function DiscoverIndexScreen() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ topic?: string }>();
-  const topicFromRoute =
-    typeof params.topic === "string" ? params.topic : "";
+  const cluster = useStatusClusterInset({ fullScreen: true });
+  const { width, fontScale } = useWindowDimensions();
+  const padLeft = Math.max(insets.left, cluster.left) + space.lg;
+  const padRight = Math.max(insets.right, cluster.right) + space.lg;
+  const contentWidth = Math.min(MAX_CONTENT_WIDTH, width - padLeft - padRight);
+  const wide = contentWidth >= 600 && fontScale <= 1.35;
+  const { topic: topicParam } = useLocalSearchParams<{ topic?: string }>();
+  const topicFromRoute = typeof topicParam === "string" ? topicParam : "";
   const [topic, setTopic] = useState(topicFromRoute);
   const [query, setQuery] = useState("");
-
-  useEffect(() => {
-    setTopic(topicFromRoute);
-  }, [topicFromRoute]);
-
-  const articlesQuery = useQuery({
-    queryKey: ["discover", "all"],
-    queryFn: fetchDiscoverArticles,
-  });
-  const categoriesQuery = useQuery({
-    queryKey: ["discover", "categories"],
-    queryFn: fetchDiscoverCategories,
-  });
-
-  const articles = articlesQuery.data ?? [];
   const term = query.trim();
 
-  const categories = useMemo<DiscoverCategory[]>(() => {
-    if (categoriesQuery.data && categoriesQuery.data.length > 0) {
-      return [...categoriesQuery.data].sort(
-        (a, b) => a.displayOrder - b.displayOrder,
-      );
-    }
-    const seen = new Map<string, DiscoverCategory>();
-    for (const article of articles) {
-      if (article.category) seen.set(article.category.id, article.category);
-    }
-    return [...seen.values()].sort(
-      (a, b) => a.displayOrder - b.displayOrder,
-    );
-  }, [categoriesQuery.data, articles]);
+  useEffect(() => setTopic(topicFromRoute), [topicFromRoute]);
 
-  const activeTopic =
-    categories.find((category) => category.slug === topic) ?? null;
-
-  const visible = useMemo(() => {
-    const sorted = [...articles].sort(
-      (a, b) => publishedTime(b) - publishedTime(a),
-    );
-    return sorted.filter((article) => {
-      if (topic && article.category?.slug !== topic) return false;
-      return matchesSearch(article, term);
-    });
-  }, [articles, topic, term]);
-
-  const featuredArticles = useMemo(() => {
-    if (term) return [] as DiscoverArticleSummary[];
-    if (topic) {
-      return articles
-        .filter(
-          (article) =>
-            article.category?.slug === topic && article.featuredInCategory,
-        )
-        .sort((a, b) => a.displayOrder - b.displayOrder)
-        .slice(0, 4);
-    }
-    const homepage = articles
-      .filter((article) => article.isFeatured)
-      .sort((a, b) => a.displayOrder - b.displayOrder)
-      .slice(0, 4);
-    return homepage;
-  }, [articles, topic, term]);
-
-  const countLabel =
-    visible.length === 1 ? "1 article" : `${visible.length} articles`;
+  const articlesQuery = useQuery({ queryKey: ["discover", "all"], queryFn: fetchDiscoverArticles });
+  const categoriesQuery = useQuery({ queryKey: ["discover", "categories"], queryFn: fetchDiscoverCategories });
+  const topics = useMemo(
+    () => exploreTopics(articlesQuery.data ?? [], categoriesQuery.data ?? [], topic),
+    [articlesQuery.data, categoriesQuery.data, topic],
+  );
+  const { lead, curated, latest } = useMemo(
+    () => selectExploreArticles(articlesQuery.data ?? [], topic, term),
+    [articlesQuery.data, topic, term],
+  );
+  const activeTopic = topics.find((item) => item.slug === topic);
+  const clearFilters = () => {
+    setQuery("");
+    setTopic("");
+  };
 
   return (
-    <View style={styles.screen}>
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + 28 }}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        nestedScrollEnabled
-        stickyHeaderIndices={[]}
-      >
-        <ImageBackground
-          source={HERO_IMAGE}
-          style={[styles.hero, { paddingTop: insets.top + 4 }]}
-          imageStyle={styles.heroImage}
-        >
-          <LinearGradient
-            colors={[
-              "rgba(251,250,255,0.94)",
-              "rgba(251,250,255,0.82)",
-              "rgba(251,250,255,0.55)",
-            ]}
-            locations={[0, 0.55, 1]}
-            style={styles.heroFade}
-            pointerEvents="none"
-          />
-          <View style={styles.heroContent}>
-            <Pressable
-              onPress={() => router.back()}
-              style={styles.back}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-            >
-              <ChevronLeft size={22} color="#111A2B" />
-              <Text style={styles.backText}>Home</Text>
-            </Pressable>
-
-            <Text style={styles.heading}>
-              {activeTopic?.name ?? "Explore"}
-            </Text>
-            <Text style={styles.subtitle}>
-              {term
-                ? `${visible.length} ${visible.length === 1 ? "result" : "results"} for “${term}”`
-                : activeTopic?.description?.trim() ||
-                  "Ideas, perspectives, and tools to help you grow."}
-            </Text>
-
-            <View style={styles.filterRow}>
-              <View style={styles.searchField}>
-                <Search size={16} color="#8B95A5" strokeWidth={2.2} />
-                <TextInput
-                  value={query}
-                  onChangeText={setQuery}
-                  placeholder="Search articles, topics, or insights…"
-                  placeholderTextColor="#98A2B3"
-                  style={styles.searchInput}
-                  returnKeyType="search"
-                  clearButtonMode="while-editing"
-                  autoCorrect={false}
-                  autoCapitalize="none"
-                  testID="discover-search"
-                />
-                {query.length > 0 ? (
-                  <Pressable
-                    onPress={() => setQuery("")}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Clear search"
-                  >
-                    <X size={16} color="#8B95A5" strokeWidth={2.2} />
-                  </Pressable>
-                ) : null}
-              </View>
-            </View>
-          </View>
-        </ImageBackground>
-
-        <View style={styles.body}>
-          {!term ? (
-            <FeaturedCarousel
-              articles={featuredArticles}
-              topicName={activeTopic?.name}
-              showPlaceholder={!!activeTopic}
+    <ScrollView
+      style={styles.screen}
+      contentContainerStyle={{ paddingBottom: insets.bottom + space.xl }}
+      keyboardShouldPersistTaps="handled"
+      testID="discover-page"
+    >
+      <View style={{ paddingLeft: padLeft, paddingRight: padRight, paddingTop: insets.top }}>
+        <LinearGradient colors={["#F3EFFA", CANVAS]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+        <View style={styles.column}>
+          <Pressable
+            onPress={() => router.canGoBack() ? router.back() : router.replace("/(app)/home")}
+            style={styles.back}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            testID="discover-back"
+          >
+            <ChevronLeft size={16} color={colors.brand} strokeWidth={2} />
+            <AppText variant="supporting" color={colors.brand} style={styles.actionText}>Home</AppText>
+          </Pressable>
+          <AppText accessibilityRole="header" variant="pageTitle" style={wide ? styles.pageTitleWide : undefined}>Explore</AppText>
+          <AppText variant="body" color={palette.inkSecondary} style={styles.subtitle}>
+            Practical ideas for better work.
+          </AppText>
+          <View style={styles.searchField}>
+            <Search size={17} color={colors.textSecondary} strokeWidth={1.8} />
+            <TextInput
+              accessibilityLabel="Search articles and topics"
+              placeholder="Search articles and topics"
+              placeholderTextColor={colors.textSecondary}
+              style={styles.searchInput}
+              value={query}
+              onChangeText={setQuery}
+              returnKeyType="search"
+              autoCorrect={false}
+              autoCapitalize="none"
+              testID="discover-search"
             />
-          ) : null}
-
-          {categories.length > 0 && !term ? (
-            <View style={styles.topicsSection}>
-              <View style={styles.sectionHead}>
-                <Text style={styles.sectionTitle}>Explore topics</Text>
-                <Pressable
-                  onPress={() => {
-                    setTopic("");
-                    setQuery("");
-                  }}
-                  disabled={!activeTopic}
-                  accessibilityRole="button"
-                  accessibilityLabel="Remove all filters"
-                  accessibilityState={{ disabled: !activeTopic }}
-                  testID="discover-remove-all-filters"
-                  style={!activeTopic ? styles.sectionLinkHidden : undefined}
-                  hitSlop={8}
-                >
-                  <Text style={styles.sectionLink}>Remove all filters</Text>
-                </Pressable>
-              </View>
-              <ScrollView
-                horizontal
-                nestedScrollEnabled
-                directionalLockEnabled
-                decelerationRate="fast"
-                showsHorizontalScrollIndicator={false}
-                style={styles.topicTilesScroll}
-                contentContainerStyle={styles.topicTiles}
+            {query ? (
+              <Pressable
+                onPress={() => setQuery("")}
+                hitSlop={6}
+                style={styles.clear}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
               >
-                {categories.map((category) => {
-                  const active = category.slug === topic;
-                  const photo = topicPhotoSource(category);
-                  return (
-                    <Pressable
-                      key={category.id}
-                      onPress={() =>
-                        setTopic(active ? "" : category.slug)
-                      }
-                      style={[
-                        styles.topicTile,
-                        active && styles.topicTileActive,
-                      ]}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      testID={`discover-topic-tile-${category.slug}`}
-                    >
-                      <Image
-                        key={`topic-photo-${category.slug}-editorial`}
-                        source={photo}
-                        style={styles.topicTilePhoto}
-                        resizeMode="cover"
-                      />
-                      <LinearGradient
-                        colors={[
-                          "rgba(15,23,42,0)",
-                          "rgba(15,23,42,0.18)",
-                          "rgba(15,23,42,0.62)",
-                        ]}
-                        locations={[0.35, 0.68, 1]}
-                        style={styles.topicTileFade}
-                        pointerEvents="none"
-                      />
-                      <Text
-                        style={styles.topicTileText}
-                        numberOfLines={2}
-                        allowFontScaling={false}
-                      >
-                        {category.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          ) : null}
-
-          <View style={styles.sectionHead}>
-            <Text style={styles.sectionTitle}>
-              {term
-                ? "Search results"
-                : activeTopic
-                  ? `Latest in ${activeTopic.name}`
-                  : "Latest articles"}
-            </Text>
-            {!articlesQuery.isLoading ? (
-              <Text style={styles.listCount}>{countLabel}</Text>
+                <X size={16} color={colors.textSecondary} strokeWidth={2} />
+              </Pressable>
             ) : null}
           </View>
-
-          {articlesQuery.isLoading ? (
-            <Text style={styles.note}>Loading articles…</Text>
-          ) : null}
-
-          {!articlesQuery.isLoading && visible.length === 0 ? (
-            <View style={styles.empty} testID="discover-empty">
-              <Sparkles size={22} color={PURPLE} strokeWidth={2} />
-              <Text style={styles.emptyTitle}>
-                {term
-                  ? "No matching articles"
-                  : activeTopic
-                    ? `No articles in ${activeTopic.name} yet`
-                    : "No published articles yet"}
-              </Text>
-              {term || activeTopic ? (
-                <Pressable
-                  onPress={() => {
-                    setQuery("");
-                    setTopic("");
-                  }}
-                  style={styles.emptyAction}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.emptyActionText}>Clear filters</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-
-          {visible.map((article) => (
-            <ArticleRow key={article.id} article={article} />
-          ))}
         </View>
-      </ScrollView>
-    </View>
+      </View>
+
+      <View style={{ paddingLeft: padLeft, paddingRight: padRight }}>
+        <View style={[styles.column, styles.body]}>
+          {topics.length > 1 || topic || (term && topics.length > 0) ? (
+            <ScrollView
+              horizontal
+              directionalLockEnabled
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.topics}
+              testID="discover-topic-filters"
+            >
+              <TopicChip label="All topics" selected={!topic} onPress={() => setTopic("")} testID="discover-remove-all-filters" />
+              {topics.map((item) => (
+                <TopicChip key={item.id} label={item.name} selected={item.slug === topic} onPress={() => setTopic(item.slug)} testID={`discover-topic-tile-${item.slug}`} />
+              ))}
+            </ScrollView>
+          ) : null}
+          {articlesQuery.isPending ? (
+            <AppText variant="supporting" color={palette.inkSecondary} accessibilityLiveRegion="polite">Loading articles…</AppText>
+          ) : articlesQuery.isError && !articlesQuery.data ? (
+            <EmptyState title="Couldn’t load articles" body="Try again to reload Explore." actionLabel="Try again" onAction={() => void articlesQuery.refetch()} testID="discover-error" />
+          ) : !lead && latest.length === 0 ? (
+            <EmptyState
+              title={term ? "No matching articles" : activeTopic ? `No articles in ${activeTopic.name} yet` : "No published articles yet"}
+              actionLabel={term || topic ? "Clear filters" : undefined}
+              onAction={term || topic ? clearFilters : undefined}
+              testID="discover-empty"
+            />
+          ) : (
+            <>
+              {lead ? <LeadArticle key={lead.id} article={lead} curated={curated} wide={wide} /> : null}
+              {latest.length > 0 ? (
+                <View style={styles.latest} testID="discover-latest">
+                  <AppText accessibilityRole="header" variant="sectionTitle" style={styles.latestTitle}>
+                    {term ? "Search results" : activeTopic ? `Latest in ${activeTopic.name}` : "Latest articles"}
+                  </AppText>
+                  {latest.map((article) => <ArticleRow key={article.id} article={article} wide={wide} />)}
+                </View>
+              ) : null}
+            </>
+          )}
+        </View>
+      </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: "#FBFAFF",
-  },
-  hero: {
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    overflow: "hidden",
-    position: "relative",
-  },
-  heroImage: {
-    resizeMode: "cover",
-  },
-  heroFade: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: 0,
-  },
-  heroContent: {
-    position: "relative",
-    zIndex: 1,
-  },
-  back: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    alignSelf: "flex-start",
-  },
-  backText: { fontSize: 15, fontWeight: "600", color: "#111A2B" },
-  heading: {
-    marginTop: 8,
-    fontSize: 28,
-    fontWeight: "800",
-    color: "#111A2B",
-    letterSpacing: -0.5,
-  },
-  subtitle: {
-    marginTop: 4,
-    marginBottom: 10,
-    maxWidth: 320,
-    fontSize: 13,
-    lineHeight: 18,
-    color: "#4B5565",
-  },
-  filterRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
+  screen: { flex: 1, backgroundColor: CANVAS },
+  column: { width: "100%", maxWidth: MAX_CONTENT_WIDTH, alignSelf: "center" },
+  back: { flexDirection: "row", gap: 3, alignItems: "center", alignSelf: "flex-start", minHeight: 44 },
+  actionText: { fontWeight: "700" },
+  pageTitleWide: { fontSize: 36, lineHeight: 42 },
+  subtitle: { marginTop: space.xs, marginBottom: space.md },
   searchField: {
-    flex: 1,
-    minHeight: 40,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: "#FFFFFF",
+    flexDirection: "row", alignItems: "center", gap: space.sm, paddingLeft: space.md, paddingRight: space.sm,
+    minHeight: 44, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radii.md, backgroundColor: colors.surface,
   },
-  searchInput: {
-    flex: 1,
-    paddingVertical: 8,
-    fontSize: 14,
-    fontWeight: "500",
-    color: "#111A2B",
+  searchInput: { flex: 1, minWidth: 0, paddingVertical: space.sm, fontSize: 15, color: colors.textPrimary },
+  clear: { width: 32, minHeight: 36, alignItems: "center", justifyContent: "center" },
+  body: { paddingTop: space.md, gap: space.lg },
+  topics: { alignItems: "center", gap: space.sm },
+  chip: {
+    justifyContent: "center", minHeight: 34, paddingHorizontal: space.md, paddingVertical: space.xs,
+    borderWidth: 1, borderColor: colors.borderStrong, borderRadius: radii.full, backgroundColor: colors.surface,
   },
-  body: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
+  chipSelected: { borderColor: colors.surfaceTint, backgroundColor: colors.surfaceTint },
+  lead: {
+    gap: space.md, padding: space.sm, borderWidth: 1, borderColor: colors.borderStrong,
+    borderRadius: radii.sheet, backgroundColor: colors.surface,
   },
-  featuredBlock: {
-    marginBottom: 12,
-  },
-  featured: {
-    height: 180,
-    borderRadius: 18,
-    overflow: "hidden",
-    backgroundColor: "#1B1736",
-  },
-  featuredBg: {
-    flex: 1,
-    justifyContent: "flex-end",
-  },
-  featuredBgImage: {
-    resizeMode: "cover",
-  },
-  featuredPhotoBlank: {
-    backgroundColor: "#2B2566",
-  },
-  featuredPlaceholder: {
-    backgroundColor: "#2A2160",
-  },
-  featuredFade: {
-    flex: 1,
-    paddingHorizontal: 14,
-    paddingTop: 36,
-    paddingBottom: 14,
-    justifyContent: "flex-end",
-  },
-  placeholderOrbRow: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  placeholderOrbOne: {
-    position: "absolute",
-    right: -20,
-    top: -30,
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: "rgba(255,255,255,0.12)",
-  },
-  placeholderOrbTwo: {
-    position: "absolute",
-    right: 48,
-    bottom: 24,
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    backgroundColor: "rgba(242,184,75,0.18)",
-  },
-  placeholderMark: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.16)",
-    marginBottom: 12,
-  },
-  comingSoonChip: {
-    height: 34,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.28)",
-    backgroundColor: "rgba(255,255,255,0.12)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  comingSoonText: {
-    fontSize: 12,
-    fontWeight: "800",
-    letterSpacing: 0.4,
-    color: "#FFFFFF",
-    textTransform: "uppercase",
-  },
-  featuredKicker: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-    color: "#C4B5FD",
-  },
-  featuredTitle: {
-    marginTop: 4,
-    fontSize: 20,
-    lineHeight: 24,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    letterSpacing: -0.3,
-  },
-  featuredExcerpt: {
-    marginTop: 4,
-    fontSize: 12,
-    lineHeight: 16,
-    color: "rgba(255,255,255,0.9)",
-  },
-  featuredFooter: {
-    marginTop: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  featuredMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  featuredMetaText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "rgba(255,255,255,0.85)",
-  },
-  featuredCta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 2,
-    height: 34,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: PURPLE,
-  },
-  featuredCtaText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-  featuredDots: {
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 6,
-    height: 6,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#DDD8F5",
-  },
-  dotActive: {
-    backgroundColor: PURPLE,
-  },
-  topicsSection: {
-    marginBottom: 12,
-  },
-  sectionHead: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    justifyContent: "space-between",
-    marginBottom: 8,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#111A2B",
-    letterSpacing: -0.2,
-  },
-  sectionLink: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: PURPLE,
-  },
-  sectionLinkHidden: {
-    opacity: 0,
-  },
-  topicTilesScroll: {
-    marginHorizontal: -16,
-  },
-  topicTiles: {
-    flexDirection: "row",
-    alignItems: "stretch",
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingRight: 20,
-    paddingVertical: 1,
-  },
-  topicTile: {
-    width: 108,
-    height: 132,
-    borderRadius: 14,
-    overflow: "hidden",
-    borderWidth: 2,
-    borderColor: "rgba(17,26,43,0.10)",
-    backgroundColor: "#E8E4F4",
-    position: "relative",
-  },
-  topicTileActive: {
-    borderColor: PURPLE,
-  },
-  topicTilePhoto: {
-    ...StyleSheet.absoluteFillObject,
-    width: "100%",
-    height: "100%",
-  },
-  topicTileFade: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  topicTileText: {
-    position: "absolute",
-    left: 8,
-    right: 8,
-    bottom: 8,
-    zIndex: 2,
-    height: 28,
-    fontSize: 11,
-    lineHeight: 13,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    letterSpacing: -0.25,
-    textShadowColor: "rgba(0,0,0,0.35)",
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 3,
-  },
-  listCount: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#8B95A5",
-  },
-  note: { marginTop: 12, fontSize: 15, color: "#667085" },
-  empty: {
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 36,
-    paddingHorizontal: 20,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#111A2B",
-    textAlign: "center",
-  },
-  emptyAction: { marginTop: 4, paddingVertical: 6, paddingHorizontal: 8 },
-  emptyActionText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: PURPLE,
-  },
+  leadWide: { flexDirection: "row" },
+  leadCopy: { minWidth: 0, justifyContent: "center", gap: space.sm, padding: space.md },
+  leadCopyWide: { flex: 1, paddingHorizontal: space.lg, paddingVertical: space.lg },
+  leadMeta: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.sm, rowGap: 2 },
+  kicker: { letterSpacing: 0.8 },
+  leadTitle: { fontFamily: EDITORIAL_FONT, fontWeight: "400", fontSize: 27, lineHeight: 32 },
+  leadTitleWide: { fontSize: 34, lineHeight: 40 },
+  excerpt: { maxWidth: 390 },
+  readAction: { flexDirection: "row", alignItems: "center", gap: space.xs, marginTop: space.xs },
+  leadArt: { borderRadius: radii.lg, backgroundColor: colors.surfaceSecondary, overflow: "hidden" },
+  leadArtWide: { width: "43%", minHeight: 190 },
+  leadArtStacked: { aspectRatio: 2 },
+  image: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
+  latest: { gap: 0 },
+  latestTitle: { paddingBottom: space.sm },
   row: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    paddingVertical: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#EDE9FE",
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderStrong,
+    flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.sm,
   },
-  thumb: {
-    width: 72,
-    height: 72,
-    borderRadius: 14,
-    backgroundColor: "#EDE9FE",
-  },
-  copy: { flex: 1, gap: 3, paddingTop: 1 },
-  kicker: {
-    fontSize: 10,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-  },
-  title: { fontSize: 16, fontWeight: "800", color: "#111A2B" },
-  excerpt: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: "#667085",
-  },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 2,
-  },
-  meta: { fontSize: 12, color: "#8B95A5", fontWeight: "600" },
+  thumb: { width: 64, height: 48, borderRadius: radii.sm, overflow: "hidden", backgroundColor: colors.surfaceSecondary },
+  rowCopy: { flex: 1, minWidth: 0, gap: 2 },
 });

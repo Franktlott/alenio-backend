@@ -34,9 +34,11 @@ export function FormCard({ children, style, testID }: { children: ReactNode; sty
   return <View testID={testID} style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }, style]}>{children}</View>;
 }
 
-export function FormCardHeader({ icon, title, meta, actions }: { icon: ReactNode; title: string; meta?: ReactNode; actions?: ReactNode }) {
+export function FormCardHeader({ icon, title, meta, actions, testID }: {
+  icon: ReactNode; title: string; meta?: ReactNode; actions?: ReactNode; testID?: string;
+}) {
   const theme = useFormCardTheme();
-  return <View style={[styles.headerSurface, { borderBottomColor: theme.border }]}>
+  return <View style={[styles.headerSurface, { borderBottomColor: theme.border }]} testID={testID}>
     <LinearGradient colors={theme.header} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.header}>
       <View style={styles.headerTitle}>
         <View style={[styles.headerIcon, { backgroundColor: theme.control, borderColor: theme.border }]}>{icon}</View>
@@ -71,7 +73,7 @@ export function FormScreenBand({ title = "Forms", onBack, testID }: { title?: st
   return <>
     {focused ? <StatusBar style="light" /> : null}
     <View onLayout={(event) => setHeight(Math.round(event.nativeEvent.layout.height))}>
-      <AppHeaderBand height={height || appTabHeaderHeight(insets.top, true)} pageColor={theme.neutral} />
+      <AppHeaderBand height={height || appTabHeaderHeight(insets.top, true)} pageColor={theme.surface} />
       <AppTabHeader
         topInset={insets.top}
         title={title}
@@ -97,7 +99,12 @@ const styles = StyleSheet.create({
     borderRadius: overviewChrome.cardRadius,
     overflow: "hidden",
   },
-  headerSurface: { borderBottomWidth: StyleSheet.hairlineWidth },
+  headerSurface: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderTopLeftRadius: overviewChrome.cardRadius,
+    borderTopRightRadius: overviewChrome.cardRadius,
+    overflow: "hidden",
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",

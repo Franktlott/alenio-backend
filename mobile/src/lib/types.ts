@@ -143,6 +143,10 @@ export interface Task {
   oneOnOneMeeting?: { id: string } | null;
   /** Present on list/detail payloads when notes exist (or are counted). */
   noteCount?: number;
+  /** When set, this task completes only by submitting that published form with this Task.id. */
+  requiredFormId?: string | null;
+  /** Linked FormResponse.id after a form-required completion. */
+  formResponseId?: string | null;
 }
 
 export interface TaskNote {
@@ -261,6 +265,9 @@ export type ConnectionPerson = {
   profileTitle?: string | null;
   /** Custom cover photo when set; cards fall back to the Alenio branded header. */
   profileHeaderImage?: string | null;
+  /** 0–1 hotspot kept in view when the cover frame is shorter/taller. */
+  profileHeaderFocusX?: number | null;
+  profileHeaderFocusY?: number | null;
   isWorkplaceConnected?: boolean;
 };
 
@@ -362,6 +369,8 @@ export type PublicPersonProfile = {
   profileLocation: string | null;
   profileBio: string | null;
   profileHeaderImage: string | null;
+  profileHeaderFocusX?: number | null;
+  profileHeaderFocusY?: number | null;
   photos?: PublicProfilePhoto[];
   stats: {
     connections: number;
@@ -482,6 +491,7 @@ export interface CreateTaskInput {
   priority?: TaskPriority;
   dueDate?: string;
   assigneeIds?: string[];
+  requiredFormId?: string;
   recurrence?: {
     type: RecurrenceType;
     occurrenceCount: number;

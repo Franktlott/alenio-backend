@@ -4,11 +4,13 @@ import { workspaceColors } from "./workspace-colors";
 
 export function TaskCompleteButton({
   onPress,
+  label = "Mark complete",
   accessibilityLabel = "Mark complete",
   loading = false,
   testID,
 }: {
   onPress: () => void;
+  label?: string;
   accessibilityLabel?: string;
   loading?: boolean;
   testID: string;
@@ -18,7 +20,7 @@ export function TaskCompleteButton({
       variant="primary"
       fullWidth
       onPress={onPress}
-      label={loading ? undefined : "Mark complete"}
+      label={loading ? undefined : label}
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ busy: loading, disabled: loading }}
       loading={loading}

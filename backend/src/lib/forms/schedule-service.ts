@@ -3,11 +3,14 @@ import { canManageWorkspaceSettings } from "../workspace-role-policy";
 import { getWorkspaceTimeZone } from "../workspace-timezone";
 import { occurrenceAssignedToViewer } from "../walks/assign-filter";
 import { localDateParts, startOfZonedDay, zonedLocalToUtc } from "../zoned-time";
-import type { FormDefinition, FormOccurrence, FormOccurrenceStatus, FormSchedule, FormScheduleInput, FormScheduleSummary } from "./contracts";
+import type {
+  FormDefinition, FormOccurrence, FormOccurrenceStatus, FormSchedule, FormScheduleInput, FormScheduleStatus,
+} from "./contracts";
 import { planSlots, scheduleProblem, slotStatus, type PlanSchedule } from "./schedule-plan";
 import { FormsError } from "./validation";
 
 const OPEN = ["UPCOMING", "AVAILABLE"] as const;
+const MAX_REMINDER_MS = 7 * 24 * 3_600_000;
 const scheduleInclude = { windows: { orderBy: { sortOrder: "asc" as const } } };
 type ScheduleRow = Prisma.FormScheduleGetPayload<{ include: typeof scheduleInclude }>;
 
@@ -18,9 +21,34 @@ const dateKey = (date: Date, timezone: string) => {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 };
 
-function scheduleDto(row: ScheduleRow): FormSchedule {
+const ROLE_LABELS: Record<string, string> = { owner: "Owners", team_leader: "Team leaders", member: "Members" };
+
+/** "Team leaders", "Alex Kim", "Alex Kim, Sam Lee" or "Alex Kim +2". Null when it is open to every eligible member. */
+function assignedLabel(
+  schedule: { assignScope: string; assignRole: string | null; assignUserIds: unknown },
+  names: Map<string, string | null>,
+): string | null {
+  if (schedule.assignScope === "ROLE") return schedule.assignRole ? ROLE_LABELS[schedule.assignRole] ?? schedule.assignRole : null;
+  if (schedule.assignScope !== "USER") return null;
+  const people = idList(schedule.assignUserIds).map((id) => names.get(id) || "Member");
+  if (!people.length) return null;
+  return people.length <= 2 ? people.join(", ") : `${people[0]} +${people.length - 1}`;
+}
+
+function scheduleStatus(row: ScheduleRow, now: Date): FormScheduleStatus {
+  if (row.cancelledAt) return "CANCELLED";
+  if (!row.isActive) return "PAUSED";
+  if (row.effectiveTo && row.effectiveTo < now) return "COMPLETED";
+  return row.effectiveFrom > now ? "UPCOMING" : "ACTIVE";
+}
+
+type ScheduleExtras = { formTitle: string; names: Map<string, string | null>; now: Date; nextDueAt: Date | null; recent: FormSchedule["recent"] };
+
+function scheduleDto(row: ScheduleRow, extras: ScheduleExtras): FormSchedule {
   return {
+    id: row.id,
     formId: row.formId,
+    name: row.name?.trim() || extras.formTitle,
     timezone: row.timezone,
     recurrence: row.recurrence as FormSchedule["recurrence"],
     daysOfWeek: Array.isArray(row.daysOfWeek) ? (row.daysOfWeek as number[]) : [],
@@ -33,7 +61,12 @@ function scheduleDto(row: ScheduleRow): FormSchedule {
     assignRole: row.assignRole,
     assignUserIds: idList(row.assignUserIds),
     completionMode: row.completionMode as FormSchedule["completionMode"],
+    reminderMinutes: row.reminderMinutes,
     isActive: row.isActive,
+    status: scheduleStatus(row, extras.now),
+    assignedTo: assignedLabel(row, extras.names),
+    nextDueAt: extras.nextDueAt?.toISOString() ?? null,
+    recent: extras.recent,
   };
 }
 
@@ -90,7 +123,9 @@ export async function claimOccurrence(tx: Prisma.TransactionClient, input: Claim
   };
 }
 
-export function createFormScheduleService(prisma: PrismaClient) {
+type Notify = (userIds: string[], title: string, body: string, data: Record<string, unknown>, teamId: string) => Promise<unknown>;
+
+export function createFormScheduleService(prisma: PrismaClient, deps: { notify?: Notify } = {}) {
   async function enabledTeamIds(teamIds?: string[]) {
     const rows = await prisma.formSettings.findMany({
       where: { enabled: true, ...(teamIds ? { teamId: { in: teamIds } } : {}) }, select: { teamId: true },
@@ -113,7 +148,7 @@ export function createFormScheduleService(prisma: PrismaClient) {
       where: { id: scheduleId }, include: { ...scheduleInclude, form: { select: { archivedAt: true, versions: { take: 1, select: { id: true } } } } },
     });
     if (!schedule) return { created: 0 };
-    const live = schedule.isActive && schedule.recurrence !== "ON_DEMAND" && !schedule.form.archivedAt && schedule.form.versions.length > 0
+    const live = schedule.isActive && !schedule.cancelledAt && schedule.recurrence !== "ON_DEMAND" && !schedule.form.archivedAt && schedule.form.versions.length > 0
       && (await enabledTeamIds([schedule.teamId])).length > 0;
     const slots = live ? planSlots(planOf(schedule), now, daysAhead, schedule.updatedAt) : [];
     const people = live && slots.length ? (schedule.completionMode === "INDIVIDUAL" ? await assignees(schedule) : [""]) : [];
@@ -152,27 +187,72 @@ export function createFormScheduleService(prisma: PrismaClient) {
   const lastEnsure = new Map<string, number>();
 
   return {
-    async getSchedule(teamId: string, formId: string): Promise<FormSchedule | null> {
-      const row = await prisma.formSchedule.findUnique({ where: { teamId_formId: { teamId, formId } }, include: scheduleInclude });
-      return row ? scheduleDto(row) : null;
-    },
-
-    /** Compact "how does each form run" map for the library. Absent = on demand. */
-    async summaries(teamId: string): Promise<Record<string, FormScheduleSummary>> {
-      const rows = await prisma.formSchedule.findMany({
-        where: { teamId, isActive: true, recurrence: { not: "ON_DEMAND" } }, include: scheduleInclude,
+    /** Every schedule of one form (running, upcoming, paused, finished and cancelled), newest activity first. */
+    async forForm(teamId: string, formId: string, now = new Date()): Promise<FormSchedule[]> {
+      const form = await prisma.workspaceForm.findUnique({
+        where: { teamId_id: { teamId, id: formId } },
+        select: { id: true, versions: { orderBy: { version: "desc" }, take: 1, select: { definition: true } } },
       });
-      return Object.fromEntries(rows.map((row) => {
-        const { timezone, recurrence, daysOfWeek, dayOfMonth, startDate, endDate, windows } = scheduleDto(row);
-        return [row.formId, { timezone, recurrence, daysOfWeek, dayOfMonth, startDate, endDate, windows }];
-      }));
+      if (!form) throw new FormsError(404, "NOT_FOUND", "Form not found");
+      await this.refreshStatuses(teamId, now);
+      const rows = await prisma.formSchedule.findMany({
+        where: { teamId, formId, recurrence: { not: "ON_DEMAND" } }, include: scheduleInclude, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      });
+      if (!rows.length) return [];
+      const formTitle = (form.versions[0]?.definition as FormDefinition | undefined)?.title?.trim() || "Untitled form";
+      const userIds = [...new Set(rows.flatMap((row) => idList(row.assignUserIds)))];
+      const [users, recent] = await Promise.all([
+        userIds.length ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }) : [],
+        prisma.formOccurrence.findMany({
+          where: { scheduleId: { in: rows.map((row) => row.id) }, status: { not: "CANCELLED" }, windowStart: { gte: new Date(now.getTime() - 30 * 86_400_000), lte: now } },
+          select: { scheduleId: true, status: true, dueAt: true },
+        }),
+      ]);
+      const names = new Map(users.map((user) => [user.id, user.name]));
+      return rows.map((row) => {
+        const mine = recent.filter((occurrence) => occurrence.scheduleId === row.id);
+        const completed = mine.filter((o) => o.status === "COMPLETED" || o.status === "COMPLETED_LATE").length;
+        const missed = mine.filter((o) => o.status === "MISSED").length;
+        const overdue = mine.filter((o) => o.status === "AVAILABLE" && o.dueAt < now).length;
+        const due = completed + missed + overdue;
+        const live = scheduleStatus(row, now) === "ACTIVE" || scheduleStatus(row, now) === "UPCOMING";
+        const next = live ? planSlots(planOf(row), now, 62).filter((slot) => slot.dueAt > now).sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime())[0] : undefined;
+        return scheduleDto(row, {
+          formTitle, names, now, nextDueAt: next?.dueAt ?? null,
+          recent: { completed, missed, overdue, completionPct: due ? Math.round((completed / due) * 100) : null },
+        });
+      });
     },
 
-    async saveSchedule(teamId: string, formId: string, input: FormScheduleInput): Promise<FormSchedule> {
+    /** Running and upcoming schedules per form, for the library. Forms without any are absent. */
+    async counts(teamId: string, now = new Date()): Promise<Record<string, number>> {
+      const rows = await prisma.formSchedule.findMany({
+        where: { teamId, isActive: true, cancelledAt: null, recurrence: { not: "ON_DEMAND" }, OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }] },
+        select: { formId: true },
+      });
+      const counts: Record<string, number> = {};
+      for (const { formId } of rows) counts[formId] = (counts[formId] ?? 0) + 1;
+      return counts;
+    },
+
+    async create(teamId: string, formId: string, input: FormScheduleInput): Promise<FormSchedule> {
+      return this.write(teamId, formId, undefined, input);
+    },
+
+    async update(teamId: string, formId: string, scheduleId: string, input: FormScheduleInput): Promise<FormSchedule> {
+      return this.write(teamId, formId, scheduleId, input);
+    },
+
+    async write(teamId: string, formId: string, scheduleId: string | undefined, input: FormScheduleInput): Promise<FormSchedule> {
       const problem = scheduleProblem(input);
       if (problem) throw new FormsError(400, "VALIDATION_ERROR", problem);
       const form = await prisma.workspaceForm.findUnique({ where: { teamId_id: { teamId, id: formId } }, select: { id: true } });
       if (!form) throw new FormsError(404, "NOT_FOUND", "Form not found");
+      if (scheduleId) {
+        const existing = await prisma.formSchedule.findFirst({ where: { id: scheduleId, teamId, formId, recurrence: { not: "ON_DEMAND" } }, select: { cancelledAt: true } });
+        if (!existing) throw new FormsError(404, "NOT_FOUND", "Schedule not found");
+        if (existing.cancelledAt) throw new FormsError(409, "SCHEDULE_CANCELLED", "This schedule was cancelled.");
+      }
       const timezone = input.timezone ?? await getWorkspaceTimeZone(prisma, teamId);
       const now = new Date();
       const zonedDay = (date: string, endOfDay: boolean) => {
@@ -183,36 +263,93 @@ export function createFormScheduleService(prisma: PrismaClient) {
       const effectiveTo = input.recurrence === "ONCE" ? zonedDay(input.startDate!, true)
         : input.endDate ? zonedDay(input.endDate, true) : null;
       const data = {
+        name: input.name?.trim() || null,
         timezone,
         recurrence: input.recurrence,
-        daysOfWeek: input.recurrence === "WEEKLY" ? [...new Set(input.daysOfWeek)].sort() : undefined,
+        daysOfWeek: input.recurrence === "WEEKLY" ? [...new Set(input.daysOfWeek ?? [])].sort() : undefined,
         dayOfMonth: input.recurrence === "MONTHLY" ? input.dayOfMonth ?? localDateParts(effectiveFrom, timezone).day : null,
         effectiveFrom,
         effectiveTo,
         assignScope: input.assignScope,
         assignRole: input.assignScope === "ROLE" ? input.assignRole?.trim() ?? null : null,
-        assignUserIds: input.assignScope === "USER" ? [...new Set(input.assignUserIds)] : undefined,
-        completionMode: input.completionMode,
+        assignUserIds: input.assignScope === "USER" ? [...new Set(input.assignUserIds ?? [])] : undefined,
+        // One shared item is the only thing that makes sense when nobody in particular is assigned.
+        completionMode: input.assignScope === "WORKSPACE" ? "SHARED" : input.completionMode,
+        reminderMinutes: input.reminderMinutes ?? null,
         isActive: input.isActive,
       };
-      const windows = input.recurrence === "ON_DEMAND" ? [] : input.windows;
       const saved = await prisma.$transaction(async (tx) => {
-        const row = await tx.formSchedule.upsert({
-          where: { teamId_formId: { teamId, formId } },
-          create: { teamId, formId, ...data },
-          update: { ...data, daysOfWeek: data.daysOfWeek ?? Prisma.DbNull, assignUserIds: data.assignUserIds ?? Prisma.DbNull },
-          select: { id: true },
-        });
+        const row = scheduleId
+          ? await tx.formSchedule.update({
+            where: { id: scheduleId },
+            data: { ...data, daysOfWeek: data.daysOfWeek ?? Prisma.DbNull, assignUserIds: data.assignUserIds ?? Prisma.DbNull },
+            select: { id: true },
+          })
+          : await tx.formSchedule.create({ data: { teamId, formId, ...data }, select: { id: true } });
         await tx.formScheduleWindow.deleteMany({ where: { scheduleId: row.id } });
-        if (windows.length) {
-          await tx.formScheduleWindow.createMany({
-            data: windows.map((window, sortOrder) => ({ scheduleId: row.id, ...window, sortOrder })),
-          });
+        if (input.windows.length) {
+          await tx.formScheduleWindow.createMany({ data: input.windows.map((window, sortOrder) => ({ scheduleId: row.id, ...window, sortOrder })) });
         }
-        return tx.formSchedule.findUniqueOrThrow({ where: { id: row.id }, include: scheduleInclude });
+        return row;
       });
       await materialize(saved.id, 14, now);
-      return scheduleDto(saved);
+      return this.one(teamId, formId, saved.id, now);
+    },
+
+    async one(teamId: string, formId: string, scheduleId: string, now = new Date()): Promise<FormSchedule> {
+      const found = (await this.forForm(teamId, formId, now)).find((schedule) => schedule.id === scheduleId);
+      if (!found) throw new FormsError(404, "NOT_FOUND", "Schedule not found");
+      return found;
+    },
+
+    /** Pause or resume one schedule. Other schedules of the same form are untouched. */
+    async setPaused(teamId: string, formId: string, scheduleId: string, paused: boolean): Promise<FormSchedule> {
+      const existing = await prisma.formSchedule.findFirst({ where: { id: scheduleId, teamId, formId, recurrence: { not: "ON_DEMAND" } }, select: { cancelledAt: true } });
+      if (!existing) throw new FormsError(404, "NOT_FOUND", "Schedule not found");
+      if (existing.cancelledAt) throw new FormsError(409, "SCHEDULE_CANCELLED", "This schedule was cancelled.");
+      await prisma.formSchedule.update({ where: { id: scheduleId }, data: { isActive: !paused } });
+      await materialize(scheduleId);
+      return this.one(teamId, formId, scheduleId);
+    },
+
+    /** Stops the schedule for good. Open items are cancelled; everything already completed or missed stays as history. */
+    async cancel(teamId: string, formId: string, scheduleId: string): Promise<FormSchedule> {
+      const existing = await prisma.formSchedule.findFirst({ where: { id: scheduleId, teamId, formId, recurrence: { not: "ON_DEMAND" } }, select: { id: true } });
+      if (!existing) throw new FormsError(404, "NOT_FOUND", "Schedule not found");
+      await prisma.$transaction([
+        prisma.formSchedule.update({ where: { id: scheduleId }, data: { isActive: false, cancelledAt: new Date() } }),
+        prisma.formOccurrence.updateMany({ where: { scheduleId, status: { in: [...OPEN] } }, data: { status: "CANCELLED" } }),
+      ]);
+      return this.one(teamId, formId, scheduleId);
+    },
+
+    /** Push a reminder once per occurrence, `reminderMinutes` before it is due. Safe to call on every job tick. */
+    async sendReminders(now = new Date()): Promise<number> {
+      if (!deps.notify) return 0;
+      const rows = await prisma.formOccurrence.findMany({
+        where: {
+          reminderSentAt: null, status: { in: [...OPEN] }, dueAt: { gt: now, lte: new Date(now.getTime() + MAX_REMINDER_MS) },
+          schedule: { isActive: true, cancelledAt: null, reminderMinutes: { not: null } }, form: { archivedAt: null },
+        },
+        include: { schedule: { include: scheduleInclude } },
+        orderBy: { dueAt: "asc" },
+        take: 500,
+      });
+      const due = rows.filter((row) => row.dueAt.getTime() - (row.schedule.reminderMinutes ?? 0) * 60_000 <= now.getTime());
+      let sent = 0;
+      for (const row of due) {
+        // Claim first so two instances (or a retry) never remind twice.
+        const claim = await prisma.formOccurrence.updateMany({ where: { id: row.id, reminderSentAt: null }, data: { reminderSentAt: now } });
+        if (!claim.count) continue;
+        const definition = (await prisma.formVersion.findFirst({ where: { teamId: row.teamId, formId: row.formId }, orderBy: { version: "desc" }, select: { definition: true } }))?.definition as FormDefinition | undefined;
+        const recipients = row.assigneeUserId ? [row.assigneeUserId] : await assignees(row.schedule);
+        if (!recipients.length) continue;
+        const dueLabel = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: row.schedule.timezone }).format(row.dueAt);
+        await deps.notify(recipients, definition?.title?.trim() || row.schedule.name || "Form due soon", `Due at ${dueLabel}`, {
+          type: "form_reminder", teamId: row.teamId, formId: row.formId, occurrenceId: row.id,
+        }, row.teamId).then(() => { sent += 1; }, (error) => console.error("[forms] reminder failed", error instanceof Error ? error.name : error));
+      }
+      return sent;
     },
 
     materialize,
@@ -222,7 +359,7 @@ export function createFormScheduleService(prisma: PrismaClient) {
       const teams = await enabledTeamIds(teamId ? [teamId] : undefined);
       if (!teams.length) return { schedules: 0, created: 0 };
       const schedules = await prisma.formSchedule.findMany({
-        where: { teamId: { in: teams }, isActive: true, recurrence: { not: "ON_DEMAND" }, form: { archivedAt: null, versions: { some: {} } } },
+        where: { teamId: { in: teams }, isActive: true, cancelledAt: null, recurrence: { not: "ON_DEMAND" }, form: { archivedAt: null, versions: { some: {} } } },
         select: { id: true },
       });
       let created = 0;
@@ -283,7 +420,7 @@ export function createFormScheduleService(prisma: PrismaClient) {
           form: { archivedAt: null, versions: { some: {} } },
           ...(manager ? {} : { OR: [{ assigneeUserId: viewer.userId }, { assigneeUserId: "" }] }),
         },
-        include: { schedule: { select: { assignScope: true, assignRole: true, assignUserIds: true, completionMode: true } } },
+        include: { schedule: { select: { name: true, assignScope: true, assignRole: true, assignUserIds: true, completionMode: true } } },
         orderBy: [{ windowStart: "asc" }, { id: "asc" }],
         take: 500,
       });
@@ -292,6 +429,7 @@ export function createFormScheduleService(prisma: PrismaClient) {
       if (!visible.length) return [];
       const formIds = [...new Set(visible.map((row) => row.formId))];
       const completerIds = [...new Set(visible.flatMap((row) => row.completedByUserId ?? []))];
+      const personIds = [...new Set([...completerIds, ...visible.flatMap((row) => [...idList(row.schedule.assignUserIds), ...(row.assigneeUserId ? [row.assigneeUserId] : [])])])];
       const [forms, responses, users] = await Promise.all([
         prisma.workspaceForm.findMany({
           where: { teamId, id: { in: formIds } },
@@ -300,8 +438,8 @@ export function createFormScheduleService(prisma: PrismaClient) {
         prisma.formResponse.findMany({
           where: { teamId, occurrenceId: { in: visible.map((row) => row.id) } }, select: { id: true, occurrenceId: true },
         }),
-        completerIds.length
-          ? prisma.user.findMany({ where: { id: { in: completerIds } }, select: { id: true, name: true } })
+        personIds.length
+          ? prisma.user.findMany({ where: { id: { in: personIds } }, select: { id: true, name: true } })
           : Promise.resolve([] as { id: string; name: string | null }[]),
       ]);
       const formById = new Map(forms.map((form) => [form.id, form]));
@@ -311,10 +449,15 @@ export function createFormScheduleService(prisma: PrismaClient) {
         const form = formById.get(row.formId);
         const definition = form?.versions[0]?.definition as FormDefinition | undefined;
         if (!form || !definition) return [];
+        const scheduleName = row.schedule.name?.trim() || null;
         return [{
           id: row.id,
           formId: row.formId,
+          scheduleId: row.scheduleId,
           title: definition.title,
+          scheduleName: scheduleName && scheduleName !== definition.title.trim() ? scheduleName : null,
+          kind: definition.sections.some((section) => section.fields.some((field) => field.type === "completion")) ? "checklist" as const : "form" as const,
+          assignedTo: row.assigneeUserId ? nameById.get(row.assigneeUserId) ?? "Member" : assignedLabel(row.schedule, nameById),
           windowStart: row.windowStart.toISOString(),
           dueAt: row.dueAt.toISOString(),
           graceEndsAt: row.graceEndsAt.toISOString(),

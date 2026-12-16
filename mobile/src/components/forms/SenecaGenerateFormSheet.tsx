@@ -79,7 +79,7 @@ export function SenecaGenerateFormSheet({ visible, teamId, saving = false, error
             <Image source={require("@/assets/alenio-icon.png")} style={styles.logo} />
             <View style={styles.headerCopy}>
               <Text style={styles.title}>{phase === "review" ? "Review your checklist" : "Build with Seneca"}</Text>
-              <Text style={styles.subtitle} numberOfLines={1}>Forms & Checklists</Text>
+              <Text style={styles.subtitle} numberOfLines={1}>Forms</Text>
             </View>
             <Pressable onPress={onClose} disabled={saving} hitSlop={10} style={styles.close} accessibilityLabel="Close">
               <X size={16} color={theme.secondary} />

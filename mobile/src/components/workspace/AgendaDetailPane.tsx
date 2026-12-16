@@ -15,6 +15,7 @@ type Props = {
   isOwnerOrLeader?: boolean;
   teamId?: string | null;
   currentUserId?: string | null;
+  canWrite?: boolean;
   canWriteTaskNotes?: boolean;
   canModerateTaskNotes?: boolean;
   onClose: () => void;
@@ -23,6 +24,7 @@ type Props = {
   onDeleteEvent?: () => void;
   deletingEvent?: boolean;
   onEditTask?: () => void;
+  onOpenTaskDetails?: () => void;
   onCompleteTask?: () => void;
 };
 
@@ -34,6 +36,7 @@ export function AgendaDetailPane({
   isOwnerOrLeader = false,
   teamId = null,
   currentUserId = null,
+  canWrite = false,
   canWriteTaskNotes = false,
   canModerateTaskNotes = false,
   onClose,
@@ -42,6 +45,7 @@ export function AgendaDetailPane({
   onDeleteEvent,
   deletingEvent = false,
   onEditTask,
+  onOpenTaskDetails,
   onCompleteTask,
 }: Props) {
   if (event) {
@@ -70,10 +74,12 @@ export function AgendaDetailPane({
         teamId={teamId}
         currentUserId={currentUserId}
         isOwnerOrLeader={isOwnerOrLeader}
+        canWrite={canWrite}
         canWriteNotes={canWriteTaskNotes}
         canModerateNotes={canModerateTaskNotes}
         onClose={onClose}
         onEdit={onEditTask}
+        onOpenDetails={onOpenTaskDetails}
         onComplete={onCompleteTask}
       />
     );

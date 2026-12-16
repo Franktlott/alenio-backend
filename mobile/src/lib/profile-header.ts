@@ -11,7 +11,9 @@ import { uploadFile } from "@/lib/upload";
 import {
   clampHeaderCrop,
   HEADER_CROP_MAX_WIDTH,
+  resolveHeaderFocus,
   type HeaderCropRect,
+  type HeaderFocusPoint,
 } from "@/lib/profile-header-frame";
 
 export type HeaderPhotoPick = {
@@ -127,11 +129,17 @@ export async function cropHeaderPhoto(
 
 export async function saveProfileHeaderFile(
   file: Pick<HeaderPhotoPick, "uri" | "filename" | "mimeType">,
+  focus?: HeaderFocusPoint | null,
 ): Promise<string> {
   const uploaded = await uploadFile(file.uri, file.filename, file.mimeType, {
     purpose: "profile_header",
   });
-  await api.patch("/api/profile", { profileHeaderImage: uploaded.url });
+  const point = resolveHeaderFocus(focus?.x, focus?.y);
+  await api.patch("/api/profile", {
+    profileHeaderImage: uploaded.url,
+    profileHeaderFocusX: point.x,
+    profileHeaderFocusY: point.y,
+  });
   return uploaded.url;
 }
 
@@ -147,5 +155,9 @@ function readImageSize(uri: string): Promise<{ width: number; height: number }> 
 
 /** Restore the branded Alenio default header. */
 export async function clearProfileHeaderImage(): Promise<void> {
-  await api.patch("/api/profile", { profileHeaderImage: null });
+  await api.patch("/api/profile", {
+    profileHeaderImage: null,
+    profileHeaderFocusX: null,
+    profileHeaderFocusY: null,
+  });
 }

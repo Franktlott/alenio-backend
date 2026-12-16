@@ -85,7 +85,6 @@ describe("form schedule planning", () => {
     const window = { startMinutes: 480, dueMinutes: 600, graceMinutes: 0 };
     const input = { recurrence: "DAILY" as const, windows: [window], assignScope: "WORKSPACE" as const, completionMode: "SHARED" as const, isActive: true };
     expect(scheduleProblem(input)).toBeUndefined();
-    expect(scheduleProblem({ ...input, recurrence: "ON_DEMAND", windows: [] })).toBeUndefined();
     expect(scheduleProblem({ ...input, windows: [] })).toMatch(/time window/);
     expect(scheduleProblem({ ...input, recurrence: "WEEKLY" })).toMatch(/day of the week/);
     expect(scheduleProblem({ ...input, recurrence: "ONCE" })).toMatch(/date/);

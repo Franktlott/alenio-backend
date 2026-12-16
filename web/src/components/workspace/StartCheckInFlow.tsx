@@ -4,7 +4,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleAlert,
-  ClipboardCheck,
   ClipboardList,
   FileAudio,
   Loader2,
@@ -18,6 +17,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { CheckInIcon } from "../icons/CheckInIcon";
 import {
   cancelCheckInRecording,
   createCheckIn,
@@ -565,7 +565,7 @@ export function StartCheckInFlow({
       <aside className="dcat-drawer wm-drawer ci-drawer" role="dialog" aria-modal="true" aria-label="Start a check-in" data-testid="wm-check-in-drawer">
         <header className="dcat-head">
           <span className="dcat-head-icon">
-            <ClipboardCheck size={18} strokeWidth={2.2} />
+            <CheckInIcon size={18} strokeWidth={2.2} />
           </span>
           <div className="dcat-head-copy">
             <h2>{header.title}</h2>

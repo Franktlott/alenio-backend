@@ -33,8 +33,11 @@ import {
 import type { PersonalFeedItem, PersonalFeedResponse } from "@/lib/types";
 import { UserAvatar } from "@/components/UserAvatar";
 import { PostMediaAttachment } from "@/components/PostMediaAttachment";
-import { PersonalFeedShell } from "@/components/people/PersonalFeedShell";
+import { PersonalFeedComposeBar } from "@/components/people/PersonalFeedComposeBar";
+import { NetworkWelcomeCard } from "@/components/people/NetworkWelcomeCard";
+import { GrowYourNetworkRail } from "@/components/people/GrowYourNetworkRail";
 import { ActivityReactionRow } from "@/components/activity/ActivityReactionRow";
+import { Button } from "@/components/ui";
 import { FeedEngagementRow } from "@/components/workspace/FeedEngagementRow";
 import { ReactionListSheet } from "@/components/workspace/ReactionListSheet";
 import { WS } from "@/components/workspace/workspace-ui";
@@ -57,6 +60,14 @@ function isNetworkItem(item: PersonalFeedItem): boolean {
 
 function isAlenioItem(item: PersonalFeedItem): boolean {
   return item.type === "alenio_post" || item.source === "alenio";
+}
+
+function isNetworkWelcome(item: PersonalFeedItem): boolean {
+  return (
+    item.type === "network_welcome" ||
+    item.id === "featured:network_welcome" ||
+    item.metadata?.featuredKind === "network_welcome"
+  );
 }
 
 /** Event-style one-liners only — posts render body separately so it isn't doubled. */
@@ -88,6 +99,7 @@ function headlineFor(item: PersonalFeedItem): string | null {
 }
 
 function openFeedItem(item: PersonalFeedItem) {
+  if (isNetworkWelcome(item)) return;
   if (isAlenioItem(item)) {
     router.push({
       pathname: "/alenio-post-detail",
@@ -270,9 +282,15 @@ function FeedCard({
 
 export function PersonalFeedList({
   onFindPeople,
+  onReviewRequests,
+  hasConnections,
+  onRefreshConnections,
   embedded = false,
 }: {
   onFindPeople?: () => void;
+  onReviewRequests?: () => void;
+  hasConnections?: boolean;
+  onRefreshConnections?: () => Promise<unknown>;
   /** Network tab: card-style compose, still centered as a reading column. */
   embedded?: boolean;
 }) {
@@ -370,7 +388,7 @@ export function PersonalFeedList({
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await feed.refetch();
+      await Promise.all([feed.refetch(), onRefreshConnections?.()]);
     } finally {
       setRefreshing(false);
     }
@@ -397,9 +415,68 @@ export function PersonalFeedList({
 
   if (items.length === 0) {
     return (
-      <View style={[styles.shellWrap, columnPad]}>
-        <PersonalFeedShell onFindPeople={onFindPeople} />
-      </View>
+      <ScrollView
+        style={styles.list}
+        contentContainerStyle={[
+          styles.listScroll,
+          { paddingBottom: bottomClearance },
+        ]}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+      >
+        <View style={[styles.shellWrap, columnPad]}>
+          <PersonalFeedComposeBar
+            currentUserName={currentUserName}
+            currentUserImage={session?.user?.image ?? null}
+            embedded
+            testID="personal-feed-compose-empty"
+          />
+          <View style={styles.compactEmpty} testID="personal-feed-empty">
+            <Text style={styles.emptyTitle}>
+              {onReviewRequests
+                ? "Your network is growing."
+                : hasConnections
+                  ? "Start the conversation."
+                  : "Your network starts here."}
+            </Text>
+            <Text style={styles.emptyBody}>
+              {onReviewRequests
+                ? "Review connection requests, or find more people to follow."
+                : hasConnections
+                  ? "Share a shift win or shout-out with your network."
+                  : "Find coworkers to follow and your feed will fill in."}
+            </Text>
+            <Button
+              variant="primary"
+              size="md"
+              fullWidth
+              label={
+                onReviewRequests
+                  ? "Review requests"
+                  : hasConnections
+                    ? "Create a post"
+                    : "Find people"
+              }
+              onPress={() => {
+                if (onReviewRequests) {
+                  onReviewRequests();
+                  return;
+                }
+                if (hasConnections) {
+                  router.push({
+                    pathname: "/create-post",
+                    params: { scope: "network" },
+                  });
+                  return;
+                }
+                onFindPeople?.();
+              }}
+              testID="personal-feed-empty-action"
+            />
+          </View>
+        </View>
+      </ScrollView>
     );
   }
 
@@ -438,30 +515,12 @@ export function PersonalFeedList({
             },
           ]}
         >
-          <Pressable
-            onPress={() => router.push("/create-post")}
-            style={[styles.compose, embedded ? styles.composeCard : null]}
-            accessibilityRole="button"
+          <PersonalFeedComposeBar
+            currentUserName={currentUserName}
+            currentUserImage={session?.user?.image ?? null}
+            embedded={embedded}
             testID="personal-feed-compose"
-          >
-            <UserAvatar
-              user={{
-                name: currentUserName,
-                image: session?.user?.image ?? null,
-              }}
-              size={embedded ? 36 : 28}
-              radius={embedded ? 18 : 14}
-              backgroundColor="#F1F5F9"
-              textColor="#334155"
-              fontSize={embedded ? 13 : 11}
-              workplaceConnected={false}
-            />
-            <Text style={styles.composeText}>
-              {embedded
-                ? "Share an update, idea, or win..."
-                : "Share an update…"}
-            </Text>
-          </Pressable>
+          />
         </View>
 
         <View
@@ -474,28 +533,54 @@ export function PersonalFeedList({
             },
           ]}
         >
-          {items.map((item) => (
-            <FeedCard
-              key={item.id}
-              item={item}
-              currentUserId={currentUserId}
-              contentInsetLeft={
-                embedded ? 16 : WS.pageGutter + statusCluster.left
-              }
-              contentInsetRight={
-                embedded ? 16 : WS.pageGutter + statusCluster.right
-              }
-              pickerOpen={pickerId === item.id}
-              onTogglePicker={() =>
-                setPickerId((current) => (current === item.id ? null : item.id))
-              }
-              onPressReactions={() => {
-                setPickerId(null);
-                setReactionsItemId(item.id);
-              }}
-              onReact={(emoji) => reactionMutation.mutate({ item, emoji })}
-            />
-          ))}
+          {items.map((item) => {
+            const insetLeft =
+              embedded ? 16 : WS.pageGutter + statusCluster.left;
+            const insetRight =
+              embedded ? 16 : WS.pageGutter + statusCluster.right;
+            if (isNetworkWelcome(item)) {
+              return (
+                <View key={item.id}>
+                  <NetworkWelcomeCard
+                    item={item}
+                    currentUserId={currentUserId}
+                    currentUserName={currentUserName}
+                    contentInsetLeft={insetLeft}
+                    contentInsetRight={insetRight}
+                    onDismissed={() => {
+                      void queryClient.invalidateQueries({
+                        queryKey: PERSONAL_FEED_KEY,
+                      });
+                    }}
+                  />
+                  <GrowYourNetworkRail
+                    contentInsetLeft={insetLeft}
+                    contentInsetRight={insetRight}
+                  />
+                </View>
+              );
+            }
+            return (
+              <FeedCard
+                key={item.id}
+                item={item}
+                currentUserId={currentUserId}
+                contentInsetLeft={insetLeft}
+                contentInsetRight={insetRight}
+                pickerOpen={pickerId === item.id}
+                onTogglePicker={() =>
+                  setPickerId((current) =>
+                    current === item.id ? null : item.id,
+                  )
+                }
+                onPressReactions={() => {
+                  setPickerId(null);
+                  setReactionsItemId(item.id);
+                }}
+                onReact={(emoji) => reactionMutation.mutate({ item, emoji })}
+              />
+            );
+          })}
 
           {feed.isFetchingNextPage ? (
             <ActivityIndicator
@@ -534,6 +619,20 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.textPrimary,
   },
+  emptyBody: {
+    marginTop: 6,
+    marginBottom: 14,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "500",
+    color: colors.textSecondary,
+    textAlign: "center",
+  },
+  compactEmpty: {
+    marginTop: 18,
+    paddingHorizontal: 8,
+    alignItems: "center",
+  },
   retry: {
     paddingHorizontal: 16,
     paddingVertical: 10,
@@ -565,33 +664,6 @@ const styles = StyleSheet.create({
   stream: {
     width: "100%",
     backgroundColor: "transparent",
-  },
-  compose: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E4E7EC",
-    backgroundColor: "#F8F9FB",
-  },
-  composeCard: {
-    borderRadius: 18,
-    borderColor: "rgba(15, 23, 42, 0.06)",
-    backgroundColor: "#FFFFFF",
-    paddingVertical: 14,
-    shadowColor: "#0F172A",
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
-  },
-  composeText: {
-    flex: 1,
-    fontSize: 14,
-    color: "#8A96A8",
   },
   item: {
     backgroundColor: "#FFFFFF",

@@ -7,8 +7,10 @@ import {
   headerBannerHeight,
   headerBannerIsCompressed,
   headerCropRect,
+  headerObjectPosition,
   imageMatchesHeaderFrame,
   profileHeaderFrameAspect,
+  resolveHeaderFocus,
   HEADER_ASPECT,
   HEADER_BANNER_MAX,
   HEADER_BANNER_MIN,
@@ -94,7 +96,14 @@ describe("profile header framing", () => {
   });
 
   test("documents that headers can differ across screen sizes", () => {
-    expect(HEADER_SIZE_NOTE.toLowerCase()).toContain("smaller screen");
-    expect(HEADER_SIZE_NOTE.toLowerCase()).toContain("larger screen");
+    expect(HEADER_SIZE_NOTE.toLowerCase()).toContain("pin");
+    expect(HEADER_SIZE_NOTE.toLowerCase()).toContain("phone");
+    expect(HEADER_SIZE_NOTE.toLowerCase()).toContain("web");
+  });
+
+  test("resolves a saved hotspot for object-position", () => {
+    expect(resolveHeaderFocus(null, undefined)).toEqual({ x: 0.5, y: 0.5 });
+    expect(resolveHeaderFocus(0.2, 0.8)).toEqual({ x: 0.2, y: 0.8 });
+    expect(headerObjectPosition({ x: 0.25, y: 0.75 })).toBe("25% 75%");
   });
 });

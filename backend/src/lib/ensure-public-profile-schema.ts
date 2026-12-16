@@ -14,4 +14,9 @@ export async function ensurePublicProfileSchema(prisma: PrismaClient): Promise<v
       `ALTER TABLE public."User" ADD COLUMN IF NOT EXISTS "${column}" TEXT`,
     );
   }
+  for (const column of ["profileHeaderFocusX", "profileHeaderFocusY"]) {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE public."User" ADD COLUMN IF NOT EXISTS "${column}" DOUBLE PRECISION`,
+    );
+  }
 }

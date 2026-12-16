@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   countMutualConnections,
   mutualConnectionIds,
+  normalizeProfileHeaderFocus,
   normalizeProfileHeaderImage,
+  resolveProfileHeaderFocus,
   validatePublicProfileUpdate,
 } from "./public-profile";
 
@@ -114,6 +116,34 @@ describe("normalizeProfileHeaderImage", () => {
   test("rejects a header that is not an uploaded photo", () => {
     expect(normalizeProfileHeaderImage("http://cdn.example.com/a.jpg").ok).toBe(false);
     expect(normalizeProfileHeaderImage(4).ok).toBe(false);
+  });
+});
+
+describe("normalizeProfileHeaderFocus", () => {
+  test("clamps a hotspot into 0–1", () => {
+    expect(normalizeProfileHeaderFocus(0.2, 0.8)).toEqual({
+      ok: true,
+      x: 0.2,
+      y: 0.8,
+    });
+    expect(normalizeProfileHeaderFocus(-1, 2)).toEqual({
+      ok: true,
+      x: 0,
+      y: 1,
+    });
+  });
+
+  test("clears both coordinates together", () => {
+    expect(normalizeProfileHeaderFocus(null, null)).toEqual({
+      ok: true,
+      x: null,
+      y: null,
+    });
+  });
+
+  test("defaults missing focus to center", () => {
+    expect(resolveProfileHeaderFocus(null, undefined)).toEqual({ x: 0.5, y: 0.5 });
+    expect(resolveProfileHeaderFocus(0.1, 0.9)).toEqual({ x: 0.1, y: 0.9 });
   });
 });
 

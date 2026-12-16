@@ -40,6 +40,8 @@ type Props = {
   layout?: "centered" | "leading";
   /** Show the shared notifications bell (default true). */
   showNotifications?: boolean;
+  /** Show the profile avatar (default true). Turn off for focused session headers. */
+  showProfile?: boolean;
   notificationsTestID?: string;
   notificationsSize?: "default" | "large";
   /**
@@ -100,6 +102,7 @@ export function AppTabHeader({
   rightAction,
   testID,
   showNotifications = true,
+  showProfile = true,
   notificationsTestID,
   notificationsSize = "large",
   title,
@@ -114,7 +117,12 @@ export function AppTabHeader({
   const [switchOpen, setSwitchOpen] = useState(false);
   const [meetingNow, setMeetingNow] = useState(Date.now());
   const cluster = useStatusClusterInset();
-  const { iconRailEdge, sceneInsetLeft, sceneInsetRight } = useAdaptiveLayout();
+  const {
+    iconRailEdge,
+    showRail,
+    sceneInsetLeft,
+    sceneInsetRight,
+  } = useAdaptiveLayout();
   const activeTeamId = useTeamStore((state) => state.activeTeamId);
   const { access } = useWorkspaceAccess(activeTeamId);
   const readOnlyWorkspace = Boolean(activeTeamId && !access.canWrite);
@@ -161,9 +169,9 @@ export function AppTabHeader({
         : startMs + 60 * 60 * 1000;
       return startMs - meetingNow <= 15 * 60 * 1000 && meetingNow < endMs;
     });
-  // With no workspace the header names the account, not an absent workspace.
+  // Empty accounts still show Workspace so the tab reads as that product area.
   const workspaceLabel =
-    activeTeam?.name ?? (teams.length === 0 ? "Alenio" : "Workspace");
+    activeTeam?.name ?? "Workspace";
   const canSwitch = teams.length > 1;
   const canOpenTitleMenu = canOpenWorkspaceTitleMenu({
     enabled: workspaceTitleSelector,
@@ -265,12 +273,13 @@ export function AppTabHeader({
   ) : null;
 
   /**
-   * Header sits above the curved sheet on a full-bleed Duo scene, so it must
-   * clear the status column with the same inset the sheet uses (not the
-   * narrower rail width alone).
+   * Header sits above the curved sheet on a full-bleed rail scene, so it must
+   * clear the status column / labeled rail with the same inset the sheet uses.
    */
-  const railClearLeft = iconRailEdge != null ? sceneInsetLeft : 0;
-  const railClearRight = iconRailEdge != null ? sceneInsetRight : 0;
+  const railClearLeft =
+    iconRailEdge != null || showRail ? sceneInsetLeft : 0;
+  const railClearRight =
+    iconRailEdge != null || showRail ? sceneInsetRight : 0;
   const headerPad = {
     paddingTop:
       Math.max(MIN_HEADER_PAD_TOP, topInset - 4) +
@@ -424,19 +433,17 @@ export function AppTabHeader({
                 </LinearGradient>
               </Pressable>
             ) : null}
-            {rightAction || showNotifications ? (
+            {showNotifications ? (
               <HeaderActionPill tone={tone}>
                 {rightAction ?? null}
-                {showNotifications ? (
-                  <HeaderNotificationsButton
-                    testID={notificationsTestID}
-                    tone={tone}
-                    size={notificationsSize}
-                  />
-                ) : null}
+                <HeaderNotificationsButton
+                  testID={notificationsTestID}
+                  tone={tone}
+                  size={notificationsSize}
+                />
               </HeaderActionPill>
-            ) : null}
-            <HeaderProfileButton tone={tone} />
+            ) : rightAction ? rightAction : null}
+            {showProfile ? <HeaderProfileButton tone={tone} /> : null}
           </View>
         </View>
       </View>

@@ -19,9 +19,11 @@ import { appTabHeaderHeight } from "@/components/AppTabHeader";
 import { useAdaptiveLayout } from "@/lib/adaptive-layout";
 import { formatEventTimeRange } from "@/lib/format-event-time";
 import { useMeetingBannerStore } from "@/lib/state/meeting-banner-store";
+import { useIncomingVideoCallStore } from "@/lib/state/incoming-video-call-store";
 import { useTeamStore } from "@/lib/state/team-store";
 import { videoCallHref } from "@/lib/meeting-navigation";
 import {
+  canShowVideoJoin,
   isInVideoMeetingBannerWindow,
   rankMeetingsForBanner,
 } from "@/lib/video-meeting-join";
@@ -127,6 +129,9 @@ export default function MeetingBanner() {
   const { showRail, railEdge, railWidth, iconRailEdge, iconRailWidth } =
     useAdaptiveLayout();
   const activeTeamId = useTeamStore((state) => state.activeTeamId);
+  const incomingCheckInRoomId = useIncomingVideoCallStore((state) =>
+    state.invite?.callKind === "check_in" ? state.invite.roomId : undefined,
+  );
   const [now, setNow] = useState(Date.now());
   const [preferredMeetingId, setPreferredMeetingId] = useState<string | null>(
     null,
@@ -239,7 +244,9 @@ export default function MeetingBanner() {
   }
 
   const rankedMeetings = rankMeetingsForBanner(
-    Array.from(meetingsById.values()),
+    Array.from(meetingsById.values()).filter(
+      ({ event }) => event.id !== incomingCheckInRoomId,
+    ),
     now,
     dismissedMeetingIds,
   );
@@ -288,7 +295,12 @@ export default function MeetingBanner() {
   const startMs = new Date(event.startDate).getTime();
   const msUntilStart = startMs - now;
   const hasStarted = msUntilStart <= 0;
-  const showJoin = isLeader || msUntilStart <= 5 * 60 * 1000;
+  const showJoin = canShowVideoJoin(
+    event.startDate,
+    event.endDate,
+    now,
+    isLeader,
+  );
   const isUrgent = msUntilStart <= 5 * 60 * 1000;
 
   const overlapCount = rankedMeetings.length;

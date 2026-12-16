@@ -21,10 +21,12 @@ import {
   HEADER_SIZE_NOTE,
   headerCropRect,
   type HeaderCropRect,
+  type HeaderFocusPoint,
 } from "@/lib/profile-header-frame";
 import { MODAL_SUPPORTED_ORIENTATIONS } from "@/lib/modal-supported-orientations";
 
 const BRAND = "#4361EE";
+const PIN = 28;
 
 type HeaderPhoto = {
   uri: string;
@@ -32,12 +34,17 @@ type HeaderPhoto = {
   height: number;
 };
 
+export type HeaderCropResult = {
+  crop: HeaderCropRect;
+  focus: HeaderFocusPoint;
+};
+
 type Props = {
   photo: HeaderPhoto | null;
   frameAspect: number;
   busy?: boolean;
   onCancel: () => void;
-  onUse: (crop: HeaderCropRect) => void;
+  onUse: (result: HeaderCropResult) => void;
 };
 
 export function HeaderCropSheet({
@@ -81,7 +88,7 @@ function CropEditor({
   frameAspect: number;
   busy: boolean;
   onCancel: () => void;
-  onUse: (crop: HeaderCropRect) => void;
+  onUse: (result: HeaderCropResult) => void;
 }) {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
@@ -108,6 +115,10 @@ function CropEditor({
   const savedY = useSharedValue(initial.offsetY);
   const savedWidth = useSharedValue(initial.displayWidth);
   const savedHeight = useSharedValue(initial.displayHeight);
+  const focusX = useSharedValue(0.5);
+  const focusY = useSharedValue(0.5);
+  const savedFocusX = useSharedValue(0.5);
+  const savedFocusY = useSharedValue(0.5);
   const minWidth = initial.displayWidth;
 
   const pan = Gesture.Pan()
@@ -157,6 +168,22 @@ function CropEditor({
       displayHeight.value = nextHeight;
     });
 
+  const pinPan = Gesture.Pan()
+    .onStart(() => {
+      savedFocusX.value = focusX.value;
+      savedFocusY.value = focusY.value;
+    })
+    .onUpdate((event) => {
+      focusX.value = Math.min(
+        0.95,
+        Math.max(0.05, savedFocusX.value + event.translationX / frame.width),
+      );
+      focusY.value = Math.min(
+        0.95,
+        Math.max(0.05, savedFocusY.value + event.translationY / frame.height),
+      );
+    });
+
   const imageStyle = useAnimatedStyle(() => ({
     width: displayWidth.value,
     height: displayHeight.value,
@@ -166,9 +193,16 @@ function CropEditor({
     ],
   }));
 
+  const pinStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: focusX.value * frame.width - PIN / 2 },
+      { translateY: focusY.value * frame.height - PIN / 2 },
+    ],
+  }));
+
   const usePhoto = () => {
-    onUse(
-      headerCropRect({
+    onUse({
+      crop: headerCropRect({
         imageWidth: photo.width,
         imageHeight: photo.height,
         frameWidth: frame.width,
@@ -178,7 +212,8 @@ function CropEditor({
         displayWidth: displayWidth.value,
         displayHeight: displayHeight.value,
       }),
-    );
+      focus: { x: focusX.value, y: focusY.value },
+    });
   };
 
   return (
@@ -186,15 +221,13 @@ function CropEditor({
       <View style={[styles.top, { paddingTop: insets.top + 12 }]}>
         <Text style={styles.title}>Choose your header</Text>
         <Text style={styles.subtitle}>
-          Drag and pinch so the banner shows the part you want. Keep important
-          details near the center.
+          Drag and pinch to frame the banner, then drag the pin onto the spot
+          that should stay visible on every screen.
         </Text>
       </View>
       <View style={styles.stage}>
-        <GestureDetector gesture={Gesture.Simultaneous(pan, pinch)}>
-          <View
-            style={[styles.frame, { width: frame.width, height: frame.height }]}
-          >
+        <View style={[styles.frame, { width: frame.width, height: frame.height }]}>
+          <GestureDetector gesture={Gesture.Simultaneous(pan, pinch)}>
             <Animated.View style={[styles.photo, imageStyle]}>
               <Image
                 source={{ uri: photo.uri }}
@@ -202,8 +235,19 @@ function CropEditor({
                 contentFit="fill"
               />
             </Animated.View>
-          </View>
-        </GestureDetector>
+          </GestureDetector>
+          <GestureDetector gesture={pinPan}>
+            <Animated.View
+              style={[styles.pin, pinStyle]}
+              accessibilityRole="adjustable"
+              accessibilityLabel="Header focus point"
+              testID="header-crop-focus-pin"
+            >
+              <View style={styles.pinRing} />
+              <View style={styles.pinDot} />
+            </Animated.View>
+          </GestureDetector>
+        </View>
         <Text style={styles.sizeNote} testID="header-crop-size-note">
           {HEADER_SIZE_NOTE}
         </Text>
@@ -273,6 +317,29 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     top: 0,
+  },
+  pin: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    width: PIN,
+    height: PIN,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 2,
+  },
+  pinRing: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: PIN / 2,
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+    backgroundColor: "rgba(67,97,238,0.28)",
+  },
+  pinDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#FFFFFF",
   },
   sizeNote: {
     marginTop: 16,

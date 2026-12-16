@@ -43,10 +43,10 @@ export type CompletionProgress = {
  * done when checked, any other field when answered). When nothing is required, every Completion
  * Checkbox counts instead so an all-optional routine still shows progress.
  */
-export function completionProgress(definition: FormDefinition, answers: FormAnswers): CompletionProgress {
+export function completionProgress(definition: FormDefinition, answers: FormAnswers, includeOptional = false): CompletionProgress {
   const countable = allFields(definition).filter((field) => field.type !== "description" && field.type !== "formula");
   const required = countable.filter((field) => field.required);
-  const counted = required.length ? required : countable.filter((field) => field.type === "completion");
+  const counted = required.length ? required : includeOptional ? countable : countable.filter((field) => field.type === "completion");
   const isDone = (field: FormField) => {
     const value = answers[field.id];
     return field.type === "completion" ? value === true : value !== undefined && !(typeof value === "string" && !value.trim());

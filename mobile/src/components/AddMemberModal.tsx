@@ -21,6 +21,10 @@ import { isValidInviteEmail } from "@/lib/team-invite-errors";
 import type { WorkspaceInviteRole } from "@/lib/workspace-members";
 import { api } from "@/lib/api/api";
 import { UserAvatar } from "@/components/UserAvatar";
+import { Button } from "@/components/ui";
+import { workspaceColors } from "@/components/workspace/workspace-colors";
+
+const theme = workspaceColors.light;
 
 type InviteCandidate = {
   id: string;
@@ -172,29 +176,27 @@ export function AddMemberModal({
       testID="add-member-modal"
       footer={
         <>
-          <Pressable
+          <Button
+            variant="primary"
+            fullWidth
             onPress={pendingInvite ? confirmInvitation : requestConfirmation}
-            disabled={busy || (!pendingInvite && !canSubmit)}
-            style={[
-              alenioSheetStyles.primaryButton,
-              busy || (!pendingInvite && !canSubmit)
-                ? alenioSheetStyles.primaryButtonDisabled
-                : null,
-            ]}
+            disabled={!pendingInvite && !canSubmit}
+            loading={busy}
+            label={
+              pendingInvite
+                ? pendingInvite.kind === "existing"
+                  ? "Confirm and add"
+                  : "Confirm and send"
+                : "Continue"
+            }
+            style={{
+              height: 44,
+              backgroundColor: theme.accent,
+              shadowOpacity: 0,
+              elevation: 0,
+            }}
             testID="add-member-confirm"
-          >
-            {busy ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={alenioSheetStyles.primaryButtonText}>
-                {pendingInvite
-                  ? pendingInvite.kind === "existing"
-                    ? "Confirm and add"
-                    : "Confirm and send"
-                  : "Continue"}
-              </Text>
-            )}
-          </Pressable>
+          />
           <Pressable
             onPress={() => {
               if (pendingInvite) {
@@ -209,7 +211,7 @@ export function AddMemberModal({
             style={alenioSheetStyles.cancelButton}
             testID="add-member-cancel"
           >
-            <Text style={alenioSheetStyles.cancelButtonText}>
+            <Text style={[alenioSheetStyles.cancelButtonText, { color: theme.secondary }]}>
               {pendingInvite ? "Go back" : "Cancel"}
             </Text>
           </Pressable>
@@ -217,9 +219,9 @@ export function AddMemberModal({
       }
     >
       {pendingInvite ? (
-        <AlenioSheetCard compact>
+        <AlenioSheetCard compact style={{ backgroundColor: theme.soft }}>
           <View style={styles.confirmationHeader}>
-            <AlenioSheetIcon compact>
+            <AlenioSheetIcon compact color={theme.accent}>
               <UserPlus size={16} color="#FFFFFF" />
             </AlenioSheetIcon>
             <View style={styles.confirmationCopy}>
@@ -279,14 +281,14 @@ export function AddMemberModal({
         </AlenioSheetCard>
       ) : (
         <>
-          <AlenioSheetCard compact>
+          <AlenioSheetCard compact style={{ backgroundColor: theme.soft }}>
             <View
               style={[
                 alenioSheetStyles.optionRow,
                 alenioSheetStyles.optionRowCompact,
               ]}
             >
-              <AlenioSheetIcon compact>
+              <AlenioSheetIcon compact color={theme.accent}>
                 <Search size={16} color="#FFFFFF" />
               </AlenioSheetIcon>
               <View style={{ flex: 1 }}>
@@ -323,7 +325,7 @@ export function AddMemberModal({
               keyboardType="default"
               returnKeyType="send"
               onSubmitEditing={requestConfirmation}
-              style={[alenioSheetStyles.fieldInput, { minHeight: 48 }]}
+              style={[alenioSheetStyles.fieldInput, { minHeight: 48, borderColor: theme.border, color: theme.ink }]}
               testID="add-member-email"
             />
             {error || localError ? (
@@ -368,7 +370,7 @@ export function AddMemberModal({
             <View style={styles.resultsCard}>
               {searching ? (
                 <View style={styles.searchingRow}>
-                  <ActivityIndicator size="small" color="#4361EE" />
+                  <ActivityIndicator size="small" color={theme.accent} />
                   <Text style={styles.searchingText}>Searching Alenio…</Text>
                 </View>
               ) : candidates.length > 0 ? (
@@ -406,7 +408,7 @@ export function AddMemberModal({
                           </Text>
                         ) : null}
                       </View>
-                      <UserPlus size={16} color="#5368E8" strokeWidth={2.2} />
+                      <UserPlus size={16} color={theme.accent} strokeWidth={2.2} />
                     </TouchableOpacity>
                   </View>
                 ))
@@ -434,7 +436,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 17,
     fontWeight: "700",
-    color: "#172033",
+    color: theme.ink,
   },
   confirmationSubtitle: {
     marginTop: 2,
@@ -449,14 +451,14 @@ const styles = StyleSheet.create({
     marginTop: 13,
     padding: 11,
     borderRadius: 12,
-    backgroundColor: "#F7F8FC",
+    backgroundColor: theme.neutral,
   },
   confirmationEmail: {
     marginTop: 13,
     paddingHorizontal: 13,
     paddingVertical: 11,
     borderRadius: 12,
-    backgroundColor: "#F7F8FC",
+    backgroundColor: theme.neutral,
   },
   confirmationLabel: {
     marginBottom: 3,
@@ -470,7 +472,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 17,
     fontWeight: "700",
-    color: "#172033",
+    color: theme.ink,
   },
   fieldError: {
     flexDirection: "row",
@@ -490,7 +492,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     borderRadius: 13,
     borderWidth: 1,
-    borderColor: "#E7ECF3",
+    borderColor: theme.border,
     backgroundColor: "#FFFFFF",
   },
   candidateRow: {
@@ -509,7 +511,7 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 16,
     fontWeight: "700",
-    color: "#172033",
+    color: theme.ink,
   },
   candidateUsername: {
     marginTop: 2,
@@ -520,7 +522,7 @@ const styles = StyleSheet.create({
   resultDivider: {
     height: StyleSheet.hairlineWidth,
     marginLeft: 57,
-    backgroundColor: "#E8EDF3",
+    backgroundColor: theme.divider,
   },
   searchingRow: {
     minHeight: 54,
@@ -550,8 +552,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 13,
     borderWidth: 1,
-    borderColor: "#D8DEFF",
-    backgroundColor: "#F7F8FF",
+    borderColor: theme.border,
+    backgroundColor: theme.soft,
   },
   selectedCheck: {
     width: 26,
@@ -559,6 +561,6 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#4361EE",
+    backgroundColor: theme.accent,
   },
 });

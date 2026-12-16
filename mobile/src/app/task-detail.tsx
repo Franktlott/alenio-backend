@@ -54,6 +54,7 @@ import { taskAttachments } from "@/lib/task-attachments";
 import { AttachmentFilesSection } from "@/components/AttachmentFileCard";
 import { MediaViewer } from "@/components/MediaViewer";
 import { OneOnOneAssociateFeedbackForm } from "@/components/OneOnOneAssociateFeedbackForm";
+import { TaskRequiredFormPanel } from "@/components/TaskRequiredFormPanel";
 import type { OneOnOneAssociateFeedbackContext } from "@/lib/one-on-one-feedback-api";
 import { fetchOneOnOneAssociateFeedbackContext } from "@/lib/one-on-one-feedback-api";
 import {
@@ -494,6 +495,7 @@ export function TaskDetail({
     [task?.description],
   );
   const isFeedbackTask = isFeedbackTaskDescription(task?.description);
+  const isFormRequiredTask = Boolean(task?.requiredFormId);
   const isReminder = task ? isReminderTask(task) : false;
   const isLocation = task ? isLocationTask(task) : false;
   const attachmentFiles = useMemo(
@@ -540,7 +542,12 @@ export function TaskDetail({
   const canComplete =
     !isCompleted &&
     !isFeedbackTask &&
+    !isFormRequiredTask &&
     (isLocation || isSelfAssigned || canEdit || isCreator);
+  const canFillRequiredForm =
+    isFormRequiredTask
+    && !isCompleted
+    && (isLocation || isSelfAssigned || isCreator || canEdit);
   const isEditable = canEdit && isEditMode;
 
   const requestToggleSubtask = (subtask: Subtask) => {
@@ -752,6 +759,7 @@ export function TaskDetail({
   const handleMarkComplete = () => {
     if (!task) return;
     if (isFeedbackTaskDescription(task.description)) return;
+    if (task.requiredFormId) return;
     if (openSubtasks.length > 0) {
       setShowSubtaskBlock(true);
       return;
@@ -2055,6 +2063,34 @@ export function TaskDetail({
           <Text className="text-base text-slate-600 dark:text-slate-400 mb-4 leading-relaxed">
             {formatTaskDescriptionForDisplay(task.description)}
           </Text>
+        ) : null}
+
+        {task?.requiredFormId && currentUserId && typeof taskId === "string" ? (
+          <View style={{ marginBottom: 18 }} testID="task-required-form-section">
+            {!isCompleted ? (
+              <Text
+                style={{
+                  marginBottom: 10,
+                  fontSize: 13,
+                  lineHeight: 18,
+                  fontWeight: "600",
+                  color: DETAIL_ACCENT,
+                }}
+              >
+                {canFillRequiredForm
+                  ? "Submit this form to complete the task. Mark complete stays unavailable until then."
+                  : "This task requires a form submission to complete."}
+              </Text>
+            ) : null}
+            <TaskRequiredFormPanel
+              teamId={teamId}
+              userId={currentUserId}
+              taskId={taskId}
+              formId={task.requiredFormId}
+              completed={isCompleted}
+              canWrite={Boolean(access.canWrite && canFillRequiredForm)}
+            />
+          </View>
         ) : null}
 
         {/* Attachments: up to 3 photos, or one PDF */}

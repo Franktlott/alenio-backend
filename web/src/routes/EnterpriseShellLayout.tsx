@@ -87,7 +87,9 @@ function activeNavFromPath(pathname: string): EnterpriseNavId {
   if (
     pathname.startsWith("/admin/discover") ||
     pathname.startsWith("/admin/home-insights") ||
-    pathname.startsWith("/admin/home-workspace")
+    pathname.startsWith("/admin/home-workspace") ||
+    pathname.startsWith("/admin/feed-posts") ||
+    pathname.startsWith("/admin/featured-content")
   ) {
     return "content";
   }

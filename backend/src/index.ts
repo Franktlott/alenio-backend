@@ -3081,6 +3081,17 @@ async function runFormSchedules() {
 void startupSchemaReady.then(runFormSchedules);
 setInterval(() => void runFormSchedules(), 15 * 60 * 1000);
 
+// Reminders are a lighter query, so they run every minute and never remind twice.
+let formReminderJobRunning = false;
+setInterval(() => {
+  if (formReminderJobRunning) return;
+  formReminderJobRunning = true;
+  void startupSchemaReady
+    .then(() => formScheduleService.sendReminders())
+    .catch((error) => console.error("[forms] reminder job failed:", error instanceof Error ? error.name : error))
+    .finally(() => { formReminderJobRunning = false; });
+}, 60 * 1000);
+
 // Re-schedule any pending meeting reminders after server restart
 initMeetingReminders();
 

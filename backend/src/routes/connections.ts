@@ -58,6 +58,8 @@ const personSelect = {
 const connectionListPersonSelect = {
   ...personSelect,
   profileHeaderImage: true,
+  profileHeaderFocusX: true,
+  profileHeaderFocusY: true,
   lastActiveAt: true,
   showActiveStatus: true,
 } as const;
@@ -629,6 +631,8 @@ connectionsRouter.get("/person/:userId", async (c) => {
       profileLocation: true,
       profileBio: true,
       profileHeaderImage: true,
+      profileHeaderFocusX: true,
+      profileHeaderFocusY: true,
       profilePhotos: {
         orderBy: [{ position: "asc" }, { createdAt: "asc" }],
         select: { id: true, url: true, width: true, height: true },
@@ -690,6 +694,8 @@ connectionsRouter.get("/person/:userId", async (c) => {
       profileLocation: person.profileLocation,
       profileBio: person.profileBio,
       profileHeaderImage: person.profileHeaderImage,
+      profileHeaderFocusX: person.profileHeaderFocusX,
+      profileHeaderFocusY: person.profileHeaderFocusY,
       photos: person.profilePhotos,
       stats: {
         connections: personConnectionCount,

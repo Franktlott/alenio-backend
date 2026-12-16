@@ -6,7 +6,7 @@ import { workspaceColorsFor } from "@/components/workspace/workspace-colors";
 import { FORM_PHONE_BEZEL, FORM_PHONE_HEIGHT, FORM_PHONE_WIDTH, formPhoneLayout } from "@/lib/form-phone-layout";
 import { applyAnswer } from "@/lib/form-answers";
 import type { FormAnswers, FormDefinition } from "@/lib/forms";
-import { FormAnswerFields } from "./FormAnswerFields";
+import { FormTakingActions, FormTakingBody } from "./FormTaking";
 import { FormScrollLockProvider, useFormScrollLockState } from "./form-scroll-lock";
 import { FormPrimaryButton, FormScreenFooter, FormScreenHeader, formScreenContentStyle } from "./FormScreenChrome";
 
@@ -57,16 +57,16 @@ export function FormPhonePreview({ teamId, definition, maxPaneWidth }: { teamId:
                 <BatteryFull size={21} color={theme.ink} />
               </View>
             </View>
-            <FormScreenHeader title={definition.title.trim() || "Untitled form"} subtitle="Preview only" />
+            <FormScreenHeader title="Forms" subtitle="Preview only" />
             <FormScrollLockProvider setLocked={setLocked}>
             <ScrollView
               scrollEnabled={scrollEnabled}
-              style={[styles.screen, { backgroundColor: theme.neutral }]}
+              style={[styles.screen, { backgroundColor: theme.surface }]}
               keyboardShouldPersistTaps="handled"
               nestedScrollEnabled
             >
               <View style={formScreenContentStyle}>
-                <FormAnswerFields
+                <FormTakingBody
                   key={resetCount}
                   teamId={teamId}
                   definition={definition}
@@ -77,7 +77,11 @@ export function FormPhonePreview({ teamId, definition, maxPaneWidth }: { teamId:
               </View>
             </ScrollView>
             </FormScrollLockProvider>
-            <FormScreenFooter><FormPrimaryButton label="Submit response" disabled testID="form-preview-submit" /></FormScreenFooter>
+            <FormScreenFooter>
+              <FormTakingActions definition={definition} answers={answers}>
+                <FormPrimaryButton label="Submit response" fullWidth disabled testID="form-preview-submit" />
+              </FormTakingActions>
+            </FormScreenFooter>
             <View style={styles.homeArea} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               <View style={[styles.home, { backgroundColor: theme.ink }]} />
             </View>

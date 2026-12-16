@@ -1,7 +1,10 @@
 import React, { useState } from "react";
 import { Alert, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { HeaderCropSheet } from "@/components/profile/HeaderCropSheet";
+import {
+  HeaderCropSheet,
+  type HeaderCropResult,
+} from "@/components/profile/HeaderCropSheet";
 import {
   cropHeaderPhoto,
   pickHeaderPhoto,
@@ -9,18 +12,17 @@ import {
   type HeaderPhotoPick,
 } from "@/lib/profile-header";
 import {
-  imageMatchesHeaderFrame,
   profileHeaderFrameAspect,
-  type HeaderCropRect,
+  type HeaderFocusPoint,
 } from "@/lib/profile-header-frame";
 
 function headerErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "Please try again.";
 }
 
-/** Pick a header photo, and ask which part to keep when it is not already the banner shape. */
+/** Pick a header photo, frame it, and pin the hotspot kept in view across screens. */
 export function useHeaderPhotoChooser(options: {
-  onSaved: (url: string) => Promise<void> | void;
+  onSaved: (url: string, focus: HeaderFocusPoint) => Promise<void> | void;
 }) {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
@@ -28,42 +30,25 @@ export function useHeaderPhotoChooser(options: {
   const [pending, setPending] = useState<HeaderPhotoPick | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const save = async (file: HeaderPhotoPick) => {
-    setBusy(true);
-    try {
-      const url = await saveProfileHeaderFile(file);
-      setPending(null);
-      await options.onSaved(url);
-    } catch (err) {
-      Alert.alert("Could not update header", headerErrorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const choose = async () => {
     if (busy) return;
     try {
       const photo = await pickHeaderPhoto();
       if (!photo) return;
-      if (imageMatchesHeaderFrame(photo.width, photo.height, frameAspect)) {
-        await save(photo);
-        return;
-      }
       setPending(photo);
     } catch (err) {
       Alert.alert("Could not update header", headerErrorMessage(err));
     }
   };
 
-  const useCrop = async (crop: HeaderCropRect) => {
+  const useCrop = async (result: HeaderCropResult) => {
     if (!pending || busy) return;
     setBusy(true);
     try {
-      const cropped = await cropHeaderPhoto(pending, crop);
-      const url = await saveProfileHeaderFile(cropped);
+      const cropped = await cropHeaderPhoto(pending, result.crop);
+      const url = await saveProfileHeaderFile(cropped, result.focus);
       setPending(null);
-      await options.onSaved(url);
+      await options.onSaved(url, result.focus);
     } catch (err) {
       Alert.alert("Could not update header", headerErrorMessage(err));
     } finally {
@@ -79,8 +64,8 @@ export function useHeaderPhotoChooser(options: {
       onCancel={() => {
         if (!busy) setPending(null);
       }}
-      onUse={(crop) => {
-        void useCrop(crop);
+      onUse={(result) => {
+        void useCrop(result);
       }}
     />
   );

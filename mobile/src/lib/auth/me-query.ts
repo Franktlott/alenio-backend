@@ -26,6 +26,8 @@ export type MeUser = {
   profileLocation?: string | null;
   profileBio?: string | null;
   profileHeaderImage?: string | null;
+  profileHeaderFocusX?: number | null;
+  profileHeaderFocusY?: number | null;
   getStartedCompletedAt?: string | null;
   canStartWorkspaceTrial?: boolean;
   workspaceTrialStartedAt?: string | null;

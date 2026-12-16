@@ -70,13 +70,13 @@ import {
   manageableProfileWorkspaces,
   resolveProfileWorkspaceId,
 } from "@/lib/profile-workspace-context";
-import { profileHeaderSource } from "@/lib/profile-header";
 import { headerBannerHeight } from "@/lib/profile-header-frame";
 import { AlenioDefaultProfileHeader } from "@/components/profile/AlenioDefaultProfileHeader";
 import {
   profileHeaderCurveDepth,
   ProfileHeaderCurve,
 } from "@/components/profile/ProfileHeaderCurve";
+import { ProfileHeaderImage } from "@/components/profile/ProfileHeaderImage";
 import { ME_QUERY_KEY, type MeUser } from "@/lib/auth/me-query";
 import { CONTENT_MAX_WIDTH, useAdaptiveLayout } from "@/lib/adaptive-layout";
 import { useTeamStore } from "@/lib/state/team-store";
@@ -244,6 +244,16 @@ export default function PersonScreen() {
       : undefined;
   const headerImage =
     pendingHeader == null ? pendingHeader : pendingHeader.trim() || null;
+  const headerFocusX = person
+    ? person.profileHeaderFocusX
+    : cachedMe?.id === userId
+      ? cachedMe.profileHeaderFocusX
+      : undefined;
+  const headerFocusY = person
+    ? person.profileHeaderFocusY
+    : cachedMe?.id === userId
+      ? cachedMe.profileHeaderFocusY
+      : undefined;
   const showCustomHeader = typeof headerImage === "string";
   /** Branded Alenio cover whenever there isn’t a custom photo (including while loading). */
   const showBrandedHeader = !showCustomHeader;
@@ -563,10 +573,11 @@ export default function PersonScreen() {
                 },
               ]}
             >
-              <Image
-                source={profileHeaderSource(headerImage)}
+              <ProfileHeaderImage
+                uri={headerImage}
+                focusX={headerFocusX}
+                focusY={headerFocusY}
                 style={styles.coverFill}
-                resizeMode="cover"
               />
               <LinearGradient
                 colors={[
@@ -597,10 +608,11 @@ export default function PersonScreen() {
         <View style={[styles.cover, { height: coverHeight }]}>
           {showCustomHeader ? (
             <>
-              <Image
-                source={profileHeaderSource(headerImage)}
+              <ProfileHeaderImage
+                uri={headerImage}
+                focusX={headerFocusX}
+                focusY={headerFocusY}
                 style={[styles.coverFill, { height: coverHeight }]}
-                resizeMode="cover"
               />
               <ProfileHeaderCurve width={adaptive.width} />
             </>

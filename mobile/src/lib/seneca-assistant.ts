@@ -393,7 +393,7 @@ export function buildSenecaResponse(
           id: "missed-checklists",
           label: `${missed} missed checklist${missed !== 1 ? "s" : ""} on the floor`,
         });
-        actions.push(action("build_checklist", "Review checklists", "Open Forms & Checklists and follow up on routines"));
+        actions.push(action("build_checklist", "Review checklists", "Open Forms and follow up on routines"));
       }
 
       if (checkInGap) {
@@ -489,7 +489,7 @@ export function buildSenecaResponse(
         message: `Let's build a checklist for ${team}. Tell me what it's for, like an opening routine, shift handoff or closing steps, and I'll draft the items for you to review.`,
         insights: [],
         actions: [
-          action("build_checklist", "Open Forms & Checklists", "Build and manage checklists yourself"),
+          action("build_checklist", "Open Forms", "Build and manage checklists yourself"),
           action("create_follow_up_task", "Assign rollout task", "Task someone to pilot the checklist"),
         ],
       };

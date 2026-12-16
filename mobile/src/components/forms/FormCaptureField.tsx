@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { CameraView, useCameraPermissions, type BarcodeSettings } from "expo-camera";
 import { useVideoPlayer, VideoView } from "expo-video";
 import {
-  AudioLines, Camera, Download, File, ImageIcon, MapPin, Mic, ScanBarcode, Signature, Video,
+  AudioLines, Camera, Check, ChevronRight, Download, File, ImageIcon, MapPin, Mic, ScanBarcode, Signature, Video,
 } from "lucide-react-native";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -15,6 +15,7 @@ import { AppText, Button } from "@/components/ui";
 import { workspaceColorsFor, type WorkspaceColors } from "@/components/workspace/workspace-colors";
 import { loadExpoAudio, type ExpoAudioApi } from "@/lib/expo-audio-module";
 import { useFormScrollLock } from "./form-scroll-lock";
+import { FieldTrigger, fieldPresentation } from "./FormFieldPresentation";
 import {
   captureFormLocation, deleteCaptureFile, loadFormAsset, pickFormAttachment, recordingAttachment,
   saveFormAsset, uploadFormAttachment, type AttachmentAnswer, type AttachmentType,
@@ -154,14 +155,14 @@ function Action({ id, label, theme, onPress, disabled, subdued, icon }: {
     <Button
       testID={id}
       accessibilityLabel={label}
-      size="lg"
+      size="md"
       variant="ghost"
       disabled={disabled}
       onPress={onPress}
       icon={icon}
       style={{
         backgroundColor: subdued ? theme.control : theme.soft,
-        borderWidth: 1, borderColor: theme.border, elevation: 0, gap: 6,
+        borderWidth: 1, borderColor: theme.border, borderRadius: 10, minHeight: 44, elevation: 0, gap: 6,
       }}
     >
       <AppText variant="supporting" color={subdued ? theme.secondary : theme.ink}>{label}</AppText>
@@ -212,17 +213,19 @@ export function FormCaptureField(props: FieldProps) {
 
 function CaptureField(props: FieldContext) {
   const { type, theme, id, preview } = props;
-  const { icon: Icon, label, hint } = config[type];
+  const { icon: Icon, label } = config[type];
   return (
-    <View testID={id} style={[styles.card, { borderColor: theme.border, backgroundColor: theme.neutral }]}>
-      <View style={styles.line}>
-        <Icon size={18} color={theme.accent} />
-        <AppText variant="supporting" color={theme.muted}>
-          {preview && type !== "signature" ? `${label} capture is available in the live form.` : hint}
-        </AppText>
-      </View>
-      {preview && type !== "signature" ? null
-        : type === "scanner" ? <ScannerField {...props} />
+    <View testID={id} style={styles.capture}>
+      {preview && type !== "signature" ? (
+        <View style={[fieldPresentation.frame, fieldPresentation.row,
+          type !== "location" && type !== "scanner" && styles.dashed,
+          { borderColor: theme.border, backgroundColor: theme.neutral }]}>
+          <Icon size={19} color={theme.accent} />
+          <AppText style={fieldPresentation.grow} variant="supporting" color={theme.muted}>
+            {`${label} capture is available in the live form.`}
+          </AppText>
+        </View>
+      ) : type === "scanner" ? <ScannerField {...props} />
         : type === "location" ? <LocationField {...props} />
         : type === "signature" ? <SignatureField {...props} />
         : <AttachmentField {...props} type={type} />}
@@ -256,9 +259,15 @@ function ScannerField({ id, theme, disabled, value, onChange }: FieldContext) {
 
   return (
     <>
-      {code ? <AppText testID={`${id}-value`} selectable color={theme.ink}>{code}</AppText> : null}
+      {code ? (
+        <View style={[fieldPresentation.frame, fieldPresentation.row, { borderColor: theme.border, backgroundColor: theme.neutral }]}>
+          <ScanBarcode size={19} color={theme.accent} />
+          <AppText style={fieldPresentation.grow} testID={`${id}-value`} selectable color={theme.ink}>{code}</AppText>
+        </View>
+      ) : null}
       <View style={styles.actions}>
         <Action id={`${id}-scan`} label={code ? "Scan again" : "Scan barcode"} theme={theme} disabled={disabled || task.busy}
+          icon={<ScanBarcode size={17} color={theme.accent} />}
           onPress={() => task.run(async (signal) => {
             const next = permission?.granted ? permission : await requestPermission();
             if (signal.aborted) return;
@@ -316,23 +325,33 @@ function LocationField({ id, theme, disabled, value, onChange, onBusyChange }: F
   const coordinates = asCoordinates(value);
   const task = useCaptureTask();
   useReportCaptureBusy(task.busy, onBusyChange);
+  const locate = () => task.run(async (signal) => {
+    const result = await captureFormLocation(signal);
+    if (result && !signal.aborted) onChange(result);
+  });
   return (
     <>
       {coordinates ? (
-        <AppText testID={`${id}-value`} selectable color={theme.ink}>
-          {coordinates.latitude.toFixed(5)}, {coordinates.longitude.toFixed(5)}
-        </AppText>
+        <View style={[fieldPresentation.frame, fieldPresentation.row, styles.location, { borderColor: theme.border, backgroundColor: theme.control }]}>
+          <MapPin size={19} color={theme.accent} />
+          <AppText testID={`${id}-value`} selectable style={fieldPresentation.grow} color={theme.ink}>
+            {coordinates.latitude.toFixed(5)}, {coordinates.longitude.toFixed(5)}
+          </AppText>
+          <Button testID={`${id}-locate`} accessibilityLabel="Update location" label="Update" size="sm"
+            variant="ghost" onPress={locate} disabled={disabled || task.busy} style={styles.locationAction} />
+        </View>
+      ) : (
+        <FieldTrigger testID={`${id}-locate`} label="Use current location" text="Use current location"
+          leading={<MapPin size={19} color={theme.accent} />} trailing={<ChevronRight size={17} color={theme.secondary} />}
+          theme={theme} disabled={disabled || task.busy} onPress={locate} />
+      )}
+      {task.busy || coordinates ? (
+        <View style={styles.actions}>
+          {task.busy ? <Action id={`${id}-cancel`} label="Cancel" theme={theme} onPress={task.cancel} subdued /> : null}
+          {coordinates ? <Action id={`${id}-clear`} label="Clear location" theme={theme} disabled={disabled || task.busy}
+            onPress={() => { task.cancel(); onChange(""); }} subdued /> : null}
+        </View>
       ) : null}
-      <View style={styles.actions}>
-        <Action id={`${id}-locate`} label={coordinates ? "Update location" : "Use current location"}
-          theme={theme} disabled={disabled || task.busy} onPress={() => task.run(async (signal) => {
-            const result = await captureFormLocation(signal);
-            if (result && !signal.aborted) onChange(result);
-          })} />
-        {task.busy ? <Action id={`${id}-cancel`} label="Cancel" theme={theme} onPress={task.cancel} subdued /> : null}
-        {coordinates ? <Action id={`${id}-clear`} label="Clear location" theme={theme} disabled={disabled || task.busy}
-          onPress={() => { task.cancel(); onChange(""); }} subdued /> : null}
-      </View>
       <Status id={id} theme={theme} busy={task.busy} error={task.error} label="Finding your location…" />
     </>
   );
@@ -343,11 +362,14 @@ function SignatureField({ id, theme, disabled, value, onChange }: FieldContext) 
   const size = useRef({ width: 0, height: 0 });
   const currentStroke = useRef<Point[] | null>(null);
   const [draft, setDraft] = useState<Point[]>([]);
+  // Confirmation finishes editing; drawn strokes still save as they are added.
+  const [confirmedValue, setConfirmedValue] = useState<unknown>(undefined);
+  const confirmed = strokes.length > 0 && confirmedValue === value;
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   // Match the answer validator so a long drawing remains submittable.
   const pointLimit = Math.min(5_000, 10_000 - strokes.reduce((total, stroke) => total + stroke.length, 0));
   const atLimit = strokes.length >= 100 || pointLimit <= 0;
-  const editable = !disabled && !atLimit;
+  const editable = !disabled && !atLimit && !confirmed;
   const lockScroll = useFormScrollLock();
 
   function append(event: GestureResponderEvent) {
@@ -381,8 +403,8 @@ function SignatureField({ id, theme, disabled, value, onChange }: FieldContext) 
 
   return (
     <>
-      <View style={[styles.signature, { borderColor: theme.track, backgroundColor: theme.surface }]}>
-        <View testID={`${id}-pad`} accessibilityLabel={strokes.length ? "Signature drawn" : "Empty signature drawing area"}
+      <View style={[styles.signature, !confirmed && styles.dashed, { borderColor: confirmed ? theme.accent : theme.track, backgroundColor: theme.control }]}>
+        <View testID={`${id}-pad`} accessibilityLabel={confirmed ? "Signature confirmed" : strokes.length ? "Signature drawn" : "Empty signature drawing area"}
           accessibilityHint={editable ? "Draw with your finger in this area." : undefined}
           accessibilityState={{ disabled: !editable }}
           accessible onLayout={layout}
@@ -398,6 +420,7 @@ function SignatureField({ id, theme, disabled, value, onChange }: FieldContext) 
           onResponderTerminate={() => end()}>
           {!strokes.length && !draft.length ? (
             <View pointerEvents="none" style={styles.padHint}>
+              <Signature size={23} color={theme.accent} />
               <AppText variant="supporting" color={theme.muted}>Sign here</AppText>
             </View>
           ) : null}
@@ -416,17 +439,27 @@ function SignatureField({ id, theme, disabled, value, onChange }: FieldContext) 
           </View>
         </View>
       </View>
-      {atLimit && !disabled ? (
+      {confirmed ? (
+        <View style={styles.line} accessibilityLiveRegion="polite" testID={`${id}-confirmed`}>
+          <Check size={16} color={theme.successInk} />
+          <AppText variant="supporting" color={theme.successInk}>Signature confirmed</AppText>
+        </View>
+      ) : null}
+      {atLimit && !disabled && !confirmed ? (
         <AppText testID={`${id}-stroke-limit`} variant="supporting" color={theme.muted}>
           Signature limit reached. Undo a stroke or clear the signature to draw again.
         </AppText>
       ) : null}
       <View style={styles.actions}>
-        <Action id={`${id}-undo`} label="Undo stroke" theme={theme}
-          onPress={() => onChange(strokes.length > 1 ? strokes.slice(0, -1) : "")}
+        {confirmed ? <Action id={`${id}-edit`} label="Edit signature" theme={theme} onPress={() => setConfirmedValue(undefined)} disabled={disabled} subdued /> :
+          <Action id={`${id}-undo`} label="Undo stroke" theme={theme}
+            onPress={() => onChange(strokes.length > 1 ? strokes.slice(0, -1) : "")}
+            disabled={disabled || !strokes.length} subdued />}
+        <Action id={`${id}-clear`} label="Clear signature" theme={theme}
+          onPress={() => { setConfirmedValue(undefined); onChange(""); }}
           disabled={disabled || !strokes.length} subdued />
-        <Action id={`${id}-clear`} label="Clear signature" theme={theme} onPress={() => onChange("")}
-          disabled={disabled || !strokes.length} subdued />
+        {!confirmed ? <Action id={`${id}-confirm`} label="Confirm signature" theme={theme}
+          onPress={() => setConfirmedValue(value)} disabled={disabled || !strokes.length} /> : null}
       </View>
     </>
   );
@@ -440,6 +473,8 @@ function AttachmentField({ id, theme, disabled, value, onChange, onBusyChange, t
   const task = useCaptureTask();
   const audio = type === "audio" ? loadExpoAudio() : null;
   const hasCandidate = pendingName !== null;
+  const { icon: Icon, hint } = config[type];
+  const pickLabel = `${attachment ? "Replace" : "Choose"} ${type === "image" ? "image" : type}`;
   useReportCaptureBusy(task.busy || hasCandidate || showRecorder, onBusyChange);
 
   useEffect(() => () => { candidate.current?.dispose?.(); }, []);
@@ -472,27 +507,41 @@ function AttachmentField({ id, theme, disabled, value, onChange, onBusyChange, t
 
   return (
     <>
-      {attachment ? <FormAttachmentView teamId={teamId} {...attachment} /> : null}
-      <View style={styles.actions}>
-        <Action id={`${id}-pick`} label={attachment ? `Replace ${type}` : `Choose ${type}`} theme={theme}
-          disabled={disabled || task.busy} onPress={() => pick(false)} />
-        {type === "image" && Platform.OS !== "web" ? (
-          <Action id={`${id}-take-photo`} label="Take photo" theme={theme} disabled={disabled || task.busy}
-            onPress={() => pick(true)} icon={<Camera size={16} color={theme.accent} />} subdued />
-        ) : null}
-        {audio ? (
-          <Action id={`${id}-record`} label="Record audio" theme={theme} disabled={disabled || task.busy}
-            onPress={() => setShowRecorder(true)} icon={<Mic size={16} color={theme.accent} />} subdued />
-        ) : null}
-        {task.busy || hasCandidate ? (
-          <Action id={`${id}-cancel`} label={task.busy ? "Cancel" : "Discard pending attachment"} theme={theme}
-            onPress={() => { task.cancel(); replaceCandidate(null); }} subdued />
-        ) : null}
-        {attachment ? (
-          <Action id={`${id}-clear`} label="Remove attachment" theme={theme} disabled={disabled || task.busy}
-            onPress={() => { task.cancel(); replaceCandidate(null); onChange(""); }} subdued />
-        ) : null}
-      </View>
+      {attachment ? <FormAttachmentView teamId={teamId} {...attachment} type={type} /> : null}
+      <Pressable
+        testID={`${id}-pick`} accessibilityRole="button" accessibilityLabel={pickLabel} accessibilityHint={hint}
+        accessibilityState={{ disabled: Boolean(disabled || task.busy) }} disabled={disabled || task.busy}
+        onPress={() => pick(false)}
+        style={[fieldPresentation.frame, fieldPresentation.row, styles.upload, styles.dashed,
+          { borderColor: theme.track, backgroundColor: theme.neutral }, (disabled || task.busy) && fieldPresentation.disabled]}
+      >
+        <View style={[styles.iconTile, { backgroundColor: theme.soft }]}><Icon size={20} color={theme.accent} /></View>
+        <View style={fieldPresentation.grow}>
+          <AppText variant="rowTitle" color={theme.ink}>{pickLabel}</AppText>
+          <AppText variant="meta" color={theme.secondary}>Up to 10 MB</AppText>
+        </View>
+        <ChevronRight size={17} color={theme.secondary} />
+      </Pressable>
+      {(type === "image" && Platform.OS !== "web") || audio || task.busy || hasCandidate || attachment ? (
+        <View style={styles.actions}>
+          {type === "image" && Platform.OS !== "web" ? (
+            <Action id={`${id}-take-photo`} label="Take photo" theme={theme} disabled={disabled || task.busy}
+              onPress={() => pick(true)} icon={<Camera size={16} color={theme.accent} />} subdued />
+          ) : null}
+          {audio ? (
+            <Action id={`${id}-record`} label="Record audio" theme={theme} disabled={disabled || task.busy}
+              onPress={() => setShowRecorder(true)} icon={<Mic size={16} color={theme.accent} />} subdued />
+          ) : null}
+          {task.busy || hasCandidate ? (
+            <Action id={`${id}-cancel`} label={task.busy ? "Cancel" : "Discard pending attachment"} theme={theme}
+              onPress={() => { task.cancel(); replaceCandidate(null); }} subdued />
+          ) : null}
+          {attachment ? (
+            <Action id={`${id}-clear`} label="Remove attachment" theme={theme} disabled={disabled || task.busy}
+              onPress={() => { task.cancel(); replaceCandidate(null); onChange(""); }} subdued />
+          ) : null}
+        </View>
+      ) : null}
       {hasCandidate && !task.busy ? (
         <Action id={`${id}-retry-upload`} label="Retry upload" theme={theme} disabled={disabled}
           onPress={() => task.run(async (signal) => {
@@ -639,13 +688,13 @@ function AudioRecorder({ audio, id, theme, close, attach }: {
   );
 }
 
-type AttachmentViewProps = { teamId: string; assetId: string; name: string };
+type AttachmentViewProps = { teamId: string; assetId: string; name: string; type?: AttachmentType };
 
 export function FormAttachmentView(props: AttachmentViewProps) {
   return <AttachmentView key={JSON.stringify([props.teamId, props.assetId])} {...props} />;
 }
 
-function AttachmentView({ teamId, assetId, name }: AttachmentViewProps) {
+function AttachmentView({ teamId, assetId, name, type }: AttachmentViewProps) {
   const theme = workspaceColorsFor(useColorScheme() === "dark");
   const id = `form-attachment-${assetId}`;
   const [open, setOpen] = useState<boolean>(false);
@@ -654,6 +703,7 @@ function AttachmentView({ teamId, assetId, name }: AttachmentViewProps) {
   const sharing = useRef(new Set<LocalFormAsset>());
   const task = useCaptureTask();
   const save = useCaptureTask();
+  const Icon = type ? config[type].icon : File;
 
   function load() {
     task.run(async (signal) => {
@@ -685,10 +735,10 @@ function AttachmentView({ teamId, assetId, name }: AttachmentViewProps) {
     <>
       <Pressable testID={`${id}-open`} accessibilityRole="button" accessibilityLabel={`Open attachment ${name}`}
         onPress={() => { setOpen(true); load(); }}
-        style={[styles.attachmentRow, { backgroundColor: theme.control, borderColor: theme.border }]}>
-        <File size={17} color={theme.accent} />
-        <AppText color={theme.ink} variant="supporting" numberOfLines={2} style={styles.flex}>{name}</AppText>
-        <AppText color={theme.accent} variant="supporting">Open</AppText>
+        style={[fieldPresentation.frame, fieldPresentation.row, { backgroundColor: theme.control, borderColor: theme.border }]}>
+        <Icon size={18} color={theme.accent} />
+        <AppText color={theme.ink} variant="supporting" numberOfLines={2} style={fieldPresentation.grow}>{name}</AppText>
+        <ChevronRight size={17} color={theme.secondary} />
       </Pressable>
       {open ? (
         <CaptureModal id={`${id}-viewer`} title={name} theme={theme} close={close}>
@@ -758,14 +808,18 @@ function AssetAudio({ uri, id, audio, theme }: { uri: string; id: string; audio:
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 10 },
+  capture: { gap: 8 },
   line: { flexDirection: "row", alignItems: "center", gap: 8 },
   actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  attachmentRow: { minHeight: 48, borderRadius: 12, borderWidth: 1, flexDirection: "row", alignItems: "center", gap: 8, padding: 10 },
+  upload: { minHeight: 70 },
+  dashed: { borderStyle: "dashed" },
+  iconTile: { width: 36, height: 36, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+  location: { paddingVertical: 0 },
+  locationAction: { minHeight: 44 },
   flex: { flex: 1 },
   signature: { borderWidth: 1, borderRadius: 10, overflow: "hidden" },
   pad: { height: 155 },
-  padHint: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
+  padHint: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", gap: 6 },
   modal: { flex: 1, paddingHorizontal: 16, paddingBottom: 16, gap: 12 },
   modalHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
   camera: { flex: 1, borderRadius: 12, overflow: "hidden", backgroundColor: "#111115" },

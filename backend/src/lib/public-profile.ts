@@ -64,6 +64,43 @@ export function normalizeProfileHeaderImage(
   return { ok: true, url: trimmed };
 }
 
+/**
+ * Hotspot inside the saved header (0–1). Null clears back to center on the client.
+ * Used so cover crops on short cards and tall heroes keep the same subject.
+ */
+export function normalizeProfileHeaderFocus(
+  x: unknown,
+  y: unknown,
+):
+  | { ok: true; x: number | null; y: number | null }
+  | { ok: false; message: string } {
+  if (x === null && y === null) return { ok: true, x: null, y: null };
+  if (x === undefined || y === undefined) {
+    return { ok: false, message: "Header focus needs both coordinates." };
+  }
+  const nx = typeof x === "number" ? x : typeof x === "string" ? Number(x) : NaN;
+  const ny = typeof y === "number" ? y : typeof y === "string" ? Number(y) : NaN;
+  if (!Number.isFinite(nx) || !Number.isFinite(ny)) {
+    return { ok: false, message: "Header focus must be numbers." };
+  }
+  return {
+    ok: true,
+    x: Math.min(1, Math.max(0, nx)),
+    y: Math.min(1, Math.max(0, ny)),
+  };
+}
+
+/** Center when focus was never set. */
+export function resolveProfileHeaderFocus(
+  x: number | null | undefined,
+  y: number | null | undefined,
+): { x: number; y: number } {
+  return {
+    x: typeof x === "number" && Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : 0.5,
+    y: typeof y === "number" && Number.isFinite(y) ? Math.min(1, Math.max(0, y)) : 0.5,
+  };
+}
+
 /** Canonicalize a public website to HTTPS and reject non-public or unsafe URLs. */
 export function normalizeProfileWebsite(value: string): string | null {
   const trimmed = value.trim();

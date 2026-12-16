@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ComponentType } from "react";
 import {
   Bell,
   CalendarCheck,
@@ -11,11 +12,11 @@ import {
   Plus,
   SquareArrowOutUpRight,
   SquareCheckBig,
-  Users,
   Video,
-  type LucideIcon,
 } from "lucide-react";
+import { CheckInIcon } from "../icons/CheckInIcon";
 import { updateCoreTeamTask } from "../../lib/api";
+import { queryKeys } from "../../lib/query-keys";
 import {
   TODAY_ITEM_LABEL,
   TODAY_ITEM_TONE,
@@ -34,12 +35,20 @@ import {
 } from "../../lib/home-today";
 import "./home-today-card.css";
 
-const TYPE_ICON: Record<HomeTodayItemType, LucideIcon> = {
+type TodayIcon = ComponentType<{
+  size?: number;
+  color?: string;
+  strokeWidth?: number;
+  className?: string;
+  "aria-hidden"?: boolean | "true" | "false";
+}>;
+
+const TYPE_ICON: Record<HomeTodayItemType, TodayIcon> = {
   task: SquareCheckBig,
   reminder: Bell,
   event: CalendarDays,
   meeting: Video,
-  check_in: Users,
+  check_in: CheckInIcon,
   holiday: CalendarDays,
   external: CalendarDays,
 };
@@ -118,8 +127,11 @@ export function HomeTodayCard({ enabled, onAddToToday }: Props) {
 
   const complete = useMutation({
     mutationFn: (item: HomeTodayItem) => updateCoreTeamTask(item.workspace?.id ?? "", item.id, { status: "done" }),
-    onSuccess: () => {
+    onSuccess: (_, item) => {
       void queryClient.invalidateQueries({ queryKey: ["home-today"] });
+      if (item.workspace?.id) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.teamTasks(item.workspace.id) });
+      }
     },
     onError: (err) => {
       setJustDoneId(null);

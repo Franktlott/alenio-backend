@@ -646,7 +646,7 @@ model WorkspaceForm {
   updatedAt  DateTime      @updatedAt
   team        Team             @relation(fields: [teamId], references: [id], onDelete: Cascade)
   versions    FormVersion[]
-  schedule    FormSchedule?
+  schedules   FormSchedule[]
   occurrences FormOccurrence[]
 
   @@unique([teamId, id])
@@ -683,6 +683,9 @@ model FormResponse {
   submittedAt     DateTime            @default(now())
   // Set when the response completes a scheduled occurrence (one response per occurrence).
   occurrenceId    String?             @unique
+  // Soft link: response submitted inside a specific Task row (recurring instance). No FK so
+  // deleting the Task never erases form history. Unique → one completing response per task.
+  taskId          String?             @unique
   version         FormVersion         @relation(fields: [teamId, formId, versionId], references: [teamId, formId, id], onDelete: Cascade)
   assets          FormResponseAsset[]
   followUps       FormFollowUp[]
@@ -725,7 +728,9 @@ model FormProgress {
   @@index([teamId, userId])
 }
 
-// One recurrence rule per form. recurrence: ON_DEMAND | ONCE | DAILY | WEEKLY | MONTHLY.
+// A form can have any number of independent schedules; each owns its assignment, recurrence,
+// due time, reminder and occurrences. Rows with recurrence ON_DEMAND are legacy and mean "no schedule".
+// recurrence: ON_DEMAND | ONCE | DAILY | WEEKLY | MONTHLY. Paused = isActive false; cancelled = cancelledAt set.
 // completionMode: SHARED (one completion satisfies everyone) | INDIVIDUAL (each assignee completes their own).
 model FormSchedule {
   id             String               @id @default(cuid())
@@ -742,13 +747,18 @@ model FormSchedule {
   assignUserIds  Json?
   completionMode String               @default("SHARED")
   isActive       Boolean              @default(true)
+  // Display name; defaults to the form name when empty.
+  name           String?
+  // Send a reminder this many minutes before an occurrence is due. Null means no reminder.
+  reminderMinutes Int?
+  cancelledAt    DateTime?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
   form           WorkspaceForm        @relation(fields: [teamId, formId], references: [teamId, id], onDelete: Cascade)
   windows        FormScheduleWindow[]
   occurrences    FormOccurrence[]
 
-  @@unique([teamId, formId])
+  @@index([teamId, formId])
   @@index([isActive, recurrence])
 }
 
@@ -780,6 +790,7 @@ model FormOccurrence {
   assigneeUserId    String        @default("")
   completedByUserId String?
   completedAt       DateTime?
+  reminderSentAt    DateTime?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
   schedule          FormSchedule  @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
@@ -1049,6 +1060,11 @@ model Task {
   attachments      Json?
   incognito        Boolean   @default(false)
   isJoint          Boolean   @default(false)
+  /**
+   * When set, this task can only be completed by submitting that published form
+   * with FormResponse.taskId = this Task.id. Creation-time; copied to series siblings.
+   */
+  requiredFormId   String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -1075,6 +1091,7 @@ model Task {
   @@index([teamId, completedAt])
   @@index([teamId, archivedAt])
   @@index([oneOnOneMeetingId])
+  @@index([teamId, requiredFormId])
 }
 
 model Subtask {
@@ -1142,6 +1159,8 @@ model RecurrenceSeries {
   incognito        Boolean  @default(false)
   isJoint          Boolean  @default(false)
   attachmentUrl    String?
+  /** Copied onto every materialized Task in the series. */
+  requiredFormId   String?
   type             String
   interval         Int      @default(1)
   occurrenceCount  Int      @default(1)

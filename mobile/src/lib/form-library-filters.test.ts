@@ -10,9 +10,9 @@ const entry = (title: string, over: Partial<FilterableEntry> = {}): FilterableEn
 });
 
 const rows = [
-  entry("Opening checklist", { updatedAt: "2026-12-12T10:00:00Z", schedule: { recurrence: "DAILY" } as never }),
+  entry("Opening checklist", { updatedAt: "2026-12-12T10:00:00Z" }),
   entry("Incident report", { updatedAt: "2026-12-11T10:00:00Z" }),
-  entry("Audit", { status: "Draft", updatedAt: "2026-12-09T10:00:00Z", schedule: { recurrence: "ONCE" } as never }),
+  entry("Audit", { status: "Draft", updatedAt: "2026-12-09T10:00:00Z" }),
   entry("Old routine", { archived: true, updatedAt: "2026-12-01T10:00:00Z" }),
 ];
 
@@ -20,14 +20,13 @@ test("no filters hides archived and keeps everything else", () => {
   expect(filterLibrary(rows, NO_FILTERS, "").map((row) => row.definition.title)).toEqual(["Opening checklist", "Incident report", "Audit"]);
 });
 
-test("execution type and publication status narrow the list together", () => {
-  expect(filterLibrary(rows, { mode: "recurring", status: "All" }, "")).toHaveLength(1);
-  expect(filterLibrary(rows, { mode: "assigned", status: "Published" }, "")).toHaveLength(0);
-  expect(filterLibrary(rows, { mode: "All", status: "Draft" }, "").map((row) => row.definition.title)).toEqual(["Audit"]);
+test("publication status narrows the list", () => {
+  expect(filterLibrary(rows, { status: "Published" }, "").map((row) => row.definition.title)).toEqual(["Opening checklist", "Incident report"]);
+  expect(filterLibrary(rows, { status: "Draft" }, "").map((row) => row.definition.title)).toEqual(["Audit"]);
 });
 
 test("Archived shows only archived rows", () => {
-  expect(filterLibrary(rows, { mode: "All", status: "Archived" }, "").map((row) => row.definition.title)).toEqual(["Old routine"]);
+  expect(filterLibrary(rows, { status: "Archived" }, "").map((row) => row.definition.title)).toEqual(["Old routine"]);
 });
 
 test("search matches title and description, ignoring case", () => {
@@ -37,10 +36,9 @@ test("search matches title and description, ignoring case", () => {
 
 test("counts and labels only the applied filters", () => {
   expect(activeFilterCount(NO_FILTERS)).toBe(0);
-  expect(activeFilterCount({ mode: "recurring", status: "All" })).toBe(1);
-  expect(activeFilterCount({ mode: "recurring", status: "Draft" })).toBe(2);
+  expect(activeFilterCount({ status: "Draft" })).toBe(1);
   expect(appliedFilterLabels(NO_FILTERS)).toEqual([]);
-  expect(appliedFilterLabels({ mode: "on_demand", status: "Draft" }).map((chip) => chip.label)).toEqual(["On demand", "Draft"]);
+  expect(appliedFilterLabels({ status: "Draft" }).map((chip) => chip.label)).toEqual(["Draft"]);
 });
 
 test("sorts by recency, age or name", () => {
@@ -51,6 +49,6 @@ test("sorts by recency, age or name", () => {
 });
 
 test("count label is singular for one", () => {
-  expect(resultCountLabel(1)).toBe("1 form or checklist");
-  expect(resultCountLabel(3)).toBe("3 forms & checklists");
+  expect(resultCountLabel(1)).toBe("1 form");
+  expect(resultCountLabel(3)).toBe("3 forms");
 });

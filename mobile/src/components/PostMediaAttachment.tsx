@@ -12,6 +12,13 @@ type Props = {
   onInteraction?: () => void;
   /** Flush media for continuous feeds — no rounded frame. */
   flat?: boolean;
+  /**
+   * How the asset fills the frame. Welcome covers use `contain` so designed
+   * banners aren’t cropped; regular feed posts keep `cover`.
+   */
+  fit?: "cover" | "contain";
+  /** Override computed aspect ratio (e.g. 16/9 for welcome covers). */
+  aspectRatioOverride?: number | null;
 };
 
 function PostVideo({
@@ -70,11 +77,19 @@ export function PostMediaAttachment({
   testID,
   onInteraction,
   flat = false,
+  fit = "cover",
+  aspectRatioOverride = null,
 }: Props) {
   const [mediaFailed, setMediaFailed] = useState(false);
   const markFailed = useCallback(() => setMediaFailed(true), []);
   const aspectRatio =
-    mediaType === "video" ? 16 / 9 : width && height ? width / height : 4 / 3;
+    aspectRatioOverride && aspectRatioOverride > 0
+      ? aspectRatioOverride
+      : mediaType === "video"
+        ? 16 / 9
+        : width && height
+          ? width / height
+          : 4 / 3;
 
   useEffect(() => {
     setMediaFailed(false);
@@ -98,7 +113,7 @@ export function PostMediaAttachment({
         <Image
           source={{ uri: url }}
           style={styles.media}
-          resizeMode="cover"
+          resizeMode={fit}
           accessibilityIgnoresInvertColors
           testID={testID}
           onError={() => setMediaFailed(true)}

@@ -79,14 +79,16 @@ export type FormResponse = {
   submittedAt: string;
   submittedByName: string | null;
   occurrenceId?: string | null;
+  /** Set when this response completed a form-required Task. */
+  taskId?: string | null;
 };
 export type FormStats = { responseCount: number; lastResponseAt: string | null };
 export type FormLibrary = {
   drafts: FormDraft[];
   published: FormPublished[];
   stats?: Record<string, FormStats>;
-  /** How each scheduled form runs. A form with no entry is on demand. */
-  schedules?: Record<string, FormScheduleSummary>;
+  /** Running and upcoming schedules per form. Forms without any are absent. Managers only. */
+  scheduleCounts?: Record<string, number>;
 };
 export type FormProgress = { versionId: string; answers: FormAnswers; updatedAt: string };
 
@@ -103,12 +105,16 @@ export function starterForm(): FormDefinition {
   };
 }
 
+/** ON_DEMAND only appears on schedules saved before a form could have several; it means "no schedule". */
 export type FormRecurrence = "ON_DEMAND" | "ONCE" | "DAILY" | "WEEKLY" | "MONTHLY";
 export type FormAssignScope = "WORKSPACE" | "ROLE" | "USER";
 export type FormCompletionMode = "SHARED" | "INDIVIDUAL";
 export type FormScheduleWindow = { startMinutes: number; dueMinutes: number; graceMinutes: number };
+export type FormScheduleStatus = "ACTIVE" | "UPCOMING" | "PAUSED" | "COMPLETED" | "CANCELLED";
 export type FormSchedule = {
+  id: string;
   formId: string;
+  name: string;
   timezone: string;
   recurrence: FormRecurrence;
   daysOfWeek: number[];
@@ -120,17 +126,30 @@ export type FormSchedule = {
   assignRole: string | null;
   assignUserIds: string[];
   completionMode: FormCompletionMode;
+  reminderMinutes: number | null;
   isActive: boolean;
+  status: FormScheduleStatus;
+  assignedTo: string | null;
+  nextDueAt: string | null;
+  recent: { completed: number; missed: number; overdue: number; completionPct: number | null };
 };
-export type FormScheduleInput = Omit<FormSchedule, "formId" | "timezone" | "startDate" | "endDate" | "dayOfMonth" | "assignRole"> & {
+export type FormScheduleInput = {
+  name?: string;
   /** Omitted so the schedule follows the workspace time zone. */
   timezone?: string;
+  recurrence: Exclude<FormRecurrence, "ON_DEMAND">;
+  daysOfWeek: number[];
+  dayOfMonth?: number;
   startDate?: string;
   endDate?: string | null;
-  dayOfMonth?: number;
+  windows: FormScheduleWindow[];
+  assignScope: FormAssignScope;
   assignRole?: string | null;
+  assignUserIds: string[];
+  completionMode: FormCompletionMode;
+  reminderMinutes?: number | null;
+  isActive: boolean;
 };
-export type FormScheduleSummary = Pick<FormSchedule, "timezone" | "recurrence" | "daysOfWeek" | "dayOfMonth" | "startDate" | "endDate" | "windows">;
 
 /** Execution of a scheduled form. Counts occurrences only, never on-demand submissions. */
 export type FormExecution = {
@@ -175,7 +194,13 @@ export type FormOccurrenceStatus = "UPCOMING" | "AVAILABLE" | "COMPLETED" | "COM
 export type FormOccurrence = {
   id: string;
   formId: string;
+  scheduleId?: string;
   title: string;
+  /** The schedule's own name when it differs from the form's. */
+  scheduleName?: string | null;
+  kind?: "form" | "checklist";
+  /** Role or people it's assigned to; null when open to every eligible member. */
+  assignedTo?: string | null;
   windowStart: string;
   dueAt: string;
   graceEndsAt: string;
@@ -211,11 +236,33 @@ export const formsApi = {
   publish: (teamId: string, id: string, revision: number) =>
     api.post<FormPublished>(`${item(teamId, id)}/publish`, { revision }),
   published: (teamId: string, id: string) => api.get<FormPublished>(`${item(teamId, id)}/published`),
-  respond: (teamId: string, id: string, versionId: string, clientId: string, answers: FormAnswers, occurrenceId?: string) =>
-    api.post<FormResponse>(`${item(teamId, id)}/responses`, { versionId, clientId, answers, ...(occurrenceId ? { occurrenceId } : {}) }),
-  schedule: (teamId: string, id: string) => api.get<FormSchedule | null>(`${item(teamId, id)}/schedule`),
-  saveSchedule: (teamId: string, id: string, input: FormScheduleInput) =>
-    api.put<FormSchedule>(`${item(teamId, id)}/schedule`, input),
+  respond: (
+    teamId: string,
+    id: string,
+    versionId: string,
+    clientId: string,
+    answers: FormAnswers,
+    options?: { occurrenceId?: string; taskId?: string },
+  ) =>
+    api.post<FormResponse>(`${item(teamId, id)}/responses`, {
+      versionId,
+      clientId,
+      answers,
+      ...(options?.occurrenceId ? { occurrenceId: options.occurrenceId } : {}),
+      ...(options?.taskId ? { taskId: options.taskId } : {}),
+    }),
+  /** Linked response for a form-required task (assignee-visible). */
+  taskResponse: (teamId: string, taskId: string) =>
+    api.get<FormResponse>(`/api/teams/${encodeURIComponent(teamId)}/tasks/${encodeURIComponent(taskId)}/form-response`),
+  schedules: (teamId: string, id: string) => api.get<FormSchedule[]>(`${item(teamId, id)}/schedules`),
+  createSchedule: (teamId: string, id: string, input: FormScheduleInput) =>
+    api.post<FormSchedule>(`${item(teamId, id)}/schedules`, input),
+  updateSchedule: (teamId: string, id: string, scheduleId: string, input: FormScheduleInput) =>
+    api.put<FormSchedule>(`${item(teamId, id)}/schedules/${encodeURIComponent(scheduleId)}`, input),
+  pauseSchedule: (teamId: string, id: string, scheduleId: string, paused: boolean) =>
+    api.put<FormSchedule>(`${item(teamId, id)}/schedules/${encodeURIComponent(scheduleId)}/pause`, { paused }),
+  cancelSchedule: (teamId: string, id: string, scheduleId: string) =>
+    api.post<FormSchedule>(`${item(teamId, id)}/schedules/${encodeURIComponent(scheduleId)}/cancel`, {}),
   occurrences: (teamId: string, from: Date, to: Date, formId?: string) => {
     const params = new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), ...(formId ? { formId } : {}) });
     return api.get<FormOccurrence[]>(`${base(teamId)}/occurrences?${params}`);

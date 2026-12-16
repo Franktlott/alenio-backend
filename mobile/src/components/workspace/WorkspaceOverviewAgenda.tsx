@@ -9,7 +9,7 @@ import {
   type RefreshControlProps,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus } from "lucide-react-native";
+import { CalendarDays, ChevronLeft, ChevronRight, FileText, ListChecks, Plus } from "lucide-react-native";
 import Svg, { Circle } from "react-native-svg";
 import { WorkspaceTaskKindIcon } from "@/components/schedule/ScheduleKindIcon";
 import { AppText } from "@/components/ui";
@@ -150,10 +150,14 @@ export function WorkspaceOverviewAgenda({
     const progress = !done && !overdue && completed > 0 ? `${completed} of ${total} steps` : null;
     const scheduled = item.source === "workspace_task" ? null : item.occurrence;
     const kindLabel = scheduled
-      ? `Form · ${scheduled.completionMode === "INDIVIDUAL" ? "Each person" : "Anyone"}`
+      ? [
+        scheduled.kind === "checklist" ? "Checklist" : "Form",
+        scheduled.scheduleName,
+        scheduled.assignedTo ?? (scheduled.completionMode === "INDIVIDUAL" ? "Each person" : "Anyone"),
+      ].filter(Boolean).join(" · ")
       : "Workspace task · Anyone";
     const doneLabel = scheduled?.status === "COMPLETED_LATE" ? "Done late" : "Done";
-    const Icon = scheduled ? FileText : null;
+    const Icon = scheduled ? (scheduled.kind === "checklist" ? ListChecks : FileText) : null;
     // Work that hasn't opened yet is dimmed and says when it opens; nothing else calls attention to it.
     const notOpen = Boolean(scheduled && !done && isNotOpenYet(scheduled.windowStart));
     const opens = notOpen && scheduled ? opensLabel(scheduled.windowStart).replace(" today at ", " ").replace(" at ", " ") : null;
@@ -244,7 +248,7 @@ export function WorkspaceOverviewAgenda({
               minimumFontScale={0.78}
               maxFontSizeMultiplier={1.15}
             >
-              Operations Agenda
+              Workspace Agenda
             </AppText>
             <AppText variant="meta" color={theme.secondary} style={styles.meta} numberOfLines={1}>
               {dayLabel.format(active.date)}

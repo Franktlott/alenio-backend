@@ -1,5 +1,8 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { canManageWorkspaceSettings } from "../workspace-role-policy";
+import { applyMomentumCompletion, type MomentumLifecycleResult } from "../momentum-service";
+import { isSubtaskSharedComplete } from "../subtask-completion";
+import { isLocationTask } from "../task-policy";
 import type {
   FormAnswers, FormAssetRef, FormAssetUpload, FormDefinition, FormDeletion, FormDraft, FormLibrary,
   FormProgress, FormPublished, FormResponse, FormSettings, FormStats, FormSubmission,
@@ -10,6 +13,9 @@ import {
   attachmentMimeMatches, FormsError, validateAnswers, validatePublishable,
 } from "./validation";
 
+export const FORM_SUBMISSION_REQUIRED = "FORM_SUBMISSION_REQUIRED";
+export const taskProgressScope = (taskId: string) => `task:${taskId}`;
+
 const notFound = () => new FormsError(404, "NOT_FOUND", "Form not found");
 const conflict = () => new FormsError(409, "REVISION_CONFLICT", "The draft changed. Reload it before continuing.");
 export const formsDisabled = () => new FormsError(403, "FORMS_DISABLED", "Forms are disabled for this workspace");
@@ -17,7 +23,7 @@ export const formsDisabled = () => new FormsError(403, "FORMS_DISABLED", "Forms 
 const draftSelect = { id: true, revision: true, definition: true, updatedAt: true, archivedAt: true } as const;
 const versionSelect = { id: true, formId: true, version: true, definition: true, publishedAt: true } as const;
 const responseSelect = {
-  id: true, versionId: true, answers: true, submittedAt: true, submittedByName: true, occurrenceId: true,
+  id: true, versionId: true, answers: true, submittedAt: true, submittedByName: true, occurrenceId: true, taskId: true,
   version: { select: { definition: true } },
 } as const;
 
@@ -124,7 +130,7 @@ export function createFormsService(prisma: PrismaClient, schema: string) {
       });
     },
 
-    async list(teamId: string, canManage: boolean): Promise<Omit<FormLibrary, "schedules">> {
+    async list(teamId: string, canManage: boolean): Promise<Omit<FormLibrary, "scheduleCounts">> {
       const [drafts, published, counts] = await Promise.all([
         canManage ? prisma.workspaceForm.findMany({
           where: { teamId }, orderBy: [{ updatedAt: "desc" }, { id: "asc" }], select: draftSelect,
@@ -270,7 +276,14 @@ export function createFormsService(prisma: PrismaClient, schema: string) {
           select: responseSelect,
         });
         // A retry gets the committed response even after another version is published.
-        if (previous) return { data: responseDto(previous), created: false, followUpTaskIds: [] as string[] };
+        if (previous) {
+          return {
+            data: responseDto(previous),
+            created: false,
+            followUpTaskIds: [] as string[],
+            completedTask: null as null | { taskId: string; completedAt: Date; momentum: MomentumLifecycleResult },
+          };
+        }
         if (form.archivedAt) throw new FormsError(409, "FORM_ARCHIVED", "This form was archived and no longer accepts responses.");
         const version = await tx.formVersion.findFirst({
           ...latestVersion(teamId, formId), select: { id: true, definition: true },
@@ -279,6 +292,72 @@ export function createFormsService(prisma: PrismaClient, schema: string) {
         if (versionId !== version.id) {
           throw new FormsError(409, "STALE_VERSION", "This form was updated. Reload it before submitting.");
         }
+
+        let taskForComplete: {
+          id: string;
+          status: string;
+          requiredFormId: string | null;
+          kind: string;
+          creatorId: string;
+          isJoint: boolean;
+          assignments: { userId: string }[];
+        } | null = null;
+        if (submission.taskId) {
+          const existingForTask = await tx.formResponse.findUnique({
+            where: { taskId: submission.taskId },
+            select: responseSelect,
+          });
+          if (existingForTask) {
+            return {
+              data: responseDto(existingForTask),
+              created: false,
+              followUpTaskIds: [] as string[],
+              completedTask: null,
+            };
+          }
+          const task = await tx.task.findFirst({
+            where: { id: submission.taskId, teamId },
+            select: {
+              id: true,
+              status: true,
+              requiredFormId: true,
+              kind: true,
+              creatorId: true,
+              isJoint: true,
+              assignments: { select: { userId: true } },
+            },
+          });
+          if (!task) throw new FormsError(404, "NOT_FOUND", "Task not found");
+          if (task.requiredFormId !== formId) {
+            throw new FormsError(400, "FORM_TASK_MISMATCH", "This form is not required for that task");
+          }
+          if (task.status === "done") {
+            throw new FormsError(409, "TASK_COMPLETED", "This task is already completed");
+          }
+          const assigned = task.assignments.some((row) => row.userId === actor.id);
+          const canComplete =
+            assigned
+            || task.creatorId === actor.id
+            || isLocationTask(task);
+          if (!canComplete) {
+            throw new FormsError(403, "FORBIDDEN", "You cannot complete this task");
+          }
+          const subtasks = await tx.subtask.findMany({
+            where: { taskId: task.id },
+            select: { completed: true, _count: { select: { completions: true } } },
+          });
+          const incomplete = subtasks.some(
+            (subtask) => !isSubtaskSharedComplete({
+              completed: subtask.completed,
+              completionCount: subtask._count.completions,
+            }),
+          );
+          if (incomplete) {
+            throw new FormsError(400, "SUBTASKS_INCOMPLETE", "Complete all subtasks first");
+          }
+          taskForComplete = task;
+        }
+
         const claim = submission.occurrenceId
           ? await claimOccurrence(tx, { teamId, formId, occurrenceId: submission.occurrenceId, userId: actor.id, now: new Date() })
           : undefined;
@@ -301,6 +380,7 @@ export function createFormsService(prisma: PrismaClient, schema: string) {
           data: {
             teamId, formId, versionId, clientId, submitterId: actor.id, submittedByName: actor.name, answers,
             occurrenceId: submission.occurrenceId ?? null,
+            taskId: submission.taskId ?? null,
           },
           select: responseSelect,
         });
@@ -310,13 +390,40 @@ export function createFormsService(prisma: PrismaClient, schema: string) {
             data: attachments.map(({ fieldId, ref }) => ({ teamId, responseId: response.id, fieldId, assetId: ref.assetId })),
           });
         }
-        // Finished: drop the autosaved progress for this member (on-demand or this occurrence).
-        await tx.formProgress.deleteMany({ where: { teamId, formId, userId: actor.id, scope: submission.occurrenceId ?? "" } });
+        const progressScope = submission.taskId
+          ? taskProgressScope(submission.taskId)
+          : (submission.occurrenceId ?? "");
+        await tx.formProgress.deleteMany({ where: { teamId, formId, userId: actor.id, scope: progressScope } });
+
+        let completedTask: null | { taskId: string; completedAt: Date; momentum: MomentumLifecycleResult } = null;
+        if (taskForComplete) {
+          const completedAt = new Date();
+          await tx.task.update({
+            where: { id: taskForComplete.id },
+            data: { status: "done", completedAt, archivedAt: null },
+          });
+          const momentum = await applyMomentumCompletion(tx, {
+            taskId: taskForComplete.id,
+            actorUserId: actor.id,
+            completedAt,
+          });
+          completedTask = { taskId: taskForComplete.id, completedAt, momentum };
+        }
+
         const followUpTaskIds = await createFollowUps(tx, {
           teamId, formId, responseId: response.id, actor, definition: version.definition as FormDefinition, answers,
         });
-        return { data: responseDto(response), created: true, followUpTaskIds };
+        return { data: responseDto(response), created: true, followUpTaskIds, completedTask };
       }, manager);
+    },
+
+    async getResponseForTask(teamId: string, taskId: string) {
+      const row = await prisma.formResponse.findFirst({
+        where: { teamId, taskId },
+        select: responseSelect,
+      });
+      if (!row) throw new FormsError(404, "NOT_FOUND", "Response not found");
+      return responseDto(row);
     },
 
     async listResponses(teamId: string, formId: string) {

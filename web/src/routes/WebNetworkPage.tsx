@@ -42,6 +42,7 @@ import {
 import {
   CONNECTION_COVER_HEIGHT,
   CONNECTION_CURVE_DEPTH,
+  headerObjectPosition,
   profileBannerPath,
 } from "../lib/profile-header-curve";
 import { queryKeys } from "../lib/query-keys";
@@ -89,9 +90,13 @@ function connectionHandle(entry: AcceptedConnectionEntry): string {
 function ConnectionCover({
   personId,
   headerImage,
+  focusX,
+  focusY,
 }: {
   personId: string;
   headerImage: string | null;
+  focusX?: number | null;
+  focusY?: number | null;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(0);
@@ -113,10 +118,19 @@ function ConnectionCover({
     width > 0
       ? profileBannerPath(width, CONNECTION_COVER_HEIGHT, CONNECTION_CURVE_DEPTH)
       : "";
+  const objectPosition = headerObjectPosition(focusX, focusY);
 
   return (
     <span ref={ref} className="nw-conn-cover">
-      {width > 0 ? (
+      {headerImage ? (
+        <img
+          className="nw-conn-cover-photo"
+          src={headerImage}
+          alt=""
+          style={{ objectPosition }}
+        />
+      ) : null}
+      {width > 0 && !headerImage ? (
         <svg
           className="nw-conn-cover-svg"
           width={width}
@@ -142,28 +156,18 @@ function ConnectionCover({
               <circle cx="1" cy="1" r="1" fill="#fff" fillOpacity="0.08" />
             </pattern>
           </defs>
-          {headerImage ? (
-            <image
-              href={headerImage}
+          <g clipPath={`url(#${clipId})`}>
+            <rect
               width={width}
               height={CONNECTION_COVER_HEIGHT}
-              preserveAspectRatio="xMidYMid slice"
-              clipPath={`url(#${clipId})`}
+              fill={`url(#${bandId})`}
             />
-          ) : (
-            <g clipPath={`url(#${clipId})`}>
-              <rect
-                width={width}
-                height={CONNECTION_COVER_HEIGHT}
-                fill={`url(#${bandId})`}
-              />
-              <rect
-                width={width}
-                height={CONNECTION_COVER_HEIGHT}
-                fill={`url(#${dotsId})`}
-              />
-            </g>
-          )}
+            <rect
+              width={width}
+              height={CONNECTION_COVER_HEIGHT}
+              fill={`url(#${dotsId})`}
+            />
+          </g>
         </svg>
       ) : null}
       <span className="nw-conn-cover-scrim" aria-hidden />
@@ -330,8 +334,15 @@ export function WebNetworkPage() {
               loading={personalFeed.isLoading}
               error={personalFeed.isError}
               items={personalFeed.data?.items ?? []}
+              suggestions={suggested.filter(
+                (row) => !row.connectionStatus || row.connectionStatus === "none",
+              )}
               onRetry={() => void personalFeed.refetch()}
               onFindPeople={() => setTab("suggestions")}
+              onOpenPerson={openPerson}
+              onConnect={(userId) => connect.mutate(userId)}
+              onDismissSuggestion={(userId) => dismiss.mutate(userId)}
+              connectingId={connect.isPending ? (connect.variables as string | undefined) ?? null : null}
             />
           </main>
           <aside className="nw-col nw-col--right">
@@ -726,7 +737,12 @@ function ConnectionsTab({
                   onClick={() => onOpenPerson(e.person.id)}
                   data-testid={`nw-connection-card-${e.person.id}`}
                 >
-                  <ConnectionCover personId={e.person.id} headerImage={headerImage} />
+                  <ConnectionCover
+                    personId={e.person.id}
+                    headerImage={headerImage}
+                    focusX={e.person.profileHeaderFocusX}
+                    focusY={e.person.profileHeaderFocusY}
+                  />
                   <span className="nw-conn-body">
                     <span className="nw-conn-avatar-wrap">
                       <UserAvatar
@@ -818,36 +834,165 @@ function ConnectionsTab({
   );
 }
 
-function feedHeadline(item: PersonalFeedItem): string {
-  const body = typeof item.metadata?.body === "string" ? item.metadata.body.trim() : "";
-  if (item.type === "network_post" || item.type === "post") {
-    return body || "Shared an update";
+function isNetworkWelcome(item: PersonalFeedItem): boolean {
+  return (
+    item.type === "network_welcome" ||
+    item.id === "featured:network_welcome" ||
+    item.metadata?.featuredKind === "network_welcome"
+  );
+}
+
+function feedCopy(item: PersonalFeedItem): { headline: string; body: string } {
+  if (isNetworkWelcome(item)) {
+    return {
+      headline:
+        typeof item.metadata?.headline === "string"
+          ? item.metadata.headline.trim()
+          : "",
+      body:
+        typeof item.metadata?.body === "string" ? item.metadata.body.trim() : "",
+    };
+  }
+  const body =
+    typeof item.metadata?.body === "string" ? item.metadata.body.trim() : "";
+  if (item.type === "network_post" || item.type === "post" || item.type === "alenio_post") {
+    return { headline: "", body: body || "Shared an update" };
   }
   if (item.type === "celebration") {
     const target =
       typeof item.metadata?.targetName === "string" ? item.metadata.targetName : "a teammate";
-    return `Recognized ${target}`;
+    return { headline: "", body: `Recognized ${target}` };
   }
   if (item.type === "task_milestone") {
     const count = item.metadata?.count;
-    return typeof count === "number" ? `Hit ${count} stars` : "Hit a Stars milestone";
+    return {
+      headline: "",
+      body: typeof count === "number" ? `Hit ${count} stars` : "Hit a Stars milestone",
+    };
   }
-  if (item.type === "member_joined") return "Joined the workspace";
-  return "Workspace update";
+  if (item.type === "member_joined") return { headline: "", body: "Joined the workspace" };
+  return { headline: "", body: "Workspace update" };
+}
+
+function welcomeMedia(item: PersonalFeedItem): { url: string; kind: "image" | "video" } | null {
+  const url = typeof item.metadata?.mediaUrl === "string" ? item.metadata.mediaUrl.trim() : "";
+  if (!url) return null;
+  return {
+    url,
+    kind: item.metadata?.mediaKind === "video" ? "video" : "image",
+  };
+}
+
+function GrowYourNetworkWeb({
+  suggestions,
+  onOpenPerson,
+  onConnect,
+  onDismissSuggestion,
+  connectingId,
+}: {
+  suggestions: ConnectionSuggestionRow[];
+  onOpenPerson: (id: string) => void;
+  onConnect: (userId: string) => void;
+  onDismissSuggestion: (userId: string) => void;
+  connectingId: string | null;
+}) {
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem("alenio.grow-your-network.dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (hidden || suggestions.length === 0) return null;
+  return (
+    <div className="nw-grow-rail" data-testid="grow-your-network-web">
+      <div className="nw-grow-rail-head">
+        <div>
+          <strong>Grow your network</strong>
+          <span>People you may know</span>
+        </div>
+        <button
+          type="button"
+          className="nw-grow-rail-dismiss"
+          aria-label="Dismiss grow your network"
+          onClick={() => {
+            setHidden(true);
+            try {
+              localStorage.setItem("alenio.grow-your-network.dismissed", "1");
+            } catch {
+              /* ignore */
+            }
+          }}
+        >
+          <X size={14} strokeWidth={2.2} />
+        </button>
+      </div>
+      <div className="nw-grow-rail-scroll">
+        {suggestions.slice(0, 12).map((suggestion) => {
+          const name = suggestion.person.name?.trim() || "Alenio member";
+          const title = suggestion.person.profileTitle?.trim();
+          return (
+            <article key={suggestion.person.id} className="nw-grow-card">
+              <button
+                type="button"
+                className="nw-grow-card-dismiss"
+                aria-label={`Remove ${name}`}
+                onClick={() => onDismissSuggestion(suggestion.person.id)}
+              >
+                <X size={11} strokeWidth={2.4} />
+              </button>
+              <button
+                type="button"
+                className="nw-grow-card-identity"
+                onClick={() => onOpenPerson(suggestion.person.id)}
+              >
+                <UserAvatar
+                  user={suggestion.person}
+                  className="nw-grow-card-avatar"
+                  imgClassName="nw-grow-card-avatar-img"
+                />
+                <strong>{name}</strong>
+                <span>{title || " "}</span>
+              </button>
+              <button
+                type="button"
+                className="nw-grow-card-connect"
+                disabled={connectingId != null && connectingId !== suggestion.person.id}
+                onClick={() => onConnect(suggestion.person.id)}
+              >
+                <UserPlus size={13} strokeWidth={2.4} />
+                {connectingId === suggestion.person.id ? "…" : "Connect"}
+              </button>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 function PersonalFeedPanel({
   loading,
   error,
   items,
+  suggestions,
   onRetry,
   onFindPeople,
+  onOpenPerson,
+  onConnect,
+  onDismissSuggestion,
+  connectingId,
 }: {
   loading: boolean;
   error: boolean;
   items: PersonalFeedItem[];
+  suggestions: ConnectionSuggestionRow[];
   onRetry: () => void;
   onFindPeople: () => void;
+  onOpenPerson: (id: string) => void;
+  onConnect: (userId: string) => void;
+  onDismissSuggestion: (userId: string) => void;
+  connectingId: string | null;
 }) {
   return (
     <section className="dm-card dm-panel" data-testid="personal-feed-panel" aria-label="Your Feed">
@@ -881,15 +1026,79 @@ function PersonalFeedPanel({
       ) : null}
       {!loading && items.length > 0 ? (
         <ul className="nw-personal-feed-list">
-          {items.map((item) => (
-            <li key={item.id} className="nw-personal-feed-item">
-              <div className="nw-personal-feed-meta">
-                <strong>{item.user?.name?.trim() || "Someone"}</strong>
-                <span className="nw-personal-feed-badge">{item.sourceLabel}</span>
-              </div>
-              <p>{feedHeadline(item)}</p>
-            </li>
-          ))}
+          {items.map((item) => {
+            const welcome = isNetworkWelcome(item);
+            const media = welcome ? welcomeMedia(item) : null;
+            const copy = feedCopy(item);
+            return (
+              <li
+                key={item.id}
+                className={`nw-personal-feed-item${welcome ? " nw-personal-feed-item--welcome" : ""}`}
+                data-testid={welcome ? "network-welcome-web-card" : undefined}
+              >
+                <div className="nw-personal-feed-meta">
+                  {welcome ? (
+                    <img
+                      src="/alenio-icon.png"
+                      alt=""
+                      className="nw-personal-feed-avatar"
+                    />
+                  ) : null}
+                  <div className="nw-personal-feed-meta-copy">
+                    <strong>
+                      {welcome
+                        ? "Alenio Network"
+                        : item.user?.name?.trim() || "Someone"}
+                      {welcome ? (
+                        <span className="nw-verified" aria-label="Verified" />
+                      ) : null}
+                    </strong>
+                    {!welcome ? (
+                      <span className="nw-personal-feed-badge">{item.sourceLabel}</span>
+                    ) : null}
+                  </div>
+                </div>
+                {copy.headline ? (
+                  <h4 className="nw-personal-feed-headline">{copy.headline}</h4>
+                ) : null}
+                {copy.body ? (
+                  <p className={welcome ? "nw-personal-feed-body" : undefined}>
+                    {copy.body}
+                  </p>
+                ) : null}
+                {media ? (
+                  media.kind === "video" ? (
+                    <video
+                      className="nw-personal-feed-media"
+                      src={media.url}
+                      controls
+                    />
+                  ) : (
+                    <img
+                      className="nw-personal-feed-media"
+                      src={media.url}
+                      alt=""
+                    />
+                  )
+                ) : null}
+                {welcome ? (
+                  <div className="nw-personal-feed-engage" aria-hidden>
+                    <span>Like</span>
+                    <span>Comment</span>
+                  </div>
+                ) : null}
+                {welcome ? (
+                  <GrowYourNetworkWeb
+                    suggestions={suggestions}
+                    onOpenPerson={onOpenPerson}
+                    onConnect={onConnect}
+                    onDismissSuggestion={onDismissSuggestion}
+                    connectingId={connectingId}
+                  />
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </section>

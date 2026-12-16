@@ -1,19 +1,24 @@
-import React from "react";
+import React, { type ComponentType } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { type LucideIcon } from "lucide-react-native";
+
+type EmptyIcon = ComponentType<{
+  size?: number;
+  color?: string;
+  strokeWidth?: number;
+}>;
 
 /** Quiet mark for a blank Goals or Check-ins page. The icon says which one. */
 export function DevelopmentEmptyMark({
   icon: Icon,
   label,
 }: {
-  icon: LucideIcon;
+  icon: EmptyIcon;
   label: string;
 }) {
   return (
     <View accessibilityRole="image" accessibilityLabel={label} style={styles.markHalo}>
       <View style={styles.markTile}>
-        <Icon size={26} color="#4361EE" strokeWidth={2.1} />
+        <Icon size={26} color="#0284C7" strokeWidth={2.1} />
       </View>
     </View>
   );
@@ -29,7 +34,7 @@ export function DevelopmentEmptyState({
   body,
   testID,
 }: {
-  icon: LucideIcon;
+  icon: EmptyIcon;
   title: string;
   body: string;
   testID?: string;
@@ -54,7 +59,7 @@ const styles = StyleSheet.create({
     borderRadius: 38,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F4F1FF",
+    backgroundColor: "#E0F2FE",
   },
   markTile: {
     width: 48,
@@ -64,7 +69,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "#FFFFFF",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E4DFF8",
+    borderColor: "#BAE6FD",
   },
   wrap: { paddingVertical: 12, paddingHorizontal: 12, alignItems: "center" },
   halo: {
@@ -73,7 +78,7 @@ const styles = StyleSheet.create({
     borderRadius: 25,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F4F1FF",
+    backgroundColor: "#E0F2FE",
   },
   iconTile: {
     width: 33,
@@ -82,7 +87,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#E6E1FF",
+    borderColor: "#BAE6FD",
     backgroundColor: "#FFFFFF",
   },
   title: {

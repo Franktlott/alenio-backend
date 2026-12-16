@@ -162,13 +162,17 @@ export function IncomingVideoCallBanner() {
           <View style={styles.content}>
             <View style={styles.topRow}>
               <LiveDot />
-              <Text style={styles.label}>Incoming call</Text>
+              <Text style={styles.label}>
+                {invite.callKind === "check_in" ? "Check-in started" : "Incoming call"}
+              </Text>
             </View>
             <Text style={styles.title} numberOfLines={1}>
               {invite.callerName || "Someone"}
             </Text>
             <Text style={styles.meta} numberOfLines={1}>
-              started a video call.
+              {invite.callKind === "check_in"
+                ? "Join the scheduled check-in."
+                : "started a video call."}
             </Text>
           </View>
           <View style={styles.actions}>

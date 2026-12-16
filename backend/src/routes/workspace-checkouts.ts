@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { auth } from "../auth";
 import { prisma } from "../prisma";
 import { authGuard } from "../middleware/auth-guard";
-import { createPendingWorkspaceCheckout } from "../lib/pending-workspace-checkout";
+import { createPendingWorkspaceCheckout, reconcilePendingWorkspaceCheckout } from "../lib/pending-workspace-checkout";
 
 type Variables = {
   user: typeof auth.$Infer.Session.user | null;
@@ -48,7 +48,8 @@ workspaceCheckoutsRouter.post("/", async (c) => {
 workspaceCheckoutsRouter.get("/:checkoutId", async (c) => {
   const user = c.get("user")!;
   const checkoutId = c.req.param("checkoutId");
-  const checkout = await prisma.pendingWorkspaceCheckout.findFirst({
+  c.header("Cache-Control", "no-store");
+  const loadCheckout = () => prisma.pendingWorkspaceCheckout.findFirst({
     where: { id: checkoutId, userId: user.id },
     include: {
       team: {
@@ -71,22 +72,37 @@ workspaceCheckoutsRouter.get("/:checkoutId", async (c) => {
       },
     },
   });
+  let checkout = await loadCheckout();
   if (!checkout) {
     return c.json({ error: { code: "NOT_FOUND", message: "Workspace checkout not found." } }, 404);
   }
 
-  let status = checkout.status;
-  if (["pending", "awaiting_payment"].includes(status) && checkout.expiresAt.getTime() <= Date.now()) {
-    await prisma.pendingWorkspaceCheckout.update({
-      where: { id: checkout.id },
+  if (["pending", "awaiting_payment", "expired"].includes(checkout.status) && checkout.stripeCheckoutSessionId) {
+    try {
+      await reconcilePendingWorkspaceCheckout({
+        id: checkout.id,
+        userId: user.id,
+        stripeCheckoutSessionId: checkout.stripeCheckoutSessionId,
+      });
+    } catch (error) {
+      console.error("[workspace-checkout] Status verification failed", checkoutId, error);
+      const current = await loadCheckout();
+      if (current?.status !== "completed") {
+        return c.json({ error: { code: "CHECKOUT_STATUS_UNAVAILABLE", message: "Could not verify your payment right now. Check workspace status again before starting another checkout." } }, 502);
+      }
+    }
+    checkout = await loadCheckout() ?? checkout;
+  } else if (checkout.status === "pending" && checkout.expiresAt.getTime() <= Date.now()) {
+    await prisma.pendingWorkspaceCheckout.updateMany({
+      where: { id: checkout.id, status: "pending", stripeCheckoutSessionId: null },
       data: { status: "expired", nameKey: null },
     });
-    status = "expired";
+    checkout = await loadCheckout() ?? checkout;
   }
   return c.json({
     data: {
       checkoutId: checkout.id,
-      status: ["processing", "awaiting_payment"].includes(status) ? "pending" : status,
+      status: ["processing", "awaiting_payment"].includes(checkout.status) ? "pending" : checkout.status,
       teamId: checkout.teamId,
       team: checkout.team ? { ...checkout.team, role: "owner" as const } : null,
     },

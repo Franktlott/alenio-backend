@@ -249,18 +249,20 @@ export default function OnboardingScreen() {
     setIsFinalizingCheckout(true);
     setError(null);
     try {
-      for (let attempt = 0; attempt < 30; attempt += 1) {
+      const deadline = Date.now() + 30_000;
+      do {
         const status = await fetchPaidWorkspaceCheckout(paidCheckoutId);
         if (status.status === "completed" && status.team) {
           await finishCreatedWorkspace(status.team, "paid");
           return;
         }
         if (status.status === "expired" || status.status === "failed") {
-          throw new Error("Checkout did not complete. No workspace was created.");
+          throw new Error("This checkout did not create a workspace. If Stripe showed a successful payment, check this checkout again or contact support before paying again.");
         }
-        await new Promise((resolve) => setTimeout(resolve, 1_000));
-      }
-      throw new Error("Workspace setup is still finishing. Tap Check Workspace Status in a moment.");
+        if (Date.now() + 2_000 >= deadline) break;
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      } while (Date.now() < deadline);
+      throw new Error("Workspace setup hasn’t been confirmed yet. Tap Check Workspace Status again before starting another checkout.");
     } catch (err) {
       setError(workspaceCreationErrorMessage(err));
     } finally {

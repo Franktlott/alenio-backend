@@ -59,11 +59,10 @@ export function TaskShowingRow({
           testID="task-filter-button"
         >
           <SlidersHorizontal
-            size={14}
+            size={16}
             color={filtersActive ? theme.accent : theme.secondary}
             strokeWidth={2.2}
           />
-          <Text style={[styles.filterLabel, { color: filtersActive ? theme.accent : theme.ink }]}>Filters</Text>
         </Pressable>
       </View>
     </View>
@@ -96,16 +95,11 @@ const styles = StyleSheet.create({
     textAlignVertical: "center",
   },
   filter: {
+    width: CONTROL_HEIGHT,
     height: CONTROL_HEIGHT,
-    paddingHorizontal: 8,
-    flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    justifyContent: "center",
     borderRadius: CONTROL_RADIUS,
     borderWidth: StyleSheet.hairlineWidth,
-  },
-  filterLabel: {
-    ...overviewType.supporting,
-    fontWeight: "600",
   },
 });

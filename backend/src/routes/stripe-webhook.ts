@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import Stripe from "stripe";
 import { env } from "../env";
+import { prisma } from "../prisma";
 import {
   applySubscriptionFromStripeSubscription,
   getStripeClient,
@@ -10,6 +11,7 @@ import { completeOwnershipTransferFromSetupSession } from "../lib/ownership-tran
 import { recordPaidInvoiceForPlay, recordRefundForPlay } from "../lib/play-external-links";
 import {
   finalizePendingWorkspaceCheckout,
+  isSettledWorkspaceCheckout,
   markPendingWorkspaceCheckoutAwaitingPayment,
 } from "../lib/pending-workspace-checkout";
 
@@ -30,7 +32,7 @@ export async function handleStripeWebhook(c: Context): Promise<Response> {
 
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(rawBody, sig, secret);
+    event = await stripe.webhooks.constructEventAsync(rawBody, sig, secret);
   } catch (err) {
     console.error("[stripe/webhook] Signature verification failed:", err);
     return c.json({ error: "Invalid signature" }, 400);
@@ -56,7 +58,7 @@ export async function handleStripeWebhook(c: Context): Promise<Response> {
           const subscription = await stripe.subscriptions.retrieve(subId, {
             expand: ["items.data"],
           });
-          if (subscription.status !== "active") {
+          if (!isSettledWorkspaceCheckout(session) || subscription.status !== "active") {
             await markPendingWorkspaceCheckoutAwaitingPayment(
               pendingCheckoutId,
               session.id,
@@ -100,7 +102,14 @@ export async function handleStripeWebhook(c: Context): Promise<Response> {
       case "customer.subscription.updated":
       case "customer.subscription.deleted": {
         const raw = event.data.object as Stripe.Subscription;
-        const teamId = raw.metadata?.team_id?.trim();
+        const pendingCheckoutId = raw.metadata?.pending_workspace_checkout_id?.trim();
+        const checkout = !raw.metadata?.team_id?.trim() && pendingCheckoutId
+          ? await prisma.pendingWorkspaceCheckout.findUnique({
+              where: { id: pendingCheckoutId, stripeSubscriptionId: raw.id },
+              select: { teamId: true },
+            })
+          : null;
+        const teamId = raw.metadata?.team_id?.trim() || checkout?.teamId;
         if (!teamId) {
           console.warn(`[stripe/webhook] ${event.type} missing metadata.team_id`, raw.id);
           break;

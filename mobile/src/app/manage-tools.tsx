@@ -77,7 +77,7 @@ export default function ManageToolsScreen() {
       }
     >
       <Text style={styles.intro}>
-        Tools stay off the Overview until you activate them. Turning Forms & Checklists off hides it from members and keeps all your forms, schedules and responses. Owners and leaders can still manage it.
+        Tools stay off the Overview until you activate them. Turning Forms off hides it from members and keeps all your forms, schedules and responses. Owners and leaders can still manage it.
       </Text>
       {teamId && (sessionPending || settings.isLoading || toggle.isPending) ? (
         <Text style={styles.intro} accessibilityLiveRegion="polite" testID="forms-settings-status">

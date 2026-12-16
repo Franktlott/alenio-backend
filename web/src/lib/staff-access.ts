@@ -55,6 +55,7 @@ const PAGES: Array<{ prefix: string; ability: StaffAbility }> = [
   { prefix: "/admin/home-insights", ability: "content.view" },
   { prefix: "/admin/home-workspace", ability: "content.view" },
   { prefix: "/admin/feed-posts", ability: "content.view" },
+  { prefix: "/admin/featured-content", ability: "content.view" },
   { prefix: "/admin/seneca", ability: "seneca.view" },
   { prefix: "/admin/notifications", ability: "notifications.view" },
   { prefix: "/admin/activity", ability: "activity.view" },

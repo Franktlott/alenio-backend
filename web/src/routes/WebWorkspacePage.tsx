@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, KeyRound, Plus } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -7,6 +7,7 @@ import { WorkspaceCreateJoinModals } from "../components/WorkspaceCreateJoinModa
 import { WorkspaceCalendar } from "../components/workspace/WorkspaceCalendar";
 import { PeopleTeamPage } from "../components/workspace/PeopleTeamPage";
 import { WorkspaceMomentumPanel } from "../components/workspace/WorkspaceMomentumPanel";
+import { WorkspaceOverviewCover } from "../components/workspace/WorkspaceOverviewCover";
 import { WorkspaceOverviewRecentUpdates } from "../components/workspace/WorkspaceOverviewRecentUpdates";
 import { WorkspaceFeed } from "../components/workspace/WorkspaceFeed";
 import { WorkspaceSubNav, type WorkspaceSection } from "../components/workspace/WorkspaceSubNav";
@@ -25,6 +26,7 @@ import {
 } from "../lib/api";
 import { setPersistedEnterpriseTeamId, switchEnterpriseWorkspace } from "../lib/enterprise-selected-team";
 import { queryKeys } from "../lib/query-keys";
+import { useTeamTaskRealtime } from "../lib/use-team-task-realtime";
 import { resolveUserImageUrl } from "../lib/user-avatar";
 import "./discover/discover-manage.css";
 import "./web-network.css";
@@ -33,17 +35,16 @@ import "./web-workspace-sections.css";
 
 const MANAGER_ROLES = new Set(["owner", "team_leader"]);
 
-const SECTION_SUBTITLE: Record<WorkspaceSection, string> = {
-  overview: "What's coming up for your workspace.",
+const SECTION_SUBTITLE: Record<Exclude<WorkspaceSection, "overview" | "members">, string> = {
   tasks: "Assign, track and finish the work that keeps the day running.",
   calendar: "Events, shifts and meetings for everyone in the workspace.",
-  members: "Everyone on the team, in one place.",
   momentum: "Fill stars with assigned tasks and spot who could use a nudge.",
 };
 
 /** Workspace pages: a section menu beside the rail, then Overview (feed + calendar) or one section. */
 export function WebWorkspacePage({ section = "overview" }: { section?: WorkspaceSection }) {
-  const { me, teams, selectedTeamId, setSelectedTeamId } = useEnterpriseShell();
+  const { me, teams, selectedTeamId, setSelectedTeamId, workspaceAccess } = useEnterpriseShell();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const openPerson = useCallback((id: string) => navigate(`/people/${encodeURIComponent(id)}`), [navigate]);
   const [brokenLogo, setBrokenLogo] = useState<string | null>(null);
@@ -66,7 +67,15 @@ export function WebWorkspacePage({ section = "overview" }: { section?: Workspace
     queryFn: () => fetchWebTeamTasks(team!.id),
     enabled: Boolean(team) && team?.hasTeamFeatures !== false,
     staleTime: 30_000,
+    refetchOnMount: section === "calendar" || section === "overview" ? "always" : true,
   });
+  const refreshCalendarTasks = useCallback(({ teamId }: { teamId: string }) => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.teamTasks(teamId) });
+  }, [queryClient]);
+  useTeamTaskRealtime(
+    team?.hasTeamFeatures !== false && (section === "calendar" || section === "overview") ? team?.id : null,
+    refreshCalendarTasks,
+  );
 
   const canInvite = MANAGER_ROLES.has(detail.data?.myRole ?? team?.role ?? "");
   const memberStats = useQuery({
@@ -144,7 +153,18 @@ export function WebWorkspacePage({ section = "overview" }: { section?: Workspace
         onInvite={canInvite ? () => setInviteOpen(true) : undefined}
       />
       <div className={`dm-page nw-page ws-page ws-page--${section}`}>
-        {section === "members" ? null : (
+        {section === "overview" ? (
+          <WorkspaceOverviewCover
+            key={team.id}
+            teamId={team.id}
+            name={team.name}
+            image={detail.data ? detail.data.image : team.image}
+            coverImage={detail.data?.coverImage}
+            timezone={detail.data?.timezone}
+            memberCount={detail.data?._count?.members ?? detail.data?.members.length ?? team._count?.members}
+            canEdit={Boolean(detail.data && canModerate && workspaceAccess?.teamId === team.id && workspaceAccess.canWrite)}
+          />
+        ) : section === "members" ? null : (
           <header className="dm-hero nw-hero ws-hero">
             <img src="/alenio-home-hero-afternoon.jpg" alt="" className="dm-hero-photo" />
             <div className="dm-hero-fade" aria-hidden />
@@ -193,7 +213,7 @@ export function WebWorkspacePage({ section = "overview" }: { section?: Workspace
                   />
                 </div>
               ) : null}
-              <WorkspaceCalendar teamId={team.id} meId={me.id} canManage={canModerate} tasks={tasks.data} />
+              <WorkspaceCalendar teamId={team.id} meId={me.id} canManage={canModerate} tasks={tasks.data} tasksLoading={tasks.isLoading} />
             </main>
           </div>
         ) : (
@@ -219,7 +239,7 @@ export function WebWorkspacePage({ section = "overview" }: { section?: Workspace
               />
             ) : section === "calendar" ? (
               <div className="ws-section-cal">
-                <WorkspaceCalendar teamId={team.id} meId={me.id} canManage={canModerate} tasks={tasks.data} />
+                <WorkspaceCalendar teamId={team.id} meId={me.id} canManage={canModerate} tasks={tasks.data} tasksLoading={tasks.isLoading} />
               </div>
             ) : section === "members" ? (
               <PeopleTeamPage

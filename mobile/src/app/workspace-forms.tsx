@@ -6,18 +6,19 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useNavigation, usePreventRemove, type NavigationAction } from "expo-router/react-navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, FileText, Info, Plus } from "lucide-react-native";
-import { calendarStyles } from "@/components/workspace/calendar-chrome";
 import { AppText, Button } from "@/components/ui";
 import { FormDesigner } from "@/components/forms/FormDesigner";
-import { FormScheduleEditor } from "@/components/forms/FormScheduleEditor";
+import { FormDetails, type Tab as DetailTab } from "@/components/forms/FormDetails";
 import { FormAnswerFields } from "@/components/forms/FormAnswerFields";
 import { FormScrollLockProvider, useFormScrollLockState } from "@/components/forms/form-scroll-lock";
 import { SenecaGenerateFormSheet } from "@/components/forms/SenecaGenerateFormSheet";
 import { FormCreateSheet } from "@/components/forms/FormCreateSheet";
 import { FormLibraryView, type FormLibraryEntry } from "@/components/forms/FormLibraryView";
 import { FormPhonePreview } from "@/components/forms/FormPhonePreview";
-import { FormCard, FormCardFooter, FormCardHeader, FormScreenBand, formCardChrome } from "@/components/forms/FormCard";
+import { FormScreenBand, formCardChrome } from "@/components/forms/FormCard";
 import { FormPrimaryButton as Primary } from "@/components/forms/FormScreenChrome";
+import { FormCompletionSession } from "@/components/forms/FormCompletionSession";
+import { FormTakingBody } from "@/components/forms/FormTaking";
 import { workspaceColorsFor } from "@/components/workspace/workspace-colors";
 import { ApiError } from "@/lib/api/api";
 import {
@@ -32,17 +33,36 @@ import {
   type FormAnswer, type FormAnswers, type FormDefinition, type FormDraft, type FormLibrary, type FormPublished, type FormResponse,
 } from "@/lib/forms";
 import { useFormsSettings } from "@/lib/use-forms-settings";
-import { fitsFormPhoneSplit } from "@/lib/form-phone-layout";
+import { fitsFormPhoneSplit, usesFormLibrarySplit } from "@/lib/form-phone-layout";
+import { useFormDisplay } from "@/lib/use-form-display";
 import { MODAL_SUPPORTED_ORIENTATIONS } from "@/lib/modal-supported-orientations";
 import { SafeKeyboardAvoidingView } from "@/lib/safe-keyboard-controller";
 
-type Screen = "draft" | "fill" | "responses" | "response";
+type Screen = "manage" | "details" | "draft" | "fill" | "responses" | "response";
 type Context = { userId: string; teamId: string };
 type FormContext = Context & { id: string };
 
-function openForm(teamId: string, view: Screen, id: string, responseId?: string, occurrenceId?: string) {
+function formParams(teamId: string, view: Screen, id: string, responseId?: string, occurrenceId?: string, tab?: string) {
   // `screen` and `params` are reserved by React Navigation, so use `view`.
-  router.push({ pathname: "/workspace-forms", params: { teamId, view, id, ...(responseId ? { responseId } : {}), ...(occurrenceId ? { occurrenceId } : {}) } });
+  return {
+    teamId,
+    view,
+    id,
+    ...(responseId ? { responseId } : {}),
+    ...(occurrenceId ? { occurrenceId } : {}),
+    ...(tab ? { tab } : {}),
+  };
+}
+
+function openForm(teamId: string, view: Screen, id: string, responseId?: string, occurrenceId?: string, tab?: string) {
+  router.push({ pathname: "/workspace-forms", params: formParams(teamId, view, id, responseId, occurrenceId, tab) });
+}
+
+/** Switch library ↔ details/manage without stacking a second Forms screen. */
+function showForm(teamId: string, view: Screen, id: string, responseId?: string, tab?: string) {
+  // navigate updates params on the existing Forms route; setParams alone can
+  // drop `view` when it was never in the original URL.
+  router.navigate({ pathname: "/workspace-forms", params: formParams(teamId, view, id, responseId, undefined, tab) });
 }
 
 function back() {
@@ -50,18 +70,22 @@ function back() {
   else router.replace("/(app)/execute");
 }
 
+/** Leave a details/manage view without popping Forms off the stack. */
+function backToLibrary(teamId: string) {
+  router.setParams({ teamId, view: undefined, id: undefined, responseId: undefined, tab: undefined });
+}
+
 function useTheme() {
   return workspaceColorsFor(useColorScheme() === "dark");
 }
 
-/** The same white pill as Calendar's "Add event": accent text and plus, no solid fill. */
+/** Compact create control for the Library pane header. */
 function NewFormButton({ onPress, disabled, loading }: { onPress: () => void; disabled?: boolean; loading?: boolean }) {
   const theme = useTheme();
-  return <Pressable onPress={onPress} disabled={disabled} hitSlop={8} accessibilityRole="button" accessibilityLabel="New"
+  return <Pressable onPress={onPress} disabled={disabled} hitSlop={8} accessibilityRole="button" accessibilityLabel="New form"
     accessibilityState={{ disabled: Boolean(disabled), busy: Boolean(loading) }}
-    style={[calendarStyles.action, { backgroundColor: theme.control }, disabled && { opacity: 0.6 }]} testID="forms-new-blank">
-    {loading ? <ActivityIndicator size="small" color={theme.accent} /> : <Plus size={13} color={theme.accent} strokeWidth={2.4} />}
-    <AppText variant="body" color={theme.accent} style={{ fontSize: 12, lineHeight: 16, fontWeight: "600" }}>New</AppText>
+    style={[styles.newButton, { backgroundColor: theme.plum }, disabled && { opacity: 0.6 }]} testID="forms-new-blank">
+    {loading ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Plus size={18} color="#FFFFFF" strokeWidth={2.4} />}
   </Pressable>;
 }
 
@@ -74,8 +98,8 @@ function dateLabel(date: string) {
 }
 
 export default function WorkspaceForms() {
-  const { teamId, view: screen, id, responseId, occurrenceId, opensAt } = useLocalSearchParams<{
-    teamId?: string; view?: Screen; id?: string; responseId?: string; occurrenceId?: string; opensAt?: string;
+  const { teamId, view: screen, id, responseId, occurrenceId, opensAt, tab } = useLocalSearchParams<{
+    teamId?: string; view?: Screen; id?: string; responseId?: string; occurrenceId?: string; opensAt?: string; tab?: string;
   }>();
   const { settings, userId, sessionPending } = useFormsSettings(teamId);
   const navigation = useNavigation();
@@ -85,18 +109,18 @@ export default function WorkspaceForms() {
   useEffect(() => {
     navigation.setOptions({ gestureEnabled: !formOpen, fullScreenGestureEnabled: false });
   }, [navigation, formOpen]);
-  if (!teamId) return <Page title="Forms & Checklists"><Notice message="Choose a workspace to open Forms." /></Page>;
-  if (sessionPending || (userId && settings.isPending)) return <Page title="Forms & Checklists"><Loading /></Page>;
-  if (!userId) return <Page title="Forms & Checklists"><Notice message="Sign in to open workspace forms." /></Page>;
+  if (!teamId) return <Page title="Forms"><Notice message="Choose a workspace to open Forms." /></Page>;
+  if (sessionPending || (userId && settings.isPending)) return <Page title="Forms"><Loading /></Page>;
+  if (!userId) return <Page title="Forms"><Notice message="Sign in to open workspace forms." /></Page>;
   if (settings.isError && (!settings.data || !canUseLocalDrafts(settings.error))) {
-    return <Page title="Forms & Checklists"><Failure error={settings.error} retry={() => void settings.refetch()} /></Page>;
+    return <Page title="Forms"><Failure error={settings.error} retry={() => void settings.refetch()} /></Page>;
   }
   const access = settings.data;
-  if (!access?.enabled && !access?.canManage) return <Page title="Forms & Checklists"><Notice message="Forms is turned off for this workspace." /></Page>;
-  if (!access) return <Page title="Forms & Checklists"><Notice message="Forms & Checklists is turned off for this workspace." /></Page>;
+  if (!access?.enabled && !access?.canManage) return <Page title="Forms"><Notice message="Forms is turned off for this workspace." /></Page>;
+  if (!access) return <Page title="Forms"><Notice message="Forms is turned off for this workspace." /></Page>;
   const context = { userId, teamId };
   if (id && (screen === "draft" || screen === "responses" || screen === "response")) {
-    if (!access.canManage) return <Page title="Forms & Checklists"><Notice message="Only workspace owners and leaders can open this page." /></Page>;
+    if (!access.canManage) return <Page title="Forms"><Notice message="Only workspace owners and leaders can open this page." /></Page>;
     if (screen === "draft") return <DraftPage key={`${userId}:${teamId}:${id}`} {...context} id={id} />;
     if (screen === "response" && responseId) return <ResponsePage {...context} id={id} responseId={responseId} />;
     return <ResponsesPage {...context} id={id} />;
@@ -104,25 +128,50 @@ export default function WorkspaceForms() {
   // Scheduled work that hasn't opened gets a quiet read-only notice: no fields, no submit, no timers.
   if (id && screen === "fill" && occurrenceId && isNotOpenYet(opensAt)) return <NotOpenYet teamId={teamId} userId={userId} id={id} opensAt={opensAt!} />;
   if (id && screen === "fill") return <FillPage key={`${userId}:${teamId}:${id}:${occurrenceId ?? ""}`} {...context} id={id} occurrenceId={occurrenceId} />;
-  return <LibraryPage key={`${userId}:${teamId}`} {...context} canManage={access.canManage} />;
+  const manage = screen === "manage" && access.canManage;
+  // Duo / wide: open form details inside the library split, not a standalone page.
+  if (id && screen === "details") {
+    return <LibraryDetailsRoute key={`${userId}:${teamId}:details:${id}`} {...context} id={id} canManage={access.canManage}
+      initialTab={tab === "activity" ? "Activity" : undefined} />;
+  }
+  return <LibraryPage key={`${userId}:${teamId}:${manage}`} {...context} canManage={access.canManage} manage={manage} />;
+}
+
+/** Wide / Duo: always open details inside the library split. Phones: full details page. */
+function LibraryDetailsRoute({ teamId, userId, id, canManage, initialTab }: FormContext & { canManage: boolean; initialTab?: DetailTab }) {
+  const { width, height } = useWindowDimensions();
+  const { spanned, iconRailEdge, systemBarEdge } = useFormDisplay();
+  const duo = Boolean(spanned || iconRailEdge || systemBarEdge);
+  const embed = usesFormLibrarySplit(width, height, { duo, openingDetails: true });
+  if (embed) return <LibraryPage teamId={teamId} userId={userId} canManage={canManage} manage={false} focusId={id} />;
+  return <DetailsPage teamId={teamId} userId={userId} id={id} canManage={canManage} initialTab={initialTab} />;
 }
 
 function Page({ title, subtitle, children, footer, aside }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode; aside?: ReactNode }) {
   const theme = useTheme();
   const { scrollEnabled, setLocked } = useFormScrollLockState();
+  const { sceneInsetLeft, sceneInsetRight } = useFormDisplay();
   return (
     <FormScrollLockProvider setLocked={setLocked}>
-    <SafeAreaView edges={["left", "right", "bottom"]} style={[styles.page, { backgroundColor: theme.neutral }]} testID="workspace-forms-screen">
+    <SafeAreaView edges={["bottom"]} style={[styles.page, { backgroundColor: theme.surface }]} testID="workspace-forms-screen">
       <FormScreenBand onBack={back} />
-      <View style={[styles.stage, aside ? styles.stageSplit : null]} testID={aside ? "forms-split" : undefined}>
-        <FormCard style={styles.main}>
-          <FormCardHeader icon={<FileText size={formCardChrome.headerGlyph} color={theme.accent} />} title={title} meta={subtitle} />
+      <View style={[styles.stage, aside ? styles.stageSplit : null, { paddingLeft: 16 + sceneInsetLeft, paddingRight: 16 + sceneInsetRight }]} testID={aside ? "forms-split" : undefined}>
+        <View style={styles.main}>
+          <View style={styles.pageHeader} testID="forms-page-header">
+            <View style={[styles.iconTile, { backgroundColor: theme.soft }]}>
+              <FileText size={formCardChrome.headerGlyph} color={theme.accent} />
+            </View>
+            <View style={styles.flex}>
+              <AppText variant="sectionTitle" color={theme.ink} accessibilityRole="header" numberOfLines={2}>{title}</AppText>
+              {subtitle ? <AppText variant="supporting" color={theme.secondary} numberOfLines={2}>{subtitle}</AppText> : null}
+            </View>
+          </View>
           <ScrollView style={styles.body} scrollEnabled={scrollEnabled} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
             contentContainerStyle={styles.bodyContent} automaticallyAdjustKeyboardInsets={!aside}>
             <View style={styles.content}>{children}</View>
           </ScrollView>
-          {footer ? <FormCardFooter>{footer}</FormCardFooter> : null}
-        </FormCard>
+          {footer ? <View style={[styles.pageFooter, { borderTopColor: theme.border }]}>{footer}</View> : null}
+        </View>
         {aside ? <SafeKeyboardAvoidingView behavior="padding" automaticOffset style={styles.aside}>{aside}</SafeKeyboardAvoidingView> : null}
       </View>
     </SafeAreaView>
@@ -174,9 +223,8 @@ function LibraryRow({ title, subtitle, label, onPress, testID }: { title: string
   );
 }
 
-function LibraryPage({ teamId, userId, canManage }: Context & { canManage: boolean }) {
+function LibraryPage({ teamId, userId, canManage, manage, focusId }: Context & { canManage: boolean; manage: boolean; focusId?: string }) {
   const theme = useTheme();
-  const [deleteTarget, setDeleteTarget] = useState<FormLibraryEntry>();
   const client = useQueryClient();
   const key = formsKey(userId, teamId);
   const library = useQuery({ queryKey: key, queryFn: () => formsApi.library(teamId), networkMode: "always" });
@@ -206,37 +254,32 @@ function LibraryPage({ teamId, userId, canManage }: Context & { canManage: boole
   const publishedIds = new Set(published.map((form) => form.formId));
   const showDrafts = canManage && (library.isSuccess || isUnavailable || library.isPending);
   const stats = library.data?.stats ?? {};
-  const schedules = library.data?.schedules ?? {};
-  // Managers see activity first; members see the version.
-  const published_metadata = (form: FormPublished, local: boolean) => {
-    const count = stats[form.formId]?.responseCount;
-    const noun = "response";
-    const edits = local ? " · Draft edits on this device" : "";
-    if (canManage && count !== undefined) return `${count} ${noun}${count === 1 ? "" : "s"} · Updated ${dateLabel(form.publishedAt)}${edits}`;
-    return `Version ${form.version} · ${dateLabel(form.publishedAt)}${edits}`;
-  };
   const entries: FormLibraryEntry[] = [
     ...published.map((form): FormLibraryEntry => ({
       id: form.formId,
       status: "Published",
-      schedule: schedules[form.formId],
+      responseCount: canManage ? stats[form.formId]?.responseCount : undefined,
       archived: Boolean(drafts.get(form.formId)?.archivedAt),
       definition: form.definition,
-      metadata: published_metadata(form, recoveredIds.has(form.formId)),
       updatedAt: form.publishedAt,
       version: form.version,
     })),
     ...(showDrafts ? [...drafts.values()].filter((draft) => !publishedIds.has(draft.id)).map((draft): FormLibraryEntry => ({
       id: draft.id,
       status: "Draft",
-      schedule: schedules[draft.id],
       archived: Boolean(draft.archivedAt),
       definition: draft.definition,
-      metadata: recoveredIds.has(draft.id) ? "Edits on this device" : `Edited ${dateLabel(draft.updatedAt)}`,
       updatedAt: draft.updatedAt,
     })) : []),
   ];
   entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // Everyone sees published forms. Managers also see drafts here; archived stays under the footer / Manage.
+  const listed = manage
+    ? entries
+    : canManage
+      ? entries.filter((entry) => !entry.archived)
+      : entries.filter((entry) => entry.status === "Published" && !entry.archived);
+  const hiddenCount = entries.length - listed.length;
   const [creating, setCreating] = useState(false);
   const [createStep, setCreateStep] = useState<"start" | "templates">("start");
   const openCreate = (step: "start" | "templates" = "start") => { setCreateStep(step); setCreating(true); };
@@ -255,6 +298,52 @@ function LibraryPage({ teamId, userId, canManage }: Context & { canManage: boole
       void client.invalidateQueries({ queryKey: key });
     },
   });
+  const { archive, duplicate, remove, deleteTarget, askDelete, cancelDelete } = useFormActions({
+    teamId, userId, onDuplicated: (draft) => openForm(teamId, "draft", draft.id),
+  });
+  return <>
+  <FormLibraryView teamId={teamId} userId={userId} mode={manage ? "manage" : "library"} hiddenCount={hiddenCount} entries={listed} canManage={canManage} pending={!library.isSuccess}
+    duplicating={duplicate.isPending} focusId={focusId}
+    onBack={focusId || manage ? () => backToLibrary(teamId) : back}
+    onOpen={(action, id, responseId) => {
+      if (action === "details") {
+        showForm(teamId, "details", id, responseId);
+        return;
+      }
+      openForm(teamId, action === "edit" ? "draft" : action, id, responseId);
+    }}
+    onDuplicate={(entry) => duplicate.mutate(entry)}
+    onArchive={(entry, archived) => archive.mutate({ id: entry.id, archived })}
+    onManage={() => showForm(teamId, "manage", "")}
+    onDelete={askDelete}
+    onCreate={canManage ? () => openCreate() : undefined}
+    onTemplates={canManage ? () => openCreate("templates") : undefined}
+    create={canManage && library.isSuccess
+      ? <NewFormButton onPress={() => openCreate()} disabled={create.isPending} loading={create.isPending} />
+      : undefined}
+    notice={<>
+      {create.isError ? <Failure error={create.error} /> : null}
+      {duplicate.isError ? <Failure error={duplicate.error} /> : null}
+      {archive.isError ? <Failure error={archive.error} /> : null}
+      {library.isPending && !entries.length ? <Loading /> : null}
+      {library.isError ? <Failure error={library.error} retry={() => void library.refetch()} /> : null}
+    </>}
+  />
+  {canManage ? <FormCreateSheet visible={creating} startAt={createStep} busy={create.isPending} onClose={() => setCreating(false)} onPick={(definition) => create.mutate(definition)} onSeneca={() => { setCreating(false); setSenecaOpen(true); }} /> : null}
+  {canManage ? <SenecaGenerateFormSheet visible={senecaOpen} teamId={teamId} saving={create.isPending} error={create.isError ? errorText(create.error) : null}
+    onClose={() => setSenecaOpen(false)} onCreate={(definition) => create.mutate(definition)} /> : null}
+  {canManage ? <DeleteFormDialog target={deleteTarget} remove={remove} onCancel={cancelDelete} /> : null}
+  </>;
+}
+
+/** Archive, duplicate and delete for a form, shared by the Library and the Details page. */
+function useFormActions({ teamId, userId, onDuplicated, onRemoved }: Context & {
+  onDuplicated: (draft: FormDraft) => void; onRemoved?: () => void;
+}) {
+  const client = useQueryClient();
+  const key = formsKey(userId, teamId);
+  const recoveryKey = ["forms-recovered-drafts", draftRecoveryPrefix(userId, teamId)] as const;
+  const [deleteTarget, setDeleteTarget] = useState<FormLibraryEntry>();
   const archive = useMutation({
     mutationFn: ({ id, archived }: { id: string; archived: boolean }) => formsApi.archive(teamId, id, archived),
     onSuccess: () => void client.invalidateQueries({ queryKey: key, exact: true }),
@@ -267,7 +356,7 @@ function LibraryPage({ teamId, userId, canManage }: Context & { canManage: boole
     onSuccess: (draft) => {
       client.setQueryData([...key, "draft", draft.id], draft);
       void client.invalidateQueries({ queryKey: key });
-      openForm(teamId, "draft", draft.id);
+      onDuplicated(draft);
     },
   });
   const remove = useMutation({
@@ -292,52 +381,70 @@ function LibraryPage({ teamId, userId, canManage }: Context & { canManage: boole
       await writeDraftRecovery(AsyncStorage, draftRecoveryKey(userId, teamId, id), null).catch(() => undefined);
       setDeleteTarget(undefined);
       void client.invalidateQueries({ queryKey: key, exact: true });
+      onRemoved?.();
     },
   });
+  const askDelete = (entry: FormLibraryEntry) => { remove.reset(); setDeleteTarget(entry); };
   const cancelDelete = () => {
     if (remove.isPending) return;
     setDeleteTarget(undefined);
     remove.reset();
   };
-  return <>
-  <FormLibraryView teamId={teamId} userId={userId} entries={entries} canManage={canManage} pending={!library.isSuccess}
-    duplicating={duplicate.isPending}
-    onBack={back}
-    onOpen={(action, id, responseId) => openForm(teamId, action === "edit" ? "draft" : action, id, responseId)}
-    onDuplicate={(entry) => duplicate.mutate(entry)}
-    onArchive={(entry, archived) => archive.mutate({ id: entry.id, archived })}
-    onDelete={(entry) => { remove.reset(); setDeleteTarget(entry); }}
-    onCreate={canManage ? () => openCreate() : undefined}
-    onTemplates={canManage ? () => openCreate("templates") : undefined}
-    create={canManage && library.isSuccess ? <NewFormButton onPress={() => openCreate()} disabled={create.isPending} loading={create.isPending} /> : undefined}
-    notice={<>
-      {create.isError ? <Failure error={create.error} /> : null}
-      {duplicate.isError ? <Failure error={duplicate.error} /> : null}
-      {archive.isError ? <Failure error={archive.error} /> : null}
-      {library.isPending && !entries.length ? <Loading /> : null}
-      {library.isError ? <Failure error={library.error} retry={() => void library.refetch()} /> : null}
-    </>}
-  />
-  {canManage ? <FormCreateSheet visible={creating} startAt={createStep} busy={create.isPending} onClose={() => setCreating(false)} onPick={(definition) => create.mutate(definition)} onSeneca={() => { setCreating(false); setSenecaOpen(true); }} /> : null}
-  {canManage ? <SenecaGenerateFormSheet visible={senecaOpen} teamId={teamId} saving={create.isPending} error={create.isError ? errorText(create.error) : null}
-    onClose={() => setSenecaOpen(false)} onCreate={(definition) => create.mutate(definition)} /> : null}
-  {canManage && deleteTarget ? <Modal transparent animationType="fade" supportedOrientations={[...MODAL_SUPPORTED_ORIENTATIONS]} onRequestClose={cancelDelete}>
+  return { archive, duplicate, remove, deleteTarget, askDelete, cancelDelete };
+}
+
+function DeleteFormDialog({ target, remove, onCancel }: {
+  target?: FormLibraryEntry; remove: ReturnType<typeof useFormActions>["remove"]; onCancel: () => void;
+}) {
+  const theme = useTheme();
+  if (!target) return null;
+  return <Modal transparent animationType="fade" supportedOrientations={[...MODAL_SUPPORTED_ORIENTATIONS]} onRequestClose={onCancel}>
     <View style={styles.overlay}>
       <View style={[styles.dialog, { backgroundColor: theme.surface }]} accessibilityViewIsModal testID="forms-delete-dialog">
-        <AppText variant="sectionTitle" color={theme.ink} accessibilityRole="header">Delete this template?</AppText>
+        <AppText variant="sectionTitle" color={theme.ink} accessibilityRole="header">Delete this form?</AppText>
         <AppText variant="body" color={theme.secondary}>
-          This permanently deletes “{deleteTarget.definition.title.trim() || "Untitled form"}”, including any published versions and responses.
+          This permanently deletes “{target.definition.title.trim() || "Untitled form"}”, including any published versions and responses.
         </AppText>
         {remove.isError ? <Failure error={remove.error} /> : null}
         <View style={styles.actions}>
-          <Button label="Cancel" variant="secondary" onPress={cancelDelete} disabled={remove.isPending} />
-          <Button label="Delete" variant="destructive" onPress={() => { if (!remove.isPending) remove.mutate(deleteTarget.id); }}
+          <Button label="Cancel" variant="secondary" onPress={onCancel} disabled={remove.isPending} />
+          <Button label="Delete" variant="destructive" onPress={() => { if (!remove.isPending) remove.mutate(target.id); }}
             loading={remove.isPending} disabled={remove.isPending} testID="forms-delete-confirm" />
         </View>
       </View>
     </View>
-  </Modal> : null}
-  </>;
+  </Modal>;
+}
+
+/** One published or draft form: responses and the main actions. Phones show it as a page. */
+function DetailsPage({ teamId, userId, id, canManage, initialTab }: FormContext & { canManage: boolean; initialTab?: DetailTab }) {
+  const theme = useTheme();
+  const key = formsKey(userId, teamId);
+  const library = useQuery({ queryKey: key, queryFn: () => formsApi.library(teamId), networkMode: "always" });
+  const { archive, duplicate, remove, deleteTarget, askDelete, cancelDelete } = useFormActions({
+    teamId, userId, onDuplicated: (draft) => openForm(teamId, "draft", draft.id), onRemoved: back,
+  });
+  const form = library.data?.published.find((item) => item.formId === id);
+  const draft = library.data?.drafts.find((item) => item.id === id);
+  const stats = library.data?.stats ?? {};
+  const entry: FormLibraryEntry | undefined = form ? {
+    id, status: "Published", archived: Boolean(draft?.archivedAt), definition: form.definition, updatedAt: form.publishedAt,
+    version: form.version, responseCount: canManage ? stats[id]?.responseCount : undefined,
+  } : draft && canManage ? { id, status: "Draft", archived: Boolean(draft.archivedAt), definition: draft.definition, updatedAt: draft.updatedAt } : undefined;
+  const { sceneInsetLeft, sceneInsetRight } = useFormDisplay();
+  return <SafeAreaView edges={["bottom"]} style={[styles.page, styles.detailsScreen, { backgroundColor: theme.surface }]} testID="workspace-forms-screen">
+    <FormScreenBand onBack={() => backToLibrary(teamId)} testID="forms-details-header" />
+    <View style={[styles.stage, { paddingLeft: 16 + sceneInsetLeft, paddingRight: 16 + sceneInsetRight }]} testID="forms-details">
+      {library.isPending ? <Loading /> : library.isError ? <Failure error={library.error} retry={() => void library.refetch()} />
+        : !entry ? <Notice message="This form isn't available." />
+          : <FormDetails teamId={teamId} userId={userId} entry={entry} canManage={canManage} initialTab={initialTab} duplicating={duplicate.isPending}
+            onOpen={(action, formId, responseId) => openForm(teamId, action === "edit" ? "draft" : action, formId, responseId)}
+            onDuplicate={(item) => duplicate.mutate(item)} onArchive={(item, archived) => archive.mutate({ id: item.id, archived })}
+            onDelete={askDelete} />}
+      {archive.isError ? <Failure error={archive.error} /> : null}
+    </View>
+    {canManage ? <DeleteFormDialog target={deleteTarget} remove={remove} onCancel={cancelDelete} /> : null}
+  </SafeAreaView>;
 }
 
 function canUseLocalDrafts(error: unknown) {
@@ -360,13 +467,13 @@ function DraftPage({ teamId, userId, id }: FormContext) {
     gcTime: 0,
     retry: false,
   });
-  if (recovery.isPending || query.isPending) return <Page title="Form builder"><Loading /></Page>;
-  if (recovery.isError) return <Page title="Form builder"><Failure error={recovery.error} retry={() => void recovery.refetch()} /></Page>;
+  if (recovery.isPending || query.isPending) return <Page title="Form editor"><Loading /></Page>;
+  if (recovery.isError) return <Page title="Form editor"><Failure error={recovery.error} retry={() => void recovery.refetch()} /></Page>;
   if (query.isError && !canUseLocalDrafts(query.error)) {
-    return <Page title="Form builder"><Failure error={query.error} retry={() => void query.refetch()} /></Page>;
+    return <Page title="Form editor"><Failure error={query.error} retry={() => void query.refetch()} /></Page>;
   }
   const initial = query.data ?? recovery.data?.base;
-  if (!initial) return <Page title="Form builder"><Failure error={query.error ?? new Error("Draft not found.")} retry={() => void query.refetch()} /></Page>;
+  if (!initial) return <Page title="Form editor"><Failure error={query.error ?? new Error("Draft not found.")} retry={() => void query.refetch()} /></Page>;
   return <DraftEditor {...{ teamId, userId, id, initial, storageKey }} recovery={recovery.data} />;
 }
 
@@ -461,7 +568,7 @@ function DraftEditor({ teamId, userId, id, initial, recovery, storageKey }: Form
     : state.storageError && dirty ? "Couldn't keep a copy on this device"
     : dirty ? "Unsaved changes" : "Draft saved";
   return (
-    <Page title={preview ? "Form preview" : "Form builder"} subtitle={preview ? "Test answers are not saved" : status}
+    <Page title={preview ? "Form preview" : "Form editor"} subtitle={preview ? "Test answers are not saved" : status}
       aside={split ? <FormPhonePreview teamId={teamId} definition={definition} /> : undefined}
       footer={
         <View style={styles.stack}>
@@ -510,15 +617,14 @@ function DraftEditor({ teamId, userId, id, initial, recovery, storageKey }: Form
           <Primary label="Replace workspace draft" onPress={() => resolve(true)} disabled={pending || state.saving} testID="forms-replace-workspace-draft" />
         </View> : <Button variant="secondary" label="Keep my edits" onPress={() => setOverwrite(true)} disabled={pending || state.saving} /> : null}
       </View> : null}
-      {preview ? <FormAnswerFields teamId={teamId} definition={definition} answers={answers} onChange={(field, value) => updateAnswer(setAnswers, field, value, definition)} preview /> :
+      {preview ? <FormTakingBody teamId={teamId} definition={definition} answers={answers} onChange={(field, value) => updateAnswer(setAnswers, field, value, definition)} preview /> :
         <FormDesigner definition={definition} onChange={(next) => {
           if (exclusive.current) return;
           sync.edit(normalizeDefinition(next));
           setAnnouncement(undefined);
           setConfirmPublish(false);
           publish.reset();
-        }} disabled={pending}
-        schedule={<FormScheduleEditor teamId={teamId} formId={id} published={Boolean(live)} />} />}
+        }} disabled={pending} />}
     </Page>
   );
 }
@@ -571,18 +677,20 @@ function FillForm({ teamId, userId, id, initial, loadLatest, resumed, occurrence
   occurrenceId?: string;
 }) {
   const client = useQueryClient();
+  const theme = useTheme();
+  const submitting = useRef(false);
   // Pin the version and keep answers across query refreshes.
   const [form, setForm] = useState(initial);
   const [answers, setAnswers] = useState<FormAnswers>(() => resumed ?? {});
   const savesProgress = hasCompletionFields(form.definition) || Boolean(occurrenceId);
-  const hasCompletion = hasCompletionFields(form.definition);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "device">("idle");
   const touched = useRef(Object.keys(resumed ?? {}).length > 0);
   const storageKey = progressKey(userId, teamId, id, occurrenceId);
   const [busyFields, setBusyFields] = useState<ReadonlySet<string>>(() => new Set());
   const [clientId, setClientId] = useState(() => formId("submission"));
   const submit = useMutation({
-    mutationFn: () => formsApi.respond(teamId, id, form.versionId, clientId, answers, occurrenceId),
+    mutationFn: () => formsApi.respond(teamId, id, form.versionId, clientId, answers, occurrenceId ? { occurrenceId } : undefined),
+    onSettled: () => { submitting.current = false; },
     onSuccess: () => {
       void AsyncStorage.removeItem(storageKey).catch(() => {});
       void client.invalidateQueries({ queryKey: [...formsKey(userId, teamId), "responses", id] });
@@ -636,21 +744,19 @@ function FillForm({ teamId, userId, id, initial, loadLatest, resumed, occurrence
   </Page>;
   const saveLabel = saveState === "saving" ? "Saving progress…" : saveState === "saved" ? "Progress saved"
     : saveState === "device" ? "Saved on this device" : "Progress saves automatically";
-  return <Page title={form.definition.title} subtitle={savesProgress ? saveLabel : `Published version ${form.version}`}
-    footer={<View style={styles.stack}>
-      {submit.isError || reload.isError ? <Failure error={reload.error ?? submit.error} /> : null}
-      {uncertain ? <Notice message="Retry to check or finish sending without submitting twice." /> : null}
-      {capturePending ? <Notice message="Finish or remove pending captures before submitting." /> : null}
-      {blocker && !changed ? <Notice message={blocker} /> : null}
-      {changed ? <Button variant="secondary" label="Discard answers and load latest version" onPress={() => reload.mutate()} disabled={pending} testID="forms-load-latest-version" /> : (
-        <Primary label={uncertain ? "Retry submission" : hasCompletion ? "Complete form" : "Submit response"} onPress={() => submit.mutate()} disabled={pending || capturePending || Boolean(blocker)} loading={submit.isPending} testID="forms-submit" />
-      )}
-    </View>}>
-    {leave.request && !pending ? <LeaveNotice cancel={leave.cancel} discard={leave.discard} /> : null}
-    <FormAnswerFields key={form.versionId} teamId={teamId} definition={form.definition} answers={answers} onChange={(field, value) => {
+  const footerMessage = capturePending ? "Finish or remove pending captures before submitting."
+    : blocker && !changed ? "Complete all required fields"
+      : savesProgress ? saveLabel : undefined;
+  return <FormCompletionSession
+    key={form.versionId}
+    teamId={teamId}
+    definition={form.definition}
+    answers={answers}
+    onChange={(field, value) => {
       updateAnswer(setAnswers, field, value, form.definition);
       if (submit.isError) submit.reset();
-    }} onCaptureBusy={(field, busy) => {
+    }}
+    onCaptureBusy={(field, busy) => {
       setBusyFields((current) => {
         if (current.has(field) === busy) return current;
         const updated = new Set(current);
@@ -658,8 +764,26 @@ function FillForm({ teamId, userId, id, initial, loadLatest, resumed, occurrence
         else updated.delete(field);
         return updated;
       });
-    }} disabled={pending || changed || uncertain} />
-  </Page>;
+    }}
+    disabled={pending || changed || uncertain}
+    onClose={back}
+    footerMessage={footerMessage}
+    leaveNotice={leave.request && !pending ? <LeaveNotice cancel={leave.cancel} discard={leave.discard} /> : null}
+    notice={<>
+      {submit.isError || reload.isError ? <Failure error={reload.error ?? submit.error} /> : null}
+      {uncertain ? <AppText variant="meta" color={theme.secondary}>Retry to check or finish sending without submitting twice.</AppText> : null}
+    </>}
+    secondaryAction={savesProgress && !changed ? { label: "Save & exit", onPress: back } : undefined}
+    reloadAction={changed ? { label: "Load latest version", onPress: () => reload.mutate(), disabled: pending } : undefined}
+    submitLabel={uncertain ? "Retry submission" : "Submit response"}
+    submitDisabled={pending || capturePending || Boolean(blocker)}
+    submitLoading={submit.isPending}
+    onSubmit={() => {
+      if (submitting.current || pending || capturePending || blocker) return;
+      submitting.current = true;
+      submit.mutate();
+    }}
+  />;
 }
 
 function ResponsesPage({ teamId, userId, id }: FormContext) {
@@ -700,7 +824,7 @@ function ResponsePage({ teamId, userId, id, responseId }: FormContext & { respon
   return <>
     <Page title={response.definition.title} subtitle={`${response.submittedByName || "Workspace member"} · ${dateLabel(response.submittedAt)}`}
       footer={<View style={styles.actions}>
-        <Button variant="secondary" label="Delete response" onPress={() => { remove.reset(); setConfirming(true); }} testID="forms-response-delete" />
+        <Button size="sm" variant="secondary" label="Delete response" onPress={() => { remove.reset(); setConfirming(true); }} testID="forms-response-delete" />
       </View>}>
       <FormAnswerFields teamId={teamId} definition={response.definition} answers={response.answers} />
     </Page>
@@ -759,15 +883,19 @@ function LeaveNotice({ cancel, discard, message = "Your unsaved changes will be 
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
+  detailsScreen: { overflow: "hidden", zIndex: 1 },
   flex: { flex: 1, minWidth: 0 },
-  stage: { flex: 1, width: "100%", maxWidth: 740, alignSelf: "center", paddingHorizontal: 16, paddingVertical: 12 },
-  stageSplit: { flexDirection: "row", maxWidth: 1180, gap: 12 },
+  stage: { flex: 1, width: "100%", paddingVertical: 12 },
+  stageSplit: { flexDirection: "row", gap: 12 },
   main: { flex: 1, minWidth: 0, minHeight: 0 },
+  pageHeader: { flexDirection: "row", alignItems: "center", gap: 10, paddingBottom: 10 },
+  pageFooter: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 8 },
   body: { flex: 1, minHeight: 0 },
   bodyContent: { flexGrow: 1 },
-  content: { width: "100%", padding: formCardChrome.bodyPad, gap: 12 },
+  content: { width: "100%", paddingVertical: formCardChrome.bodyPad, gap: 12 },
   aside: { alignItems: "center" },
   stack: { gap: 8 },
+  newButton: { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   footerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   footerSlot: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 },
   liveBanner: { flexDirection: "row", gap: 8, padding: 10, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },

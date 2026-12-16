@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Mic } from "lucide-react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -7,12 +8,14 @@ import Animated, {
   withSequence,
   withTiming,
 } from "react-native-reanimated";
+import { AppText, Button } from "@/components/ui";
 import { useAdaptiveLayout } from "@/lib/adaptive-layout";
 import {
   requestCheckInPillCommand,
   useCheckInRecordingStore,
 } from "@/lib/state/check-in-recording-store";
 import { useTabBarClearance } from "@/lib/tab-bar";
+import { colors, tones } from "@/theme";
 
 function formatElapsed(sec: number): string {
   const m = Math.floor(Math.max(0, sec) / 60);
@@ -156,9 +159,7 @@ export function CheckInRecordingPill() {
                       ? `Paused · ${formatElapsed(elapsedSec)}`
                       : showSoft
                         ? "Still listening — no sound yet"
-                        : showStrong
-                          ? "Mic still on?"
-                          : `Recording · ${formatElapsed(elapsedSec)}`}
+                        : `Recording · ${formatElapsed(elapsedSec)}`}
                 </Text>
                 {!ending ? (
                   <LevelWave level={level} active={live} />
@@ -207,26 +208,24 @@ export function CheckInRecordingPill() {
 
         {showStrong ? (
           <View style={styles.strongCard} testID="check-in-silence-strong">
-            <Text style={styles.strongText}>
-              Mic still on? We haven’t heard anything for a while.
-            </Text>
+            <View style={styles.strongHeader}>
+              <View style={styles.strongIcon} accessible={false}>
+                <Mic size={16} strokeWidth={2} color={tones.warning.fg} />
+              </View>
+              <View style={styles.meta} accessibilityLiveRegion="polite">
+                <AppText variant="rowTitle">No audio detected</AppText>
+                <AppText variant="supporting">Recording is still running.</AppText>
+              </View>
+            </View>
             <View style={styles.strongActions}>
-              <Pressable
-                onPress={dismissSilenceNudge}
-                style={styles.keepBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Keep recording"
-              >
-                <Text style={styles.keepLabel}>Keep recording</Text>
-              </Pressable>
-              <Pressable
+              <Button
+                variant="ghost"
+                size="sm"
+                label="Pause"
                 onPress={() => requestCheckInPillCommand("pause")}
-                style={styles.strongPauseBtn}
-                accessibilityRole="button"
                 accessibilityLabel="Pause recording"
-              >
-                <Text style={styles.strongPauseLabel}>Pause</Text>
-              </Pressable>
+              />
+              <Button variant="soft" size="sm" label="Keep recording" onPress={dismissSilenceNudge} />
             </View>
           </View>
         ) : null}
@@ -389,50 +388,31 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   strongCard: {
-    borderRadius: 16,
-    backgroundColor: "#FFFBEB",
+    borderRadius: 14,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: colors.borderStrong,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    gap: 10,
+    gap: 8,
   },
-  strongText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#92400E",
-    lineHeight: 17,
-    textAlign: "center",
+  strongHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+  },
+  strongIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    backgroundColor: tones.warning.bg,
+    alignItems: "center",
+    justifyContent: "center",
   },
   strongActions: {
     flexDirection: "row",
-    justifyContent: "center",
-    gap: 8,
-  },
-  keepBtn: {
-    minHeight: 34,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  keepLabel: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#5B3FF0",
-  },
-  strongPauseBtn: {
-    minHeight: 34,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: "#EEE9FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  strongPauseLabel: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#5B3FF0",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: 6,
   },
 });

@@ -9,6 +9,8 @@ import { gradients, palette } from "@/theme";
 type Props = {
   /** Full height of the band, from the top of the screen. */
   height: number;
+  /** Optional hard cutoff where an inset sheet starts. */
+  visibleHeight?: number;
   /** Colour of the page below the band, painted under the rest of the screen. */
   pageColor?: string;
   /**
@@ -25,31 +27,30 @@ type Props = {
  */
 export function AppHeaderBand({
   height,
+  visibleHeight,
   pageColor = palette.page,
 }: Props) {
   const { width, sceneInsetLeft, sceneInsetRight, iconRailEdge } =
     useAdaptiveLayout();
   const bandHeight = Math.max(1, Math.round(height));
+  // Keep the full gradient geometry even when the visible band is clipped.
+  const artwork = [styles.artwork, { height: bandHeight + 2 }];
+  const paintHeight = visibleHeight ?? bandHeight + 2;
   /**
-   * Stretch to the parent edges, then bleed into any rail / Duo column inset
-   * so the purple runs straight across under the status cluster — never stops
-   * short with a white drop on the trailing edge.
+   * Duo scenes are full-bleed; bleed into the status-column inset so purple
+   * runs under the glass. Labeled iPad rails already sit on a full-width
+   * scene, so no extra bleed is needed there.
    */
-  const paintWidth = Math.max(
-    1,
-    Math.round(width + sceneInsetLeft + sceneInsetRight),
-  );
-  const layoutKey = `${paintWidth}x${bandHeight}:${sceneInsetLeft}:${sceneInsetRight}`;
+  const bleedLeft = iconRailEdge ? sceneInsetLeft : 0;
+  const bleedRight = iconRailEdge ? sceneInsetRight : 0;
+  const paintWidth = Math.max(1, Math.round(width + bleedLeft + bleedRight));
+  const layoutKey = `${paintWidth}x${bandHeight}:${bleedLeft}:${bleedRight}`;
 
   useEffect(() => {
-    if (!iconRailEdge) {
-      setDuoHeaderBleedHeight(0);
-      return;
-    }
     // Next band screen replaces this height; avoid clearing on unmount so the
-    // Duo strip does not flash white between tab switches.
+    // rail / Duo strip does not flash white between tab switches.
     setDuoHeaderBleedHeight(bandHeight);
-  }, [bandHeight, iconRailEdge]);
+  }, [bandHeight]);
 
   const dots = useMemo(
     () => (
@@ -102,10 +103,9 @@ export function AppHeaderBand({
         style={[
           styles.bandFill,
           {
-            // Overlap the page fill by 2px so a subpixel seam never flashes white.
-            height: bandHeight + 2,
-            left: -sceneInsetLeft,
-            right: -sceneInsetRight,
+            height: paintHeight,
+            left: -bleedLeft,
+            right: -bleedRight,
           },
         ]}
       />
@@ -113,9 +113,9 @@ export function AppHeaderBand({
         style={[
           styles.pageFill,
           {
-            top: bandHeight,
-            left: -sceneInsetLeft,
-            right: -sceneInsetRight,
+            top: visibleHeight ?? bandHeight,
+            left: -bleedLeft,
+            right: -bleedRight,
             backgroundColor: pageColor,
           },
         ]}
@@ -125,9 +125,9 @@ export function AppHeaderBand({
         style={[
           styles.band,
           {
-            height: bandHeight + 2,
-            left: -sceneInsetLeft,
-            right: -sceneInsetRight,
+            height: paintHeight,
+            left: -bleedLeft,
+            right: -bleedRight,
           },
         ]}
       >
@@ -137,7 +137,7 @@ export function AppHeaderBand({
           locations={[0, 0.5, 1]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
+          style={artwork}
         />
         <LinearGradient
           key={`wash-${layoutKey}`}
@@ -147,7 +147,7 @@ export function AppHeaderBand({
             "rgba(60,48,97,0.3)",
           ]}
           locations={[0, 0.55, 1]}
-          style={StyleSheet.absoluteFill}
+          style={artwork}
         />
         <View style={StyleSheet.absoluteFill}>{dots}</View>
       </View>
@@ -167,6 +167,12 @@ const styles = StyleSheet.create({
   pageFill: {
     position: "absolute",
     bottom: 0,
+  },
+  artwork: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
   },
   band: {
     position: "absolute",

@@ -21,13 +21,15 @@ import {
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { X, Bookmark, Plus, Square, Camera, ImageIcon, Check, CheckSquare, ChevronRight, Lock, MapPin, Search, Calendar, Clock, Users, FileText, ListChecks, ArrowLeft, ArrowRight, Pencil, Trash2 } from "lucide-react-native";
+import { X, Bookmark, Plus, Square, Camera, ImageIcon, Check, ChevronRight, Lock, Search, Calendar, Clock, Users, Building2, Bell, FileText, ListChecks, ClipboardList, ArrowLeft, ArrowRight, Pencil, Trash2 } from "lucide-react-native";
+import { AssignedTaskKindIcon } from "@/components/schedule/ScheduleKindIcon";
 import {
   pickAttachmentImage,
   pickPdf,
   takeAttachmentPhoto,
 } from "@/lib/file-picker";
 import { MAX_TASK_IMAGES } from "@/lib/task-attachments";
+import { AttachmentFileCard } from "@/components/AttachmentFileCard";
 import { MediaViewer } from "@/components/MediaViewer";
 import { colors } from "@/theme";
 import { api } from "@/lib/api/api";
@@ -46,8 +48,10 @@ import {
   AlenioSheetOption,
 } from "@/components/AlenioBottomSheet";
 import { AlenioList, AlenioListRow, Button } from "@/components/ui";
+import { workspaceColors } from "@/components/workspace/workspace-colors";
 import { toast } from "burnt";
 import { parseTaskKind, resolveTaskCreationPresentation } from "@/lib/task-kind";
+import { formsApi, formsKey, type FormPublished } from "@/lib/forms";
 
 const PRIORITIES: { label: string; value: TaskPriority; color: string }[] = [
   { label: "Low", value: "low", color: "#94A3B8" },
@@ -61,6 +65,16 @@ const RECURRENCE_TYPES: { label: string; value: RecurrenceType }[] = [
   { label: "Weekly", value: "weekly" },
   { label: "Monthly", value: "monthly" },
 ];
+
+const ACCENT = workspaceColors.light.accent;
+const ACCENT_SOFT = workspaceColors.light.soft;
+const ACCENT_INK = workspaceColors.light.plum;
+/** Shared primary-button look (matches Mark complete). */
+const PRIMARY_BUTTON_STYLE = {
+  backgroundColor: workspaceColors.light.accent,
+  shadowOpacity: 0,
+  elevation: 0,
+} as const;
 
 const formStyles = StyleSheet.create({
   section: {
@@ -82,7 +96,7 @@ const formStyles = StyleSheet.create({
   },
   field: {
     borderWidth: 1,
-    borderColor: "#E6E8F0",
+    borderColor: workspaceColors.light.border,
     borderRadius: 12,
     backgroundColor: "#FFFFFF",
     overflow: "hidden",
@@ -109,8 +123,8 @@ const formStyles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#D9D6FE",
-    backgroundColor: "#F8F7FF",
+    borderColor: workspaceColors.light.border,
+    backgroundColor: ACCENT_SOFT,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -119,13 +133,10 @@ const formStyles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontWeight: "600",
-    color: "#312E81",
+    color: ACCENT_INK,
   },
 });
 
-const ACCENT = "#4F46E5";
-const ACCENT_SOFT = "#EEF0FF";
-const ACCENT_INK = "#3730A3";
 
 type BuilderStep = "details" | "who" | "when" | "review";
 const STEP_LABEL: Record<BuilderStep, string> = {
@@ -179,7 +190,7 @@ const builderStyles = StyleSheet.create({
     paddingBottom: 12,
     marginBottom: 4,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#E6E8F0",
+    borderBottomColor: workspaceColors.light.border,
   },
   stepNode: {
     flex: 1,
@@ -206,7 +217,7 @@ const builderStyles = StyleSheet.create({
     marginTop: 17,
     marginHorizontal: -12,
     borderRadius: 1,
-    backgroundColor: "#E6E8F0",
+    backgroundColor: workspaceColors.light.border,
   },
   kindCard: {
     flex: 1,
@@ -219,12 +230,12 @@ const builderStyles = StyleSheet.create({
     gap: 5,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#E6E8F0",
+    borderColor: workspaceColors.light.border,
     backgroundColor: "#FFFFFF",
   },
   kindCardSelected: {
     borderColor: ACCENT,
-    backgroundColor: "#F4F2FF",
+    backgroundColor: ACCENT_SOFT,
   },
   kindTitle: {
     fontSize: 12.5,
@@ -248,12 +259,12 @@ const builderStyles = StyleSheet.create({
     gap: 6,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#E6E8F0",
+    borderColor: workspaceColors.light.border,
     backgroundColor: "#FFFFFF",
   },
   prioritySelected: {
     borderColor: ACCENT,
-    backgroundColor: "#F4F2FF",
+    backgroundColor: ACCENT_SOFT,
   },
   rowButton: {
     minHeight: 46,
@@ -263,7 +274,7 @@ const builderStyles = StyleSheet.create({
     gap: 10,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#E6E8F0",
+    borderColor: workspaceColors.light.border,
     backgroundColor: "#FFFFFF",
   },
   rowButtonText: {
@@ -276,7 +287,7 @@ const builderStyles = StyleSheet.create({
     padding: 14,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#E6E8F0",
+    borderColor: workspaceColors.light.border,
     backgroundColor: "#FFFFFF",
   },
   templateCard: {
@@ -284,15 +295,15 @@ const builderStyles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 12,
-    backgroundColor: "#F8F7FC",
+    backgroundColor: workspaceColors.light.neutral,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E8E6F0",
+    borderColor: workspaceColors.light.border,
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
   },
   templateCardSelected: {
-    backgroundColor: "#F4F2FF",
+    backgroundColor: ACCENT_SOFT,
     borderColor: ACCENT,
   },
   templateIcon: {
@@ -419,7 +430,7 @@ const builderStyles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: "#E6E8F0",
+    borderTopColor: workspaceColors.light.border,
     backgroundColor: "#FFFFFF",
   },
   error: {
@@ -491,6 +502,10 @@ export default function CreateTaskScreen() {
   const [title, setTitle] = useState(typeof prefillTitle === "string" ? prefillTitle : "");
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
+  const [completionMethod, setCompletionMethod] = useState<"standard" | "form">("standard");
+  const [requiredFormId, setRequiredFormId] = useState<string | null>(null);
+  const [requiredFormTitle, setRequiredFormTitle] = useState<string | null>(null);
+  const [showFormPicker, setShowFormPicker] = useState(false);
   const [selectedAssignees, setSelectedAssignees] = useState<string[]>(
     typeof initialAssigneeId === "string" && initialAssigneeId
       ? [initialAssigneeId]
@@ -631,6 +646,13 @@ export default function CreateTaskScreen() {
     queryFn: () => api.get<TaskTemplate[]>(`/api/teams/${teamId}/templates`),
     enabled: !!teamId && !isReminder,
   });
+
+  const formsLibrary = useQuery({
+    queryKey: [...formsKey(session?.user?.id, teamId), "picker"],
+    queryFn: () => formsApi.library(teamId!),
+    enabled: !!teamId && !isReminder && completionMethod === "form",
+  });
+  const publishedForms = formsLibrary.data?.published ?? [];
 
   const { mutate: deleteTemplate } = useMutation({
     mutationFn: (id: string) => api.delete(`/api/teams/${teamId}/templates/${id}`),
@@ -825,7 +847,7 @@ export default function CreateTaskScreen() {
         message: isReminder
           ? "Only you can see it. It won’t fill Stars."
           : isLocation
-            ? "Open to anyone here. It won’t fill Stars."
+            ? "Anyone in the workspace can complete it. It won’t fill Stars."
             : result.templateSaved
               ? "Added to Saved templates for next time."
               : "Your workspace task is ready.",
@@ -857,6 +879,9 @@ export default function CreateTaskScreen() {
           ? []
           : assigneeIds,
       isJoint: isReminder || isLocation ? undefined : isJoint || undefined,
+      ...(completionMethod === "form" && requiredFormId
+        ? { requiredFormId }
+        : {}),
       recurrence: isRecurring
         ? {
             type: recurrenceType,
@@ -886,6 +911,11 @@ export default function CreateTaskScreen() {
     if (!isReminder && !isLocation && assigneeIds.length === 0) {
       setError("Please assign this task to at least one person");
       setStep(whoStepIndex >= 0 ? whoStepIndex : 0);
+      return;
+    }
+    if (!isReminder && completionMethod === "form" && !requiredFormId) {
+      setError("Select a published form for Form submission");
+      setStep(0);
       return;
     }
     setError(null);
@@ -1142,6 +1172,7 @@ export default function CreateTaskScreen() {
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Button
                   variant="primary"
+                  style={PRIMARY_BUTTON_STYLE}
                   size="lg"
                   fullWidth
                   label={primaryLabel}
@@ -1214,25 +1245,23 @@ export default function CreateTaskScreen() {
                   [
                     {
                       option: "workspace_task" as TaskKind,
-                      Icon: CheckSquare,
-                      label: "People",
+                      label: "Assigned task",
                       hint: "Assign one or more",
                     },
                     {
                       option: "location_task" as TaskKind,
-                      Icon: MapPin,
-                      label: "Location",
-                      hint: "Anyone here",
+                      label: "Workspace task",
+                      hint: "Anyone in the workspace",
                     },
                     {
                       option: "reminder" as TaskKind,
-                      Icon: Lock,
-                      label: "Just me",
+                      label: "Reminder",
                       hint: "Only you",
                     },
                   ] as const
-                ).map(({ option, Icon, label, hint }) => {
+                ).map(({ option, label, hint }) => {
                   const selected = presentation.kind === option;
+                  const iconColor = selected ? ACCENT : "#64748B";
                   return (
                     <Pressable
                       key={option}
@@ -1246,16 +1275,22 @@ export default function CreateTaskScreen() {
                       style={[builderStyles.kindCard, selected ? builderStyles.kindCardSelected : null]}
                       accessibilityRole="tab"
                       accessibilityState={{ selected }}
-                      accessibilityLabel={`Create ${label} task`}
+                      accessibilityLabel={`${label}: ${hint}`}
                       testID={`task-kind-${option}`}
                     >
-                      <Icon size={18} color={selected ? ACCENT : "#64748B"} strokeWidth={2.2} />
+                      {option === "workspace_task" ? (
+                        <AssignedTaskKindIcon size={18} color={iconColor} />
+                      ) : option === "location_task" ? (
+                        <Building2 size={18} color={iconColor} strokeWidth={2.2} />
+                      ) : (
+                        <Bell size={18} color={iconColor} strokeWidth={2.2} />
+                      )}
                       <Text
                         style={[
                           builderStyles.kindTitle,
                           selected ? { color: ACCENT_INK } : null,
                         ]}
-                        numberOfLines={1}
+                        numberOfLines={2}
                       >
                         {label}
                       </Text>
@@ -1326,11 +1361,11 @@ export default function CreateTaskScreen() {
                   backgroundColor: "#F0EFFF",
                 }}
               >
-                <MapPin size={15} color="#635BDB" strokeWidth={2.2} />
+                <Users size={15} color="#635BDB" strokeWidth={2.2} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 13, fontWeight: "700", color: "#1E293B" }}>
-                  Open at this location
+                  Open to the workspace
                 </Text>
                 <Text style={{ marginTop: 2, fontSize: 12, lineHeight: 17, color: "#64748B" }}>
                   Anyone on the team can complete it · Won’t fill Stars
@@ -1358,10 +1393,10 @@ export default function CreateTaskScreen() {
                   borderRadius: 9,
                   alignItems: "center",
                   justifyContent: "center",
-                  backgroundColor: "#F5F3FF",
+                  backgroundColor: ACCENT_SOFT,
                 }}
               >
-                <Bookmark size={14} color="#7C3AED" strokeWidth={2.3} />
+                <Bookmark size={14} color={ACCENT} strokeWidth={2.3} />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text
@@ -1487,6 +1522,59 @@ export default function CreateTaskScreen() {
           ) : null}
 
           {!isReminder ? (
+            <View style={{ marginTop: 16 }} testID="task-completion-method">
+              <Text style={formStyles.label}>Completion method</Text>
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                {([
+                  { value: "standard" as const, label: "Standard" },
+                  { value: "form" as const, label: "Form submission" },
+                ]).map((option) => {
+                  const selected = completionMethod === option.value;
+                  return (
+                    <TouchableOpacity
+                      key={option.value}
+                      onPress={() => {
+                        setCompletionMethod(option.value);
+                        if (option.value === "standard") {
+                          setRequiredFormId(null);
+                          setRequiredFormTitle(null);
+                        }
+                      }}
+                      style={[builderStyles.priority, selected ? builderStyles.prioritySelected : null, { flex: 1 }]}
+                      testID={`completion-method-${option.value}`}
+                    >
+                      <Text style={{ fontSize: 13, fontWeight: selected ? "700" : "600", color: selected ? ACCENT_INK : "#334155" }}>
+                        {option.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              {completionMethod === "form" ? (
+                <View style={{ marginTop: 12, gap: 8 }}>
+                  <Text style={{ fontSize: 12, lineHeight: 16, color: "#94A3B8" }}>
+                    Assignees complete this task by submitting the selected published form.
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => setShowFormPicker(true)}
+                    style={formStyles.choice}
+                    testID="select-required-form"
+                  >
+                    <ClipboardList size={16} color={ACCENT_INK} />
+                    <Text
+                      style={[formStyles.choiceText, !requiredFormTitle ? { color: "#64748B", fontWeight: "500" } : null]}
+                      numberOfLines={1}
+                    >
+                      {requiredFormTitle ?? "Select a published form"}
+                    </Text>
+                    <ChevronRight size={16} color="#94A3B8" />
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          {!isReminder ? (
             <View
               className="py-4 border-b border-slate-100 dark:border-slate-800"
               style={{ marginTop: 8 }}
@@ -1511,55 +1599,22 @@ export default function CreateTaskScreen() {
                 <View style={{ gap: 10, marginBottom: 10 }}>
                   {draftHasPdf
                     ? draftAttachments.map((item) => (
-                        <View
+                        <AttachmentFileCard
                           key={item.id}
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: 10,
-                            padding: 12,
-                            borderRadius: 12,
-                            borderWidth: 1,
-                            borderColor: "#E6E8F0",
-                            backgroundColor: "#FFFFFF",
-                          }}
+                          name={item.filename}
+                          type={item.type}
+                          mimeType={item.mimeType}
                           testID="draft-pdf-attachment"
-                        >
-                          <View
-                            style={{
-                              width: 40,
-                              height: 40,
-                              borderRadius: 12,
-                              alignItems: "center",
-                              justifyContent: "center",
-                              backgroundColor: "#F0EFFF",
-                            }}
-                          >
-                            <FileText
-                              size={18}
-                              color="#635BDB"
-                              strokeWidth={2.2}
-                            />
-                          </View>
-                          <Text
-                            style={{
-                              flex: 1,
-                              fontSize: 13,
-                              fontWeight: "600",
-                              color: "#1E293B",
-                            }}
-                            numberOfLines={1}
-                          >
-                            {item.filename}
-                          </Text>
-                          <TouchableOpacity
-                            onPress={() => removeDraftAttachment(item.id)}
-                            testID="remove-pdf-button"
-                            hitSlop={8}
-                          >
-                            <X size={16} color="#94A3B8" />
-                          </TouchableOpacity>
-                        </View>
+                          trailing={
+                            <TouchableOpacity
+                              onPress={() => removeDraftAttachment(item.id)}
+                              testID="remove-pdf-button"
+                              hitSlop={8}
+                            >
+                              <X size={16} color="#94A3B8" />
+                            </TouchableOpacity>
+                          }
+                        />
                       ))
                     : (
                         <View
@@ -1672,7 +1727,7 @@ export default function CreateTaskScreen() {
                   testID="new-subtask-input"
                 />
                 <TouchableOpacity onPress={addSubtask} disabled={!newSubtaskTitle.trim()} testID="add-subtask-button">
-                  <Plus size={18} color={newSubtaskTitle.trim() ? "#4361EE" : "#CBD5E1"} />
+                  <Plus size={18} color={newSubtaskTitle.trim() ? ACCENT : "#CBD5E1"} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -1693,7 +1748,7 @@ export default function CreateTaskScreen() {
                 style={formStyles.choice}
                 testID="due-date-picker-button"
               >
-                <Calendar size={16} color="#6366F1" strokeWidth={2} />
+                <Calendar size={16} color={ACCENT} strokeWidth={2} />
                 <Text style={formStyles.choiceText} numberOfLines={1}>
                   {dueDate
                     ? dueDate.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
@@ -1720,7 +1775,7 @@ export default function CreateTaskScreen() {
                 style={formStyles.choice}
                 testID="due-time-picker-button"
               >
-                <Clock size={16} color="#6366F1" strokeWidth={2} />
+                <Clock size={16} color={ACCENT} strokeWidth={2} />
                 <Text style={formStyles.choiceText} numberOfLines={1}>
                   {dueHasTime && dueDate
                     ? dueDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
@@ -1915,12 +1970,12 @@ export default function CreateTaskScreen() {
                         }}
                         className="px-3 py-1.5 rounded-full border"
                         style={{
-                          backgroundColor: selected ? "#4361EE20" : "#F1F5F9",
-                          borderColor: selected ? "#4361EE" : "#E2E8F0",
+                          backgroundColor: selected ? ACCENT + "20" : "#F1F5F9",
+                          borderColor: selected ? ACCENT : "#E2E8F0",
                         }}
                         testID={`recurrence-${r.value}`}
                       >
-                        <Text style={{ fontSize: 12, fontWeight: "600", color: selected ? "#4361EE" : "#64748B" }}>
+                        <Text style={{ fontSize: 12, fontWeight: "600", color: selected ? ACCENT : "#64748B" }}>
                           {r.label}
                         </Text>
                       </TouchableOpacity>
@@ -1962,11 +2017,11 @@ export default function CreateTaskScreen() {
                             onPress={() => setSelectedDayOfWeek(selectedDayOfWeek === i ? null : i)}
                             className="w-10 h-10 rounded-full items-center justify-center border"
                             style={{
-                              backgroundColor: selected ? "#4361EE20" : "#F1F5F9",
-                              borderColor: selected ? "#4361EE" : "#E2E8F0",
+                              backgroundColor: selected ? ACCENT + "20" : "#F1F5F9",
+                              borderColor: selected ? ACCENT : "#E2E8F0",
                             }}
                           >
-                            <Text style={{ fontSize: 12, fontWeight: "600", color: selected ? "#4361EE" : "#64748B" }}>
+                            <Text style={{ fontSize: 12, fontWeight: "600", color: selected ? ACCENT : "#64748B" }}>
                               {day}
                             </Text>
                           </TouchableOpacity>
@@ -1989,11 +2044,11 @@ export default function CreateTaskScreen() {
                             onPress={() => setSelectedDayOfMonth(selectedDayOfMonth === day ? null : day)}
                             className="w-9 h-9 rounded-full items-center justify-center border"
                             style={{
-                              backgroundColor: selected ? "#4361EE20" : "#F1F5F9",
-                              borderColor: selected ? "#4361EE" : "#E2E8F0",
+                              backgroundColor: selected ? ACCENT + "20" : "#F1F5F9",
+                              borderColor: selected ? ACCENT : "#E2E8F0",
                             }}
                           >
-                            <Text style={{ fontSize: 12, fontWeight: "600", color: selected ? "#4361EE" : "#64748B" }}>
+                            <Text style={{ fontSize: 12, fontWeight: "600", color: selected ? ACCENT : "#64748B" }}>
                               {day}
                             </Text>
                           </TouchableOpacity>
@@ -2015,9 +2070,9 @@ export default function CreateTaskScreen() {
             <View style={{ marginTop: 4 }} testID="location-assignee-locked">
               <Text style={formStyles.label}>Assigned to</Text>
               <View style={[formStyles.choice, { opacity: 1 }]}>
-                <MapPin size={16} color="#6366F1" strokeWidth={2} />
+                <Users size={16} color={ACCENT} strokeWidth={2} />
                 <Text style={formStyles.choiceText} numberOfLines={1}>
-                  {team?.name?.trim() || "This location"} · Anyone
+                  {team?.name?.trim() || "This workspace"} · Anyone
                 </Text>
               </View>
               <Text
@@ -2029,7 +2084,7 @@ export default function CreateTaskScreen() {
                   paddingHorizontal: 2,
                 }}
               >
-                No person is assigned. The first teammate who finishes it marks it done for the location.
+                No person is assigned. The first teammate who finishes it marks it done for the workspace.
               </Text>
             </View>
           ) : null}
@@ -2044,7 +2099,7 @@ export default function CreateTaskScreen() {
                 style={formStyles.choice}
                 testID="assignee-picker-button"
               >
-                <Users size={16} color="#6366F1" strokeWidth={2} />
+                <Users size={16} color={ACCENT} strokeWidth={2} />
                 <Text style={[formStyles.choiceText, selectedAssignees.length === 0 ? { color: "#64748B", fontWeight: "500" } : null]} numberOfLines={1}>
                   {selectedAssignees.length === 0
                     ? "Select associates"
@@ -2149,7 +2204,7 @@ export default function CreateTaskScreen() {
                 isReminder
                   ? "Private to you"
                   : isLocation
-                    ? `${team?.name?.trim() || "Location"} · Anyone`
+                    ? `${team?.name?.trim() || "Workspace"} · Anyone`
                     : allAssigneesSelected
                       ? "All associates"
                       : selectedMembers.length > 0
@@ -2196,11 +2251,11 @@ export default function CreateTaskScreen() {
                       borderRadius: 10,
                       alignItems: "center",
                       justifyContent: "center",
-                      backgroundColor: "#F5F3FF",
+                      backgroundColor: ACCENT_SOFT,
                       marginTop: 1,
                     }}
                   >
-                    <Bookmark size={15} color="#7C3AED" strokeWidth={2.2} />
+                    <Bookmark size={15} color={ACCENT} strokeWidth={2.2} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text className="text-sm font-semibold text-slate-700">
@@ -2244,6 +2299,7 @@ export default function CreateTaskScreen() {
         footer={
           <Button
             variant="primary"
+                  style={PRIMARY_BUTTON_STYLE}
             size="lg"
             fullWidth
             label="Done"
@@ -2432,7 +2488,7 @@ export default function CreateTaskScreen() {
                     testID="take-photo-button"
                   >
                     <View className="w-10 h-10 rounded-full bg-indigo-100 items-center justify-center">
-                      <Camera size={20} color="#4361EE" />
+                      <Camera size={20} color={ACCENT} />
                     </View>
                     <View className="flex-1">
                       <Text className="font-semibold text-slate-900 dark:text-white">
@@ -2450,7 +2506,7 @@ export default function CreateTaskScreen() {
                     testID="choose-from-library-button"
                   >
                     <View className="w-10 h-10 rounded-full bg-purple-100 items-center justify-center">
-                      <ImageIcon size={20} color="#7C3AED" />
+                      <ImageIcon size={20} color={ACCENT} />
                     </View>
                     <View className="flex-1">
                       <Text className="font-semibold text-slate-900 dark:text-white">
@@ -2471,7 +2527,7 @@ export default function CreateTaskScreen() {
                   testID="choose-pdf-button"
                 >
                   <View className="w-10 h-10 rounded-full bg-violet-100 items-center justify-center">
-                    <FileText size={20} color="#7C3AED" />
+                    <FileText size={20} color={ACCENT} />
                   </View>
                   <View className="flex-1">
                     <Text className="font-semibold text-slate-900 dark:text-white">
@@ -2489,6 +2545,65 @@ export default function CreateTaskScreen() {
       </Modal>
 
       <AlenioBottomSheet
+        visible={showFormPicker}
+        title="Published forms"
+        subtitle="Choose the form assignees must submit to complete this task."
+        onClose={() => setShowFormPicker(false)}
+        showCloseButton
+        compact
+        testID="required-form-picker"
+      >
+        {formsLibrary.isPending ? (
+          <ActivityIndicator color={ACCENT} style={{ marginVertical: 24 }} />
+        ) : publishedForms.length === 0 ? (
+          <Text style={{ color: "#64748B", fontSize: 14, lineHeight: 20, paddingVertical: 12 }}>
+            No published forms yet. Publish a form in Forms, then come back.
+          </Text>
+        ) : (
+          <View style={{ gap: 4 }}>
+            {publishedForms.map((form: FormPublished) => {
+              const selected = requiredFormId === form.formId;
+              return (
+                <Pressable
+                  key={form.formId}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    setRequiredFormId(form.formId);
+                    setRequiredFormTitle(form.definition.title.trim() || "Untitled form");
+                    setShowFormPicker(false);
+                  }}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    minHeight: 48,
+                    paddingHorizontal: 4,
+                    paddingVertical: 8,
+                  }}
+                  testID={`pick-form-${form.formId}`}
+                >
+                  <ClipboardList size={16} color={selected ? ACCENT : "#64748B"} />
+                  <Text
+                    style={{
+                      flex: 1,
+                      fontSize: 15,
+                      fontWeight: selected ? "700" : "600",
+                      color: selected ? ACCENT_INK : "#0F172A",
+                    }}
+                    numberOfLines={2}
+                  >
+                    {form.definition.title.trim() || "Untitled form"}
+                  </Text>
+                  {selected ? <Check size={16} color={ACCENT} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+      </AlenioBottomSheet>
+
+      <AlenioBottomSheet
         visible={showSplitConfirm}
         title="Separate tasks?"
         subtitle="Choose how this work is shared."
@@ -2501,6 +2616,7 @@ export default function CreateTaskScreen() {
           <View style={{ width: "100%", gap: 10 }}>
             <Button
               variant="primary"
+                  style={PRIMARY_BUTTON_STYLE}
               size="lg"
               fullWidth
               label="Enable Joint Task"
@@ -2522,8 +2638,8 @@ export default function CreateTaskScreen() {
           </View>
         }
       >
-        <AlenioSheetCard tint="blue" compact>
-          <Text style={{ fontSize: 13, fontWeight: "600", color: "#1E3A8A", lineHeight: 18 }}>
+        <AlenioSheetCard tint="blue" compact style={{ backgroundColor: ACCENT_SOFT }}>
+          <Text style={{ fontSize: 13, fontWeight: "600", color: ACCENT_INK, lineHeight: 18 }}>
             You picked {selectedAssignees.length} people without Joint Task on. That creates{" "}
             {selectedAssignees.length} separate tasks — one each.
           </Text>
@@ -2578,6 +2694,7 @@ export default function CreateTaskScreen() {
             <View style={{ width: "100%", gap: 8 }}>
               <Button
                 variant="primary"
+                  style={PRIMARY_BUTTON_STYLE}
                 size="lg"
                 fullWidth
                 label={updatingTemplate ? "Saving…" : "Save changes"}
@@ -2608,6 +2725,7 @@ export default function CreateTaskScreen() {
             <View style={{ width: "100%", gap: 8 }}>
               <Button
                 variant="primary"
+                  style={PRIMARY_BUTTON_STYLE}
                 size="lg"
                 fullWidth
                 label="Delete template"
@@ -2732,8 +2850,8 @@ export default function CreateTaskScreen() {
             <AlenioSheetOption
               compact
               tint="purple"
-              icon={<Pencil size={15} color="#7C3AED" strokeWidth={2.3} />}
-              iconColor="#7C3AED"
+              icon={<Pencil size={15} color={ACCENT} strokeWidth={2.3} />}
+              iconColor={ACCENT}
               title="Edit"
               subtitle="Change title, notes, or priority"
               onPress={() => {
@@ -2758,10 +2876,10 @@ export default function CreateTaskScreen() {
             />
           </View>
         ) : templates.length === 0 ? (
-          <AlenioSheetCard tint="purple" compact>
+          <AlenioSheetCard tint="purple" compact style={{ backgroundColor: ACCENT_SOFT }}>
             <View style={builderStyles.templateEmpty}>
               <View style={builderStyles.templateEmptyIcon}>
-                <Bookmark size={18} color="#7C3AED" strokeWidth={2.2} />
+                <Bookmark size={18} color={ACCENT} strokeWidth={2.2} />
               </View>
               <Text style={builderStyles.templateEmptyTitle}>No templates yet</Text>
               <Text style={builderStyles.templateEmptyBody}>

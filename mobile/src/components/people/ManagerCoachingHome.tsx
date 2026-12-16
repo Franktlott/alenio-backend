@@ -8,7 +8,6 @@ import {
   StyleSheet,
 } from "react-native";
 import {
-  CalendarClock,
   CheckSquare,
   ChevronRight,
   Settings2,
@@ -31,6 +30,7 @@ import {
   type NeedsAttentionItem,
 } from "@/lib/coaching-priorities";
 import { UserAvatar } from "@/components/UserAvatar";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
 import { PendingInvitesChip } from "@/components/PendingInvitesSheet";
 import { ProfileCard } from "@/components/profile/ProfileEnterpriseUI";
 import { CoachingPrioritySheet } from "@/components/people/CoachingPrioritySheet";
@@ -143,9 +143,9 @@ function attentionGroupFor(
 
 const ATTENTION_GROUP_META: Record<
   AttentionGroupKey,
-  { filter: CoachingPriorityFilter; Icon: typeof Target; color: string; tint: string }
+  { filter: CoachingPriorityFilter; Icon: React.ComponentType<React.ComponentProps<typeof CheckInIcon>>; color: string; tint: string }
 > = {
-  checkIn: { filter: "checkInDue", Icon: CalendarClock, color: "#DC2626", tint: "#FEF2F2" },
+  checkIn: { filter: "checkInDue", Icon: CheckInIcon, color: "#DC2626", tint: "#FEF2F2" },
   tasks: { filter: "overdueTasks", Icon: CheckSquare, color: "#D97706", tint: "#FFFBEB" },
   goals: { filter: "goalsMissing", Icon: Target, color: "#7C3AED", tint: "#F5F3FF" },
 };

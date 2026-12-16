@@ -56,6 +56,7 @@ import { ConnectRequestConfirmationSheet } from "@/components/ConnectRequestConf
 import { DismissSuggestionConfirmationSheet } from "@/components/DismissSuggestionConfirmationSheet";
 import { SuggestionPersonCard } from "@/components/people/SuggestionPersonCard";
 import { PersonalFeedList } from "@/components/people/PersonalFeedList";
+import { ConnectionRequestsSheet } from "@/components/people/ConnectionRequestsSheet";
 import { SegmentedControl } from "@/components/ui";
 import {
   connectionRequestOutcome,
@@ -140,6 +141,7 @@ function connectionRowDetail(entry: AcceptedConnectionEntry) {
 
 export function ZeroWorkspaceTeamHome({
   initialTab,
+  tabRequestKey,
   onAddConnection,
   searchQuery,
   onSearchChange,
@@ -148,6 +150,7 @@ export function ZeroWorkspaceTeamHome({
   filters,
 }: {
   initialTab?: NetworkTab;
+  tabRequestKey?: string;
   onAddConnection: (mode?: AddConnectionEntryMode) => void;
   searchQuery?: string;
   onSearchChange?: (value: string) => void;
@@ -166,6 +169,7 @@ export function ZeroWorkspaceTeamHome({
   const [tab, setTab] = useState<NetworkTab>(initialTab ?? "feed");
   const [paneWidth, setPaneWidth] = useState(0);
   const [sortSheetOpen, setSortSheetOpen] = useState(false);
+  const [requestTab, setRequestTab] = useState<"received" | "sent" | null>(null);
   const [menuConnection, setMenuConnection] =
     useState<AcceptedConnectionEntry | null>(null);
   const [openingChatFor, setOpeningChatFor] = useState<string | null>(null);
@@ -187,7 +191,7 @@ export function ZeroWorkspaceTeamHome({
   } | null>(null);
   useEffect(() => {
     if (initialTab) setTab(initialTab);
-  }, [initialTab]);
+  }, [initialTab, tabRequestKey]);
   const suggestionsKey = ["connection-suggestions", "global"] as const;
   const {
     data: connections,
@@ -202,6 +206,11 @@ export function ZeroWorkspaceTeamHome({
     refetchOnMount: "always",
   });
   const accepted = useMemo(() => connections?.accepted ?? [], [connections]);
+  const pendingRequestTab = connections?.incoming.length
+    ? "received"
+    : connections?.outgoing.length
+      ? "sent"
+      : null;
   const normalizedSearch = searchQuery?.trim().toLowerCase() ?? "";
   const matchingConnections = useMemo(
     () =>
@@ -664,6 +673,13 @@ export function ZeroWorkspaceTeamHome({
           <View style={styles.phoneFeedPad} testID="personal-feed-pane">
             <PersonalFeedList
               onFindPeople={() => onAddConnection("all")}
+              onReviewRequests={
+                pendingRequestTab
+                  ? () => setRequestTab(pendingRequestTab)
+                  : undefined
+              }
+              hasConnections={connections ? accepted.length > 0 : undefined}
+              onRefreshConnections={refetchConnections}
               embedded
             />
           </View>
@@ -671,6 +687,13 @@ export function ZeroWorkspaceTeamHome({
           peopleDirectory
         )}
       </View>
+      {requestTab ? (
+        <ConnectionRequestsSheet
+          visible
+          initialTab={requestTab}
+          onClose={() => setRequestTab(null)}
+        />
+      ) : null}
       <ConnectRequestConfirmationSheet
         person={suggestionToConnect}
         pending={connectMutation.isPending}

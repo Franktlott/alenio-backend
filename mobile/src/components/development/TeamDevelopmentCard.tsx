@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import {
   Pressable,
+  type RefreshControlProps,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,9 +18,9 @@ import {
   Mail,
   MoreHorizontal,
   Search,
+  Plus,
   SlidersHorizontal,
   Star,
-  UserPlus,
   Users,
   X,
 } from "lucide-react-native";
@@ -36,7 +37,7 @@ import {
   sortWorkspacePermissionMembers,
 } from "@/lib/workspace-permissions";
 import { overviewChrome, overviewType, WS } from "@/components/workspace/workspace-ui";
-import { workspaceColors, workspaceColorsFor, type WorkspaceColors } from "@/components/workspace/workspace-colors";
+import { workspaceColorsFor, type WorkspaceColors } from "@/components/workspace/workspace-colors";
 import {
   colors,
   MASTER_DETAIL_SELECTION_RAIL,
@@ -89,6 +90,8 @@ type Props = {
    * own box instead of sitting a card inside a card.
    */
   flush?: boolean;
+  /** Pull-to-refresh for the roster, even when every member fits on screen. */
+  refreshControl?: ReactElement<RefreshControlProps>;
 };
 
 function shortCheckInLabel(
@@ -136,6 +139,7 @@ export function TeamDevelopmentCard({
   onOpenMemberStars,
   selectedUserId,
   flush = false,
+  refreshControl,
 }: Props) {
   const scheme = useColorScheme();
   const theme = workspaceColorsFor(scheme === "dark");
@@ -221,7 +225,7 @@ export function TeamDevelopmentCard({
             accessibilityLabel="Invite a member"
             testID="team-development-invite"
           >
-            <UserPlus size={14} color="#FFFFFF" strokeWidth={2.2} />
+            <Plus size={13} color={theme.accent} strokeWidth={2.4} />
             <Text style={styles.inviteLabel}>Invite</Text>
           </Pressable>
         ) : null}
@@ -289,7 +293,10 @@ export function TeamDevelopmentCard({
         <ScrollView
           style={styles.memberList}
           nestedScrollEnabled
-          scrollEnabled={memberListScrollable}
+          refreshControl={refreshControl}
+          // A short list must still bounce, or there is nothing to pull.
+          alwaysBounceVertical={Boolean(refreshControl)}
+          scrollEnabled={memberListScrollable || Boolean(refreshControl)}
           showsVerticalScrollIndicator={memberListScrollable}
           persistentScrollbar={memberListScrollable}
           onLayout={(event) =>
@@ -806,22 +813,22 @@ const createStyles = (theme: WorkspaceColors, gold: string) => StyleSheet.create
     fontSize: 13,
     color: theme.ink,
   },
+  // Same pill as the Calendar "Add event" action.
   inviteButton: {
     minHeight: overviewChrome.touchMin,
-    paddingHorizontal: 9,
-    borderRadius: overviewChrome.headerIconRadius,
-    backgroundColor: workspaceColors.light.accent,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    backgroundColor: theme.control,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    gap: 4,
     flexShrink: 0,
   },
   inviteLabel: {
-    marginLeft: 3,
-    fontSize: 12.5,
-    lineHeight: 15,
-    fontWeight: "700",
-    color: "#FFFFFF",
+    ...overviewType.supporting,
+    fontWeight: "600",
+    color: theme.accent,
   },
   pendingButton: {
     minHeight: overviewChrome.touchMin,

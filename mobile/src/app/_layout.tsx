@@ -755,7 +755,13 @@ function RootLayoutNav() {
           />
           <Stack.Screen
             name="workspace-forms"
-            options={{ presentation: "card", headerShown: false }}
+            options={{
+              presentation: "card",
+              headerShown: false,
+              // Parent stack defaults to transparent; Forms must fully cover the
+              // previous screen or library chrome (search/filter) bleeds through.
+              contentStyle: { backgroundColor: "#FFFFFF" },
+            }}
           />
           <Stack.Screen
             name="task-detail"

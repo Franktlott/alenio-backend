@@ -5,6 +5,7 @@ import { setStatusBarStyle } from "expo-status-bar";
 import { AppTabHeader } from "@/components/AppTabHeader";
 import { AppHeaderBand } from "@/components/AppHeaderBand";
 import { useAdaptiveLayout } from "@/lib/adaptive-layout";
+import { setChromeHeaderBleedHeight } from "@/lib/duo-header-bleed";
 import { palette } from "@/theme";
 
 /** Shared curve so Chat / Workspace / Activity / Team / Settings stay consistent. */
@@ -87,7 +88,12 @@ export function CurvedTabLayout({
   style,
 }: Props) {
   const [headerHeight, setHeaderHeight] = useState(0);
-  const { sceneInsetLeft, sceneInsetRight, iconRailEdge } = useAdaptiveLayout();
+  const {
+    sceneInsetLeft,
+    sceneInsetRight,
+    iconRailEdge,
+    showRail,
+  } = useAdaptiveLayout();
   useFocusEffect(
     useCallback(() => {
       if (!band) return undefined;
@@ -97,21 +103,37 @@ export function CurvedTabLayout({
   );
   const radius = sheetTopRadius ?? (band ? BAND_SHEET_RADIUS : CURVED_SHEET_RADIUS);
   const fill = sheetColor ?? (band ? palette.page : "#FFFFFF");
+  const bandHeight = headerHeight > 0 ? headerHeight : topInset + 120;
+  // The inset sheet covers the overlap in the content area, but not under
+  // the Duo clock. End the paint at the same edge on that exposed side.
+  const duoBandCutoff = iconRailEdge
+    ? Math.max(1, bandHeight - CURVED_HEADER_OVERLAP)
+    : undefined;
   /** Home paints its own band via `backdrop`; keep the sheet clear so white greeting text stays readable. */
   const sheetClear = backdropVisible && !band;
   /**
-   * Duo scenes stay full-bleed so the purple band can paint under the glass.
-   * Pad the sheet for labeled / compact rails — except when a tall backdrop
-   * band is showing: padding there left a transparent strip where purple hung
-   * below the header. Those screens clear the dock in their own content.
+   * Scenes stay full-bleed so the purple band can paint under Duo glass and
+   * the labeled iPad rail. Pad the sheet for rails — except when a tall
+   * backdrop band is showing: those screens clear the dock in their content.
    */
   const spanStraight = band || backdropVisible;
+  const clearRail = iconRailEdge != null || showRail;
+  /**
+   * Band headers need the sheet box itself to stop before the rail — padding
+   * still paints white under the nav and cuts the purple short. Non-band tabs
+   * can keep padding (no purple to protect).
+   */
   const sheetInset =
-    iconRailEdge != null && !sheetClear
-      ? {
-          paddingLeft: sceneInsetLeft,
-          paddingRight: sceneInsetRight,
-        }
+    clearRail && !sheetClear
+      ? band
+        ? {
+            marginLeft: sceneInsetLeft,
+            marginRight: sceneInsetRight,
+          }
+        : {
+            paddingLeft: sceneInsetLeft,
+            paddingRight: sceneInsetRight,
+          }
       : null;
 
   return (
@@ -126,7 +148,8 @@ export function CurvedTabLayout({
     >
       {band ? (
         <AppHeaderBand
-          height={headerHeight > 0 ? headerHeight : topInset + 120}
+          height={bandHeight}
+          visibleHeight={duoBandCutoff}
           pageColor={fill}
         />
       ) : backdrop ? (
@@ -138,7 +161,14 @@ export function CurvedTabLayout({
           {backdrop}
         </View>
       ) : null}
-      <View onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}>
+      <View
+        onLayout={(event) => {
+          const next = event.nativeEvent.layout.height;
+          setHeaderHeight(next);
+          // Chrome only — labeled rail must not follow Home’s tall hero band.
+          setChromeHeaderBleedHeight(next);
+        }}
+      >
         <AppTabHeader
           topInset={topInset}
           testID={headerTestID}
@@ -199,7 +229,7 @@ const styles = StyleSheet.create({
     overflow: "visible",
   },
   backdropLayer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     overflow: "visible",
     zIndex: 0,
   },

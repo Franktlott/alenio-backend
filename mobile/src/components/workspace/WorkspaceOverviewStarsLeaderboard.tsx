@@ -151,7 +151,7 @@ function starsTheme(isDark: boolean): Theme {
 
 type Props = {
   teamId?: string | null;
-  /** The Stars roster is leader-only; members don't see this card. */
+  /** Every workspace member sees this card; plan or network failures hide it. */
   enabled: boolean;
 };
 
@@ -325,7 +325,7 @@ export function WorkspaceOverviewStarsLeaderboard({ teamId, enabled }: Props) {
             adjustsFontSizeToFit
             minimumFontScale={0.85}
           >
-            Stars Leaderboard
+            Workspace Leaderboard
           </AppText>
           <AppText variant="meta" color={theme.subtitle} style={styles.subtitle} numberOfLines={1}>
             Recognizing team achievements

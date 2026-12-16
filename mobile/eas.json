@@ -24,6 +24,15 @@
         "simulator": false
       }
     },
+    "dev-testing": {
+      "extends": "development-device",
+      "developmentClient": false,
+      "bun": "1.3.14",
+      "environment": "development",
+      "ios": {
+        "image": "sdk-56"
+      }
+    },
     "preview": {
       "distribution": "internal",
       "env": {

@@ -41,7 +41,7 @@ type OperationsAgendaItemBase = {
 
 export type OperationsAgendaTaskItem = OperationsAgendaItemBase & { source: "workspace_task"; task: Task };
 
-/** One scheduled Forms & Checklists occurrence is one execution item; it never becomes a Task row. */
+/** One scheduled Forms occurrence is one execution item; it never becomes a Task row. */
 export type OperationsAgendaFormItem = OperationsAgendaItemBase & {
   source: "form";
   occurrence: FormOccurrence;

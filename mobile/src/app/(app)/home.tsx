@@ -94,16 +94,22 @@ export default function HomeScreen() {
    * sheet for the Duo dock — cards clear that column here instead.
    */
   const pageGutter = 16;
+  const railClearsLeft =
+    adaptive.iconRailEdge === "left" ||
+    (adaptive.showRail && adaptive.railEdge === "left");
+  const railClearsRight =
+    adaptive.iconRailEdge === "right" ||
+    (adaptive.showRail && adaptive.railEdge === "right");
   const gutterLeft = Math.max(
     splitHome ? adaptive.contentPadLeft : pageGutter,
-    adaptive.iconRailEdge === "left"
-      ? adaptive.sceneInsetLeft
+    railClearsLeft
+      ? adaptive.sceneInsetLeft + pageGutter
       : insets.left + pageGutter,
   );
   const gutterRight = Math.max(
     splitHome ? adaptive.contentPadRight : pageGutter,
-    adaptive.iconRailEdge === "right"
-      ? adaptive.sceneInsetRight
+    railClearsRight
+      ? adaptive.sceneInsetRight + pageGutter
       : insets.right + pageGutter,
   );
   const availableArea = Math.max(

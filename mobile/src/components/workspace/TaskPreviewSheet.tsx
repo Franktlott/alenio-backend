@@ -29,6 +29,7 @@ import {
   WorkspaceTaskKindIcon,
 } from "@/components/schedule/ScheduleKindIcon";
 import { UserAvatar } from "@/components/UserAvatar";
+import { TaskRequiredFormPanel } from "@/components/TaskRequiredFormPanel";
 import { TaskCompleteButton } from "@/components/workspace/TaskCompleteButton";
 import { parseFeedbackTaskDescription } from "@/lib/one-on-one-feedback";
 import {
@@ -49,10 +50,13 @@ type Props = {
   teamId?: string | null;
   currentUserId?: string | null;
   isOwnerOrLeader?: boolean;
+  canWrite?: boolean;
   canWriteNotes?: boolean;
   canModerateNotes?: boolean;
   onClose: () => void;
   onEdit?: () => void;
+  /** Opens full task detail (used for form-required tasks instead of Mark complete). */
+  onOpenDetails?: () => void;
   onComplete?: () => void;
 };
 
@@ -141,10 +145,12 @@ export function TaskPreviewSheet({
   teamId = null,
   currentUserId = null,
   isOwnerOrLeader = false,
+  canWrite = false,
   canWriteNotes = false,
   canModerateNotes = false,
   onClose,
   onEdit,
+  onOpenDetails,
   onComplete,
 }: Props) {
   const feedbackMeta = useMemo(
@@ -168,13 +174,15 @@ export function TaskPreviewSheet({
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [feedbackRetryTick, setFeedbackRetryTick] = useState(0);
   const [feedbackCompletionActive, setFeedbackCompletionActive] = useState(false);
+  const [formSubmitted, setFormSubmitted] = useState(false);
 
   useEffect(() => {
     setFeedbackContext(null);
     setFeedbackError(null);
     setFeedbackLoading(false);
     setFeedbackCompletionActive(false);
-  }, [task?.id]);
+    setFormSubmitted(false);
+  }, [task?.id, task?.requiredFormId]);
 
   useEffect(() => {
     if (!showFocusedFeedback || !feedbackMeta || feedbackCompletionActive) {
@@ -299,12 +307,27 @@ export function TaskPreviewSheet({
       </Pressable>
     ) : null;
 
+  const needsForm = Boolean(task.requiredFormId);
+  const formCompleted = task.status === "done" || formSubmitted;
+  const canShowEmbeddedForm =
+    needsForm && Boolean(teamId) && Boolean(currentUserId);
+  // Form tasks complete only via form submit — never show Mark complete.
   const footer =
-    onComplete && task.status !== "done" && !isFeedbackTask ? (
+    onComplete && task.status !== "done" && !isFeedbackTask && !needsForm ? (
       <TaskCompleteButton
         onPress={onComplete}
         accessibilityLabel={`Mark ${task.title} complete`}
         testID="task-preview-complete"
+      />
+    ) : needsForm &&
+      task.status !== "done" &&
+      !canShowEmbeddedForm &&
+      (onOpenDetails || onEdit) ? (
+      <TaskCompleteButton
+        onPress={onOpenDetails ?? onEdit!}
+        label="Open to complete form"
+        accessibilityLabel={`Open ${task.title} to complete the form`}
+        testID="task-preview-open-form"
       />
     ) : null;
 
@@ -470,6 +493,33 @@ export function TaskPreviewSheet({
             </View>
           </View>
         </AlenioSheetCard>
+      ) : null}
+
+      {canShowEmbeddedForm ? (
+        <View style={{ marginTop: 10 }} testID="task-preview-required-form">
+          {!formCompleted ? (
+            <Text
+              style={{
+                marginBottom: 8,
+                fontSize: 12,
+                lineHeight: 16,
+                fontWeight: "600",
+                color: "#4361EE",
+              }}
+            >
+              Submit this form to complete the task.
+            </Text>
+          ) : null}
+          <TaskRequiredFormPanel
+            teamId={teamId!}
+            userId={currentUserId!}
+            taskId={task.id}
+            formId={task.requiredFormId!}
+            completed={formCompleted}
+            canWrite={canWrite}
+            onSubmitted={() => setFormSubmitted(true)}
+          />
+        </View>
       ) : null}
 
       {!showFocusedFeedback && attachmentFiles.length > 0 ? (

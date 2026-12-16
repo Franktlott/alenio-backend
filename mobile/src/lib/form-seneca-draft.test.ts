@@ -12,6 +12,7 @@ test("reviewed items become completion fields of one ordinary form", () => {
   const definition = definitionFromDraft({ title: "  Opening ", description: " Ready for the day ", showProgress: true, items });
   const fields = definition.sections[0]!.fields;
   expect(definition).toMatchObject({ title: "Opening", description: "Ready for the day", showProgress: true });
+  expect(definition.sections[0]!.title).toBe("Opening");
   expect("kind" in definition).toBe(false);
   expect(fields.map((field) => [field.type, field.label, field.required])).toEqual([
     ["completion", "Unlock the front door", true],

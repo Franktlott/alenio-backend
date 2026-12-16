@@ -110,6 +110,12 @@ export function useAuthWideLayout(): boolean {
   return width >= SPLIT_MIN_WIDTH && width / height >= SPLIT_MIN_ASPECT;
 }
 
+/** Tablet (or larger) in either orientation — room to centre the form. */
+export function useAuthLargeScreen(): boolean {
+  const { width, height } = useWindowDimensions();
+  return Math.min(width, height) >= 700 || Math.max(width, height) >= 1000;
+}
+
 export type AuthTone = "light" | "dark";
 
 /** Lets the shared pieces follow the page's tone without every screen passing it down. */
@@ -166,6 +172,7 @@ export function AuthScreen({
    * panel anymore, so the page paints its own full-bleed backdrop.
    */
   const wide = useAuthWideLayout();
+  const large = useAuthLargeScreen();
   const dark = tone === "dark";
 
   const form = (
@@ -173,13 +180,20 @@ export function AuthScreen({
       className="flex-1"
       contentContainerStyle={[
         styles.scrollContent,
+        large ? styles.scrollContentCentered : null,
         wide ? styles.scrollContentWide : null,
       ]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
       testID={scrollTestID}
     >
-      <View style={[styles.column, wide ? styles.columnWide : null]}>
+      <View
+        style={[
+          styles.column,
+          large ? styles.columnLarge : null,
+          wide ? styles.columnWide : null,
+        ]}
+      >
         <SafeAreaView edges={["top"]}>
           <View style={styles.brandRow}>
             <TouchableOpacity
@@ -251,14 +265,22 @@ export function AuthHeading({
   subtitle: ReactNode;
 }) {
   const wide = useAuthWideLayout();
+  const large = useAuthLargeScreen();
   const dark = useAuthTone() === "dark";
   const titleStyle = [
     styles.headingTitle,
     dark ? styles.onDark : null,
-    wide ? styles.headingTitleWide : null,
+    wide || large ? styles.headingTitleWide : null,
   ];
   return (
-    <View style={[styles.heading, dark ? styles.headingDark : null, wide ? styles.headingWide : null]}>
+    <View
+      style={[
+        styles.heading,
+        dark ? styles.headingDark : null,
+        dark && large ? styles.headingDarkLarge : null,
+        wide || large ? styles.headingWide : null,
+      ]}
+    >
       {/**
        * The badge repeats what the title says. A narrow screen has the room to
        * spend on the greeting; a landscape one needs it for the fields.
@@ -283,7 +305,7 @@ export function AuthHeading({
         style={[
           styles.headingSubtitle,
           dark ? styles.headingSubtitleDark : null,
-          wide ? styles.headingSubtitleWide : null,
+          wide || large ? styles.headingSubtitleWide : null,
         ]}
       >
         {subtitle}
@@ -468,16 +490,27 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     flexGrow: 1,
   },
+  columnLarge: {
+    flexGrow: 0,
+    maxWidth: 520,
+    width: "100%",
+  },
   columnWide: {
     flexGrow: 0,
+    maxWidth: 520,
+    width: "100%",
   },
   /**
-   * Deliberately top-aligned rather than centred: these forms are taller than a
-   * landscape viewport, and centring overflow pushes the logo and back button
-   * off the top edge where a ScrollView cannot reach them.
+   * On tablet (portrait or landscape), centre the form when it fits. If content
+   * overflows, the container grows with the children and scroll starts at top.
    */
+  scrollContentCentered: {
+    justifyContent: "center",
+    paddingTop: 24,
+    paddingBottom: 32,
+  },
   scrollContentWide: {
-    paddingBottom: 24,
+    paddingBottom: 32,
   },
   brandRow: {
     height: 82,
@@ -515,9 +548,9 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 24,
   },
-  /** One left margin for the whole column: heading, labels, fields, buttons. */
+  /** Keep the wide column centred so the card reads as one composition. */
   headingWide: {
-    alignItems: "flex-start",
+    alignItems: "center",
     paddingTop: 0,
     paddingBottom: 18,
   },
@@ -539,9 +572,12 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 1.4,
   },
-  /** Leaves the peak in view between the logo and the greeting. */
+  /** Leaves the peak in view between the logo and the greeting on phone. */
   headingDark: {
     paddingTop: 92,
+  },
+  headingDarkLarge: {
+    paddingTop: 12,
   },
   badgeDark: {
     borderColor: "rgba(196,181,253,0.3)",
@@ -581,7 +617,7 @@ const styles = StyleSheet.create({
   headingTitleWide: {
     fontSize: 28,
     lineHeight: 34,
-    textAlign: "left",
+    textAlign: "center",
   },
   headingSubtitle: {
     marginTop: 6,
@@ -592,7 +628,8 @@ const styles = StyleSheet.create({
   },
   headingSubtitleWide: {
     fontSize: 14.5,
-    textAlign: "left",
+    textAlign: "center",
+    maxWidth: 420,
   },
   card: {
     borderRadius: 24,

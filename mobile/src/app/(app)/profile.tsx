@@ -699,12 +699,322 @@ export function ProfileScreen({
 
   const closeProfile = () => {
     setShowSettings(false);
+    setShowPhotoPicker(false);
+    setShowRemovePhotoConfirm(false);
     onClose?.();
   };
 
-  const profileOverlays = (
-        <>
-      {/* Profile photo sheet */}
+  /** Sheet mode: drill into photo flows in-place (no second modal / stacked card). */
+  const sheetShowingPhoto = asSheet && showPhotoPicker;
+  const sheetShowingRemovePhoto = asSheet && showRemovePhotoConfirm;
+  const sheetTitle = sheetShowingPhoto || sheetShowingRemovePhoto
+    ? "Profile photo"
+    : showSettings
+      ? "Settings"
+      : "Profile";
+  const sheetSubtitle = sheetShowingPhoto
+    ? "Choose how you appear across Alenio"
+    : sheetShowingRemovePhoto
+      ? "Manage how you appear across Alenio"
+      : undefined;
+  const handleSheetClose = () => {
+    if (sheetShowingPhoto) {
+      setShowPhotoPicker(false);
+      return;
+    }
+    if (sheetShowingRemovePhoto) {
+      if (!removePhotoMutation.isPending) setShowRemovePhotoConfirm(false);
+      return;
+    }
+    closeProfile();
+  };
+
+  const photoPickerBody = (
+    <>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 13,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          borderRadius: 17,
+          borderWidth: 1,
+          borderColor: "#E7E9F4",
+          backgroundColor: "#F8F8FD",
+        }}
+      >
+        <UserAvatar
+          user={{ name: displayName, email: displayEmail, image: avatarUri }}
+          size={52}
+          radius={26}
+          resetKey={avatarUri}
+        />
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 14, lineHeight: 18, fontWeight: "800", color: "#202A3E" }}>
+            {avatarUri ? "Current profile photo" : "Your profile initials"}
+          </Text>
+          <Text style={{ marginTop: 3, fontSize: 11.5, lineHeight: 16, color: "#7A8699" }}>
+            This is how people recognize you across Alenio.
+          </Text>
+        </View>
+      </View>
+
+      <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
+        <TouchableOpacity
+          onPress={() => pickProfilePhoto("library")}
+          activeOpacity={0.78}
+          style={{
+            flex: 1,
+            minHeight: 104,
+            alignItems: "center",
+            justifyContent: "center",
+            paddingHorizontal: 10,
+            borderRadius: 17,
+            borderWidth: 1,
+            borderColor: "#E3E6F2",
+            backgroundColor: "#FFFFFF",
+          }}
+          testID="profile-photo-library"
+        >
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 13,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: "#EEF1FF",
+            }}
+          >
+            <ImageIcon size={19} color="#5364E8" strokeWidth={2} />
+          </View>
+          <Text style={{ marginTop: 9, fontSize: 13, fontWeight: "800", color: "#263148" }}>
+            Choose photo
+          </Text>
+          <Text style={{ marginTop: 2, fontSize: 10.5, color: "#8A95A7" }}>From your library</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => pickProfilePhoto("camera")}
+          activeOpacity={0.78}
+          style={{
+            flex: 1,
+            minHeight: 104,
+            alignItems: "center",
+            justifyContent: "center",
+            paddingHorizontal: 10,
+            borderRadius: 17,
+            borderWidth: 1,
+            borderColor: "#E3E6F2",
+            backgroundColor: "#FFFFFF",
+          }}
+          testID="profile-photo-camera"
+        >
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 13,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: "#F0ECFF",
+            }}
+          >
+            <Camera size={19} color="#744DE8" strokeWidth={2} />
+          </View>
+          <Text style={{ marginTop: 9, fontSize: 13, fontWeight: "800", color: "#263148" }}>
+            Take photo
+          </Text>
+          <Text style={{ marginTop: 2, fontSize: 10.5, color: "#8A95A7" }}>Use your camera</Text>
+        </TouchableOpacity>
+      </View>
+
+      {avatarUri ? (
+        <TouchableOpacity
+          onPress={removeProfilePhoto}
+          activeOpacity={0.72}
+          style={{
+            minHeight: 54,
+            marginTop: 10,
+            paddingHorizontal: 12,
+            borderRadius: 16,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 11,
+            backgroundColor: "#FFFFFF",
+            borderWidth: 1,
+            borderColor: "#E5E8EF",
+            shadowColor: "#1F2937",
+            shadowOpacity: 0.045,
+            shadowRadius: 10,
+            shadowOffset: { width: 0, height: 4 },
+          }}
+          testID="profile-photo-remove"
+        >
+          <View
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 10,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: "#FBF0EE",
+            }}
+          >
+            <Trash2 size={14} color="#AC5148" strokeWidth={2} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 12.5, fontWeight: "800", color: "#344054" }}>
+              Remove current photo
+            </Text>
+            <Text style={{ marginTop: 2, fontSize: 10.5, color: "#8A95A7" }}>
+              Return to your profile initials
+            </Text>
+          </View>
+          <View
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: 14,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: "#F6F7FA",
+            }}
+          >
+            <ChevronRight size={14} color="#98A2B3" strokeWidth={2.1} />
+          </View>
+        </TouchableOpacity>
+      ) : null}
+
+      <TouchableOpacity
+        testID="profile-photo-cancel"
+        onPress={() => setShowPhotoPicker(false)}
+        activeOpacity={0.65}
+        style={{ minHeight: 38, marginTop: 4, alignItems: "center", justifyContent: "center" }}
+      >
+        <Text style={{ fontSize: 13, fontWeight: "700", color: "#68758A" }}>Cancel</Text>
+      </TouchableOpacity>
+    </>
+  );
+
+  const removePhotoBody = (
+    <>
+      <View style={{ alignItems: "center", paddingHorizontal: 14, paddingTop: 6 }}>
+        <View
+          style={{
+            width: 84,
+            height: 84,
+            borderRadius: 42,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: "#F1F3FF",
+            borderWidth: 1,
+            borderColor: "#E2E5FA",
+            shadowColor: "#273248",
+            shadowOpacity: 0.12,
+            shadowRadius: 14,
+            shadowOffset: { width: 0, height: 6 },
+          }}
+        >
+          <UserAvatar
+            user={{ name: displayName, email: displayEmail, image: avatarUri }}
+            size={70}
+            radius={35}
+            resetKey={avatarUri}
+          />
+          <View
+            style={{
+              position: "absolute",
+              right: -1,
+              bottom: -1,
+              width: 29,
+              height: 29,
+              borderRadius: 15,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: "#FBE8E4",
+              borderWidth: 3,
+              borderColor: "#FFFFFF",
+            }}
+          >
+            <Trash2 size={13} color="#B94A3F" strokeWidth={2.2} />
+          </View>
+        </View>
+        <Text
+          style={{
+            marginTop: 17,
+            fontSize: 18,
+            lineHeight: 23,
+            fontWeight: "800",
+            letterSpacing: -0.3,
+            color: "#172033",
+            textAlign: "center",
+          }}
+        >
+          Remove your current photo?
+        </Text>
+        <Text
+          style={{
+            maxWidth: 310,
+            marginTop: 6,
+            fontSize: 12.5,
+            lineHeight: 18,
+            color: "#718096",
+            textAlign: "center",
+          }}
+        >
+          Your initials will appear across Alenio instead. You can add a new photo anytime.
+        </Text>
+      </View>
+      <View style={{ marginTop: 20, width: "100%", alignSelf: "stretch" }}>
+        <TouchableOpacity
+          onPress={() => removePhotoMutation.mutate()}
+          disabled={removePhotoMutation.isPending}
+          activeOpacity={0.82}
+          style={{
+            width: "100%",
+            alignSelf: "stretch",
+            minHeight: 48,
+            borderRadius: 15,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: "#B4473E",
+            opacity: removePhotoMutation.isPending ? 0.72 : 1,
+          }}
+          testID="confirm-remove-profile-photo"
+        >
+          {removePhotoMutation.isPending ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={{ fontSize: 14, fontWeight: "800", color: "#FFFFFF" }}>
+              Remove profile photo
+            </Text>
+          )}
+        </TouchableOpacity>
+        <TouchableOpacity
+          onPress={() => setShowRemovePhotoConfirm(false)}
+          disabled={removePhotoMutation.isPending}
+          activeOpacity={0.65}
+          style={{
+            width: "100%",
+            minHeight: 38,
+            marginTop: 5,
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: removePhotoMutation.isPending ? 0.45 : 1,
+          }}
+          testID="cancel-remove-profile-photo"
+        >
+          <Text style={{ fontSize: 13, fontWeight: "700", color: "#68758A" }}>Cancel</Text>
+        </TouchableOpacity>
+      </View>
+    </>
+  );
+
+  /** Tab / full-screen profile can host real nested Modals. */
+  const profileOverlays = !asSheet ? (
+    <>
       <AlenioBottomSheet
         visible={showPhotoPicker}
         title="Profile photo"
@@ -716,170 +1026,7 @@ export function ProfileScreen({
         sheetStyle={{ minHeight: avatarUri ? 430 : 370 }}
         testID="profile-photo-sheet"
       >
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 13,
-            paddingHorizontal: 14,
-            paddingVertical: 12,
-            borderRadius: 17,
-            borderWidth: 1,
-            borderColor: "#E7E9F4",
-            backgroundColor: "#F8F8FD",
-          }}
-        >
-          <UserAvatar
-            user={{ name: displayName, email: displayEmail, image: avatarUri }}
-            size={52}
-            radius={26}
-            resetKey={avatarUri}
-          />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 14, lineHeight: 18, fontWeight: "800", color: "#202A3E" }}>
-              {avatarUri ? "Current profile photo" : "Your profile initials"}
-            </Text>
-            <Text style={{ marginTop: 3, fontSize: 11.5, lineHeight: 16, color: "#7A8699" }}>
-              This is how people recognize you across Alenio.
-            </Text>
-          </View>
-        </View>
-
-        <View style={{ flexDirection: "row", gap: 10, marginTop: 10 }}>
-          <TouchableOpacity
-            onPress={() => pickProfilePhoto("library")}
-            activeOpacity={0.78}
-            style={{
-              flex: 1,
-              minHeight: 104,
-              alignItems: "center",
-              justifyContent: "center",
-              paddingHorizontal: 10,
-              borderRadius: 17,
-              borderWidth: 1,
-              borderColor: "#E3E6F2",
-              backgroundColor: "#FFFFFF",
-            }}
-            testID="profile-photo-library"
-          >
-            <View
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 13,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: "#EEF1FF",
-              }}
-            >
-              <ImageIcon size={19} color="#5364E8" strokeWidth={2} />
-            </View>
-            <Text style={{ marginTop: 9, fontSize: 13, fontWeight: "800", color: "#263148" }}>
-              Choose photo
-            </Text>
-            <Text style={{ marginTop: 2, fontSize: 10.5, color: "#8A95A7" }}>From your library</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => pickProfilePhoto("camera")}
-            activeOpacity={0.78}
-            style={{
-              flex: 1,
-              minHeight: 104,
-              alignItems: "center",
-              justifyContent: "center",
-              paddingHorizontal: 10,
-              borderRadius: 17,
-              borderWidth: 1,
-              borderColor: "#E3E6F2",
-              backgroundColor: "#FFFFFF",
-            }}
-            testID="profile-photo-camera"
-          >
-            <View
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 13,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: "#F0ECFF",
-              }}
-            >
-              <Camera size={19} color="#744DE8" strokeWidth={2} />
-            </View>
-            <Text style={{ marginTop: 9, fontSize: 13, fontWeight: "800", color: "#263148" }}>
-              Take photo
-            </Text>
-            <Text style={{ marginTop: 2, fontSize: 10.5, color: "#8A95A7" }}>Use your camera</Text>
-          </TouchableOpacity>
-        </View>
-
-        {avatarUri ? (
-          <TouchableOpacity
-            onPress={removeProfilePhoto}
-            activeOpacity={0.72}
-            style={{
-              minHeight: 54,
-              marginTop: 10,
-              paddingHorizontal: 12,
-              borderRadius: 16,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 11,
-              backgroundColor: "#FFFFFF",
-              borderWidth: 1,
-              borderColor: "#E5E8EF",
-              shadowColor: "#1F2937",
-              shadowOpacity: 0.045,
-              shadowRadius: 10,
-              shadowOffset: { width: 0, height: 4 },
-            }}
-            testID="profile-photo-remove"
-          >
-            <View
-              style={{
-                width: 30,
-                height: 30,
-                borderRadius: 10,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: "#FBF0EE",
-              }}
-            >
-              <Trash2 size={14} color="#AC5148" strokeWidth={2} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 12.5, fontWeight: "800", color: "#344054" }}>
-                Remove current photo
-              </Text>
-              <Text style={{ marginTop: 2, fontSize: 10.5, color: "#8A95A7" }}>
-                Return to your profile initials
-              </Text>
-            </View>
-            <View
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: 14,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: "#F6F7FA",
-              }}
-            >
-              <ChevronRight size={14} color="#98A2B3" strokeWidth={2.1} />
-            </View>
-          </TouchableOpacity>
-        ) : null}
-
-        <TouchableOpacity
-          testID="profile-photo-cancel"
-          onPress={() => setShowPhotoPicker(false)}
-          activeOpacity={0.65}
-          style={{ minHeight: 38, marginTop: 4, alignItems: "center", justifyContent: "center" }}
-        >
-          <Text style={{ fontSize: 13, fontWeight: "700", color: "#68758A" }}>Cancel</Text>
-        </TouchableOpacity>
+        {photoPickerBody}
       </AlenioBottomSheet>
 
       <AlenioBottomSheet
@@ -895,121 +1042,10 @@ export function ProfileScreen({
         sheetStyle={{ minHeight: 400 }}
         testID="remove-profile-photo-confirmation"
       >
-        <View style={{ alignItems: "center", paddingHorizontal: 14, paddingTop: 6 }}>
-          <View
-            style={{
-              width: 84,
-              height: 84,
-              borderRadius: 42,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "#F1F3FF",
-              borderWidth: 1,
-              borderColor: "#E2E5FA",
-              shadowColor: "#273248",
-              shadowOpacity: 0.12,
-              shadowRadius: 14,
-              shadowOffset: { width: 0, height: 6 },
-            }}
-          >
-            <UserAvatar
-              user={{ name: displayName, email: displayEmail, image: avatarUri }}
-              size={70}
-              radius={35}
-              resetKey={avatarUri}
-            />
-            <View
-              style={{
-                position: "absolute",
-                right: -1,
-                bottom: -1,
-                width: 29,
-                height: 29,
-                borderRadius: 15,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: "#FBE8E4",
-                borderWidth: 3,
-                borderColor: "#FFFFFF",
-              }}
-            >
-              <Trash2 size={13} color="#B94A3F" strokeWidth={2.2} />
-            </View>
-          </View>
-          <Text
-            style={{
-              marginTop: 17,
-              fontSize: 18,
-              lineHeight: 23,
-              fontWeight: "800",
-              letterSpacing: -0.3,
-              color: "#172033",
-              textAlign: "center",
-            }}
-          >
-            Remove your current photo?
-          </Text>
-          <Text
-            style={{
-              maxWidth: 310,
-              marginTop: 6,
-              fontSize: 12.5,
-              lineHeight: 18,
-              color: "#718096",
-              textAlign: "center",
-            }}
-          >
-            Your initials will appear across Alenio instead. You can add a new photo anytime.
-          </Text>
-        </View>
-        <View style={{ marginTop: 20, width: "100%", alignSelf: "stretch" }}>
-          <TouchableOpacity
-            onPress={() => removePhotoMutation.mutate()}
-            disabled={removePhotoMutation.isPending}
-            activeOpacity={0.82}
-            style={{
-              width: "100%",
-              alignSelf: "stretch",
-              minHeight: 48,
-              borderRadius: 15,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: "#B4473E",
-              opacity: removePhotoMutation.isPending ? 0.72 : 1,
-            }}
-            testID="confirm-remove-profile-photo"
-          >
-            {removePhotoMutation.isPending ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={{ fontSize: 14, fontWeight: "800", color: "#FFFFFF" }}>
-                Remove profile photo
-              </Text>
-            )}
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => setShowRemovePhotoConfirm(false)}
-            disabled={removePhotoMutation.isPending}
-            activeOpacity={0.65}
-            style={{
-              width: "100%",
-              minHeight: 38,
-              marginTop: 5,
-              alignItems: "center",
-              justifyContent: "center",
-              opacity: removePhotoMutation.isPending ? 0.45 : 1,
-            }}
-            testID="cancel-remove-profile-photo"
-          >
-            <Text style={{ fontSize: 13, fontWeight: "700", color: "#68758A" }}>
-              Cancel
-            </Text>
-          </TouchableOpacity>
-        </View>
+        {removePhotoBody}
       </AlenioBottomSheet>
-
-        </>
-  );
+    </>
+  ) : null;
 
   const profileMain = (
           <ProfileContent compact={compactNoWorkspace}>
@@ -1428,21 +1464,43 @@ export function ProfileScreen({
       <AlenioBottomSheet
         visible={asSheet ? visible : true}
         asScreen={asTab}
-        title={showSettings ? "Settings" : "Profile"}
-        onClose={closeProfile}
+        title={sheetTitle}
+        subtitle={sheetSubtitle}
+        onClose={handleSheetClose}
         showCloseButton={!asTab}
         bodyHeightRatio={asTab ? 0.78 : 0.9}
         sheetStyle={asTab ? { marginBottom: tabClearance(4) } : undefined}
         refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#4361EE"
-            colors={["#4361EE"]}
-          />
+          sheetShowingPhoto || sheetShowingRemovePhoto ? undefined : (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor="#4361EE"
+              colors={["#4361EE"]}
+            />
+          )
         }
         headerRight={
-          showSettings ? (
+          sheetShowingPhoto || sheetShowingRemovePhoto ? (
+            <Pressable
+              onPress={handleSheetClose}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Back to profile"
+              testID="profile-photo-back"
+              style={({ pressed }) => ({
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: pressed ? "#E7ECF8" : "#F1F4FA",
+                marginRight: 6,
+              })}
+            >
+              <ChevronLeft size={20} color="#27304D" strokeWidth={2.4} />
+            </Pressable>
+          ) : showSettings ? (
             <Pressable
               onPress={() => setShowSettings(false)}
               hitSlop={10}
@@ -1463,10 +1521,20 @@ export function ProfileScreen({
             </Pressable>
           ) : undefined
         }
-        testID="profile-screen"
+        testID={
+          sheetShowingPhoto
+            ? "profile-photo-sheet"
+            : sheetShowingRemovePhoto
+              ? "remove-profile-photo-confirmation"
+              : "profile-screen"
+        }
         overlay={onRequestSignOut ? null : signOutConfirm}
       >
-        {profileMain}
+        {sheetShowingPhoto
+          ? photoPickerBody
+          : sheetShowingRemovePhoto
+            ? removePhotoBody
+            : profileMain}
       </AlenioBottomSheet>
       {profileOverlays}
     </>

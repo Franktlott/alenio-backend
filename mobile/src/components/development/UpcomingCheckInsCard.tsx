@@ -1,5 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { CalendarCheck, ChevronRight } from "lucide-react-native";
+import { ChevronRight } from "lucide-react-native";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
 import { UserAvatar } from "@/components/UserAvatar";
 import type { CalendarEvent, TeamMember } from "@/lib/types";
 import { selectUpcomingDevelopmentCheckIns } from "@/lib/development-overview";
@@ -50,7 +51,7 @@ export function UpcomingCheckInsCard({
         </View>
         <View style={styles.emptyCard}>
           <View style={styles.calendarIcon}>
-            <CalendarCheck size={16} color="#684BFF" strokeWidth={2.2} />
+            <CheckInIcon size={16} color="#684BFF" strokeWidth={2.2} />
           </View>
           <View style={styles.emptyCopy}>
             <Text style={styles.emptyTitle}>No upcoming check-ins</Text>
@@ -116,7 +117,7 @@ export function UpcomingCheckInsCard({
                 />
               ) : (
                 <View style={styles.calendarIcon}>
-                  <CalendarCheck size={15} color="#684BFF" strokeWidth={2.2} />
+                  <CheckInIcon size={15} color="#684BFF" strokeWidth={2.2} />
                 </View>
               )}
               <View style={styles.eventCopy}>

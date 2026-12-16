@@ -25,11 +25,11 @@ export function userInitials(user: { name?: string | null; email?: string | null
 }
 
 export function teamInitials(team: { name?: string | null }): string {
-  const label = team.name?.trim() || "";
-  const parts = label.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0]![0]! + parts[1]![0]!).toUpperCase();
-  if (parts.length === 1) return parts[0]![0]!.toUpperCase();
-  return "W";
+  const words = (team.name?.trim() || "").split(/\s+/).filter(Boolean);
+  // Store numbers don't need to become a second initial when a name is present.
+  const namedWords = words.filter((word) => !/^\p{N}+$/u.test(word));
+  const parts = namedWords.length ? namedWords : words;
+  return parts.slice(0, 2).map((word) => Array.from(word)[0]).join("").toUpperCase() || "W";
 }
 
 export function dmOtherParticipant(

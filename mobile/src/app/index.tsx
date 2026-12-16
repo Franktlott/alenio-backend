@@ -11,7 +11,11 @@ export default function Index() {
   const bootstrapped = queryClient.getQueryState(AUTH_READY_QUERY_KEY)?.dataUpdatedAt != null;
 
   useEffect(() => {
-    if (!bootstrapped || !!authReady?.me?.id) return;
+    if (!bootstrapped) return;
+    if (authReady?.me?.id) {
+      router.replace("/(app)/home");
+      return;
+    }
     router.replace("/welcome");
   }, [authReady?.me?.id, bootstrapped]);
 

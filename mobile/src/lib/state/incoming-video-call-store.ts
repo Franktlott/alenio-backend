@@ -7,6 +7,7 @@ export type IncomingVideoCallInvite = {
   roomName: string;
   callerName: string;
   conversationId?: string;
+  callKind?: "check_in";
   status?: "ringing" | "active";
   participantCount?: number;
   startedAt?: number;

@@ -514,7 +514,7 @@ function CompletionSettings({
       <View style={styles.settings} testID={`${id}-follow-up`}>
         <Toggle
           label="Create a follow-up task if not completed"
-          hint="If someone submits without completing this item, a task is added to the Operations Agenda."
+          hint="If someone submits without completing this item, a task is added to the Workspace Agenda."
           testID={`${id}-follow-up-toggle`}
           value={field.followUpTask ?? false}
           onValueChange={(followUpTask) => onPatch({ followUpTask: followUpTask || undefined })}
@@ -803,8 +803,6 @@ type Props = {
   definition: FormDefinition;
   onChange: (value: FormDefinition) => void;
   disabled?: boolean;
-  /** The Schedule tab's content; the tab is hidden when it isn't provided. */
-  schedule?: ReactNode;
 };
 
 type DesignerSheet =
@@ -820,13 +818,11 @@ export function FormDesigner(props: Props) {
   );
 }
 
-function DesignerBody({ definition, onChange, disabled = false, schedule }: Props) {
+function DesignerBody({ definition, onChange, disabled = false }: Props) {
   const { theme, styles } = useDesignerTheme();
   const [sheet, setSheet] = useState<DesignerSheet | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
-  const [tab, setTab] = useState<"build" | "schedule" | "settings">("build");
   const sections = definition.sections;
-  const completionCount = sections.reduce((n, section) => n + section.fields.filter((field) => field.type === "completion").length, 0);
   // Earlier checklists keep their indicator until the setting is changed explicitly.
   const progressOn = definition.showProgress ?? definition.kind === "checklist";
   const fieldCount = countFormFields(sections);
@@ -920,39 +916,6 @@ function DesignerBody({ definition, onChange, disabled = false, schedule }: Prop
 
   return (
     <View style={styles.root} testID="form-designer">
-      <View accessibilityRole="tablist" style={styles.tabs} testID="form-designer-tabs">
-        {([["build", "Build"], ...(schedule ? [["schedule", "Schedule"]] : []), ["settings", "Settings"]] as ["build" | "schedule" | "settings", string][]).map(([value, label]) => (
-          <Pressable
-            key={value}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === value }}
-            testID={`form-designer-tab-${value}`}
-            onPress={() => { Keyboard.dismiss(); setTab(value); }}
-            style={[styles.tab, tab === value && styles.tabSelected]}
-          >
-            <AppText variant="rowTitle" color={tab === value ? theme.plum : theme.secondary}>{label}</AppText>
-          </Pressable>
-        ))}
-      </View>
-      {tab === "schedule" && schedule ? schedule : tab === "settings" ? (
-        <Card style={styles.formCard} testID="form-designer-settings">
-          <AppText variant="sectionTitle" accessibilityRole="header">Completion</AppText>
-          <Toggle
-            label="Show completion progress"
-            hint="Shows how many required items or fields are done while someone fills this in."
-            testID="form-designer-show-progress"
-            value={progressOn}
-            onValueChange={setProgress}
-            disabled={disabled}
-          />
-          <AppText variant="rowTitle">Summary</AppText>
-          <AppText variant="supporting" testID="form-designer-summary">
-            {sections.length} {sections.length === 1 ? "section" : "sections"} · {fieldCount} {fieldCount === 1 ? "item" : "items"}
-            {completionCount ? ` · ${completionCount} completion ${completionCount === 1 ? "checkbox" : "checkboxes"}` : ""}
-          </AppText>
-        </Card>
-      ) : (
-      <>
       <Card style={styles.formCard}>
         <AppText variant="sectionTitle" accessibilityRole="header">Form details</AppText>
         <EditorInput
@@ -973,6 +936,14 @@ function DesignerBody({ definition, onChange, disabled = false, schedule }: Prop
           multiline
           disabled={disabled}
           onChangeText={(description) => !disabled && onChange({ ...definition, description })}
+        />
+        <Toggle
+          label="Show completion progress"
+          hint="Shows how many required items or fields are done while someone fills this in."
+          testID="form-designer-show-progress"
+          value={progressOn}
+          onValueChange={setProgress}
+          disabled={disabled}
         />
       </Card>
 
@@ -1056,8 +1027,7 @@ function DesignerBody({ definition, onChange, disabled = false, schedule }: Prop
         disabled={disabled || maxSections}
         onPress={addSection}
       />
-      </>
-      )}
+
       <AlenioBottomSheet
         visible={sheetVisible}
         title=""
@@ -1185,12 +1155,6 @@ const makeStyles = (theme: WorkspaceColors) => StyleSheet.create({
   sectionHeading: { backgroundColor: theme.neutral },
   sectionFooter: { alignItems: "flex-start", paddingHorizontal: space.xs },
   footerRow: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
-  tabs: {
-    flexDirection: "row", padding: 3, gap: 3, borderRadius: radii.md,
-    backgroundColor: theme.soft,
-  },
-  tab: { flex: 1, minHeight: 36, alignItems: "center", justifyContent: "center", borderRadius: radii.sm },
-  tabSelected: { backgroundColor: theme.surface },
   documentRow: { flexDirection: "row", alignItems: "center", paddingRight: space.xs },
   rowMain: {
     flex: 1, minWidth: 0, minHeight: 48, flexDirection: "row", alignItems: "center",

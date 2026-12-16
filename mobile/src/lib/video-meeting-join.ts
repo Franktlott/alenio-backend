@@ -25,8 +25,9 @@ export function videoMeetingEffectiveEndMs(
 }
 
 /**
- * Day-list Join matches the banner: 15 minutes before start until the meeting ends.
- * A 1:21 AM call at 1:20 AM shows Join; an 11:49 PM call earlier that morning does not.
+ * Whether the meeting is inside the banner window (15m before start until end).
+ * Prefer `canShowVideoJoin` for Join buttons — that matches when the banner
+ * actually shows Join (leaders in-window; members from 5m before).
  */
 export function canShowAgendaVideoJoin(
   startDate: string | Date | number | null | undefined,

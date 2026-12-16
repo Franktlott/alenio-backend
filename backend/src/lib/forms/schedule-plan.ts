@@ -83,7 +83,6 @@ export function windowsOverlap(windows: { startMinutes: number; dueMinutes: numb
 /** A human-readable reason the schedule can't be saved, or undefined when it is valid. */
 export function scheduleProblem(input: FormScheduleInput): string | undefined {
   if (input.timezone !== undefined && !isValidTimeZone(input.timezone)) return "Choose a valid time zone.";
-  if (input.recurrence === "ON_DEMAND") return undefined;
   if (!input.windows.length) return "Add at least one time window.";
   if (input.windows.some((window) => window.dueMinutes === window.startMinutes)) {
     return "A window needs a start time that differs from its due time.";

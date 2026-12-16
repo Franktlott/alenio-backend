@@ -48,6 +48,60 @@ export function parseVideoMeetingParticipantIds(
   }
 }
 
+type CalendarVideoParticipants = {
+  isOneOnOne: boolean;
+  reminderMinutes: string | null;
+  createdById: string;
+  oneOnOneMemberUserId: string | null;
+};
+
+function checkInParticipantIds(event: CalendarVideoParticipants): string[] {
+  // Older check-ins may store only reminder offsets, not an assignee list.
+  return [...new Set([
+    ...parseVideoMeetingParticipantIds(event.reminderMinutes),
+    event.createdById,
+    ...(event.oneOnOneMemberUserId ? [event.oneOnOneMemberUserId] : []),
+  ])];
+}
+
+function calendarVideoInvitees(event: CalendarVideoParticipants): string[] | null {
+  if (event.isOneOnOne) return checkInParticipantIds(event);
+
+  const invitedUserIds = parseVideoMeetingParticipantIds(event.reminderMinutes);
+  return invitedUserIds.length > 0 ? invitedUserIds : null;
+}
+
+/** Invitation check for callers whose workspace membership is already verified. */
+export function isInvitedToCalendarVideoMeeting(
+  event: CalendarVideoParticipants,
+  userId: string,
+): boolean {
+  return calendarVideoInvitees(event)?.includes(userId) ?? true;
+}
+
+export async function getCalendarVideoCallRecipientIds(
+  prisma: PrismaClient,
+  event: CalendarVideoParticipants & { teamId: string },
+  callerId: string,
+): Promise<string[]> {
+  let invitedPeerIds: string[] | undefined;
+  if (event.isOneOnOne) {
+    const participantIds = checkInParticipantIds(event);
+    if (!participantIds.includes(callerId)) return [];
+    invitedPeerIds = participantIds.filter((id) => id !== callerId);
+    if (invitedPeerIds.length === 0) return [];
+  }
+
+  const members = await prisma.teamMember.findMany({
+    where: {
+      teamId: event.teamId,
+      userId: invitedPeerIds ? { in: invitedPeerIds } : { not: callerId },
+    },
+    select: { userId: true },
+  });
+  return members.map((member) => member.userId);
+}
+
 async function teamParticipantIds(prisma: PrismaClient, teamId: string): Promise<string[]> {
   const members = await prisma.teamMember.findMany({
     where: { teamId },
@@ -70,8 +124,10 @@ async function resolveRoom(
     select: {
       id: true,
       teamId: true,
-      isVideoMeeting: true,
+      isOneOnOne: true,
       reminderMinutes: true,
+      createdById: true,
+      oneOnOneMemberUserId: true,
     },
   });
   if (event) {
@@ -81,17 +137,25 @@ async function resolveRoom(
     });
     if (!callerMembership) throw new VideoRoomAccessError("Not a team member");
 
-    const invitedUserIds = parseVideoMeetingParticipantIds(event.reminderMinutes);
-    if (invitedUserIds.length > 0 && !invitedUserIds.includes(callerUserId)) {
+    const invitedUserIds = calendarVideoInvitees(event);
+    if (invitedUserIds && !invitedUserIds.includes(callerUserId)) {
       throw new VideoRoomAccessError("Not invited to this meeting");
     }
+
+    if (event.isOneOnOne) {
+      const peers = await getCalendarVideoCallRecipientIds(prisma, event, callerUserId);
+      return {
+        kind: "calendar",
+        calendarEventId: event.id,
+        participantUserIds: [callerUserId, ...peers],
+      };
+    }
+
     return {
       kind: "calendar",
       calendarEventId: event.id,
       participantUserIds:
-        invitedUserIds.length > 0
-          ? invitedUserIds
-          : await teamParticipantIds(prisma, event.teamId),
+        invitedUserIds ?? await teamParticipantIds(prisma, event.teamId),
     };
   }
 

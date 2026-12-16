@@ -64,9 +64,9 @@ export const OPERATIONS_TOOL_CATALOG: readonly OperationsToolDefinition[] = [
   },
   {
     id: "forms",
-    label: "Forms & Checklists",
+    label: "Forms",
     shortLabel: "Forms",
-    accessibilityLabel: "Forms & Checklists",
+    accessibilityLabel: "Forms",
     released: true,
     description: "Build custom forms, checklists and recurring operational routines.",
   },

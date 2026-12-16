@@ -3,7 +3,6 @@ import { View, Text, Image, Pressable, Linking, Platform } from "react-native";
 import {
   Lock,
   Target,
-  CalendarCheck,
   FileText,
   BarChart3,
   Users,
@@ -11,6 +10,7 @@ import {
   Shield,
 } from "lucide-react-native";
 import { router } from "expo-router";
+import { CheckInIcon } from "@/components/icons/CheckInIcon";
 import { webBillingUrlForTeam, workspacePlanHref } from "@/lib/plan-access-copy";
 
 type Props = {
@@ -22,14 +22,14 @@ type Props = {
 
 const OWNER_FEATURES = [
   { icon: Target, label: "Set and track development goals" },
-  { icon: CalendarCheck, label: "Schedule consistent check-ins" },
+  { icon: CheckInIcon, label: "Schedule consistent check-ins" },
   { icon: FileText, label: "Capture notes and next steps" },
   { icon: BarChart3, label: "See progress over time" },
 ] as const;
 
 const MEMBER_FEATURES = [
   { icon: Target, label: "Set and track development goals" },
-  { icon: CalendarCheck, label: "Schedule and complete check-ins" },
+  { icon: CheckInIcon, label: "Schedule and complete check-ins" },
   { icon: BarChart3, label: "View progress over time" },
 ] as const;
 

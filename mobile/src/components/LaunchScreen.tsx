@@ -25,7 +25,7 @@ import {
 import { palette } from "@/theme";
 
 type Props = {
-  /** True once session + Home’s first paint data are ready to reveal. */
+  /** True once session + workspace gate are ready to reveal. */
   isReady: boolean;
   /** What the cold start is waiting on right now. */
   phase: LaunchPhase;
@@ -33,10 +33,12 @@ type Props = {
 };
 
 const LINE_ROTATE_MS = 2200;
+/** Never leave users on the mountain forever if a prefetch hangs. */
+const MAX_LAUNCH_MS = 7000;
 
 /**
  * Step 2 in cold start: Splash → Launch → Landing/Home.
- * Sits over the navigator while auth and Home settle; status copy tracks work.
+ * Sits over the navigator while auth settles; status copy tracks work.
  */
 export function LaunchScreen({ isReady, phase, onDone }: Props) {
   const insets = useSafeAreaInsets();
@@ -44,9 +46,28 @@ export function LaunchScreen({ isReady, phase, onDone }: Props) {
   const contentScale = useSharedValue(0.96);
   const containerOpacity = useSharedValue(1);
   const hasStartedFadeOut = useRef(false);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
   const [tick, setTick] = useState(0);
   const displayPhase: LaunchPhase = isReady ? "finish" : phase;
   const status = launchStatusLine(displayPhase, tick);
+
+  const finishLaunch = () => {
+    onDoneRef.current();
+  };
+
+  const beginFadeOut = () => {
+    if (hasStartedFadeOut.current) return;
+    hasStartedFadeOut.current = true;
+    containerOpacity.value = withDelay(
+      280,
+      withTiming(0, { duration: 420 }, () => {
+        runOnJS(finishLaunch)();
+      }),
+    );
+    // Reanimated completion can miss on some devices — always dismiss.
+    setTimeout(finishLaunch, 900);
+  };
 
   useEffect(() => {
     setStatusBarStyle("light");
@@ -68,15 +89,16 @@ export function LaunchScreen({ isReady, phase, onDone }: Props) {
   }, [displayPhase]);
 
   useEffect(() => {
-    if (!isReady || hasStartedFadeOut.current) return;
-    hasStartedFadeOut.current = true;
-    containerOpacity.value = withDelay(
-      380,
-      withTiming(0, { duration: 420 }, () => {
-        runOnJS(onDone)();
-      }),
-    );
-  }, [containerOpacity, isReady, onDone]);
+    if (!isReady) return;
+    beginFadeOut();
+  }, [isReady]);
+
+  useEffect(() => {
+    const force = setTimeout(() => {
+      beginFadeOut();
+    }, MAX_LAUNCH_MS);
+    return () => clearTimeout(force);
+  }, []);
 
   const contentStyle = useAnimatedStyle(() => ({
     opacity: contentOpacity.value,

@@ -48,6 +48,8 @@ export default function TeamScreen() {
   const routeParams = useLocalSearchParams<{
     openInvite?: string;
     tab?: string;
+    /** Changes on every navigation so repeated taps re-apply the same tab. */
+    t?: string;
     findPeople?: string;
   }>();
   const initialNetworkTab =
@@ -311,6 +313,7 @@ export default function TeamScreen() {
       <View style={{ flex: 1, minHeight: 0 }} key={`network-${adaptive.width}`}>
         <ZeroWorkspaceTeamHome
           initialTab={initialNetworkTab}
+          tabRequestKey={routeParams.t}
           onAddConnection={openConnectionSearch}
           searchQuery={connectionSearch}
           onSearchChange={setConnectionSearch}

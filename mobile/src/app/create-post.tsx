@@ -25,15 +25,8 @@ import { SafeKeyboardAvoidingView } from "@/lib/safe-keyboard-controller";
 import { useMobileAuthReady, useSession } from "@/lib/auth/use-session";
 import { UserAvatar } from "@/components/UserAvatar";
 import { PostMediaAttachment } from "@/components/PostMediaAttachment";
-import {
-  AlenioBottomSheet,
-  alenioSheetStyles,
-} from "@/components/AlenioBottomSheet";
 import { useStatusClusterInset } from "@/lib/adaptive-layout";
-import {
-  postDestinationConfirmCopy,
-  postDestinationSummary,
-} from "@/lib/post-audience";
+import { postDestinationSummary } from "@/lib/post-audience";
 import type { ConnectionsResponse } from "@/lib/types";
 import { colors } from "@/theme";
 
@@ -66,13 +59,8 @@ export default function CreatePostScreen() {
   const [size, setSize] = useState<{ width: number; height: number } | null>(
     null,
   );
-  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const destination = postDestinationSummary({ kind: "network" }, networkCount);
-  const confirmCopy = postDestinationConfirmCopy(
-    { kind: "network" },
-    networkCount,
-  );
 
   const postMutation = useMutation({
     mutationFn: async () => {
@@ -107,7 +95,6 @@ export default function CreatePostScreen() {
       });
     },
     onSuccess: async () => {
-      setConfirmOpen(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["personal-feed"] }),
         queryClient.invalidateQueries({ queryKey: ["network-updates"] }),
@@ -176,16 +163,20 @@ export default function CreatePostScreen() {
         <Pressable
           onPress={() => {
             if (!canPost) return;
-            setConfirmOpen(true);
+            postMutation.mutate();
           }}
           disabled={!canPost}
           hitSlop={12}
           accessibilityRole="button"
-          accessibilityLabel="Review post destination"
+          accessibilityLabel="Post to My network"
           testID="create-post-submit"
           style={[styles.postBtn, canPost ? null : styles.postBtnDisabled]}
         >
-          <Text style={styles.postBtnText}>Post</Text>
+          {postMutation.isPending ? (
+            <ActivityIndicator size="small" color={colors.brand} />
+          ) : (
+            <Text style={styles.postBtnText}>Post</Text>
+          )}
         </Pressable>
       </View>
 
@@ -293,58 +284,6 @@ export default function CreatePostScreen() {
           </Pressable>
         </View>
       </SafeKeyboardAvoidingView>
-
-      <AlenioBottomSheet
-        visible={confirmOpen}
-        title={confirmCopy.title}
-        subtitle={confirmCopy.body}
-        onClose={
-          postMutation.isPending ? () => undefined : () => setConfirmOpen(false)
-        }
-        compact
-        scrollEnabled={false}
-        testID="create-post-confirm-sheet"
-        footer={
-          <>
-            <Pressable
-              onPress={() => postMutation.mutate()}
-              disabled={postMutation.isPending}
-              style={[
-                alenioSheetStyles.primaryButton,
-                postMutation.isPending
-                  ? alenioSheetStyles.primaryButtonDisabled
-                  : null,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel="Confirm and post"
-              testID="create-post-confirm"
-            >
-              {postMutation.isPending ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={alenioSheetStyles.primaryButtonText}>
-                  Post to {destination.title}
-                </Text>
-              )}
-            </Pressable>
-            <Pressable
-              onPress={() => setConfirmOpen(false)}
-              disabled={postMutation.isPending}
-              style={alenioSheetStyles.cancelButton}
-              accessibilityRole="button"
-              testID="create-post-confirm-cancel"
-            >
-              <Text style={alenioSheetStyles.cancelButtonText}>Cancel</Text>
-            </Pressable>
-          </>
-        }
-      >
-        <View style={styles.confirmCard}>
-          <Text style={styles.confirmLabel}>Destination</Text>
-          <Text style={styles.confirmTitle}>{destination.title}</Text>
-          <Text style={styles.confirmDetail}>{destination.detail}</Text>
-        </View>
-      </AlenioBottomSheet>
     </SafeAreaView>
   );
 }
@@ -475,31 +414,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#EEF2FF",
-  },
-  confirmCard: {
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: "#F8FAFC",
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#E2E8F0",
-    gap: 4,
-  },
-  confirmLabel: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-    textTransform: "uppercase",
-    color: "#94A3B8",
-  },
-  confirmTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#0F172A",
-  },
-  confirmDetail: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "500",
-    color: "#64748B",
   },
 });

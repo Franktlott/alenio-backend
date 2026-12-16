@@ -5,6 +5,7 @@ import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "./api/api";
 import * as Application from "expo-application";
+import { isCheckInCallPush } from "./check-in-call-notification";
 
 const STATUS_KEY = "notif_reg_status";
 const DEBUG_LOG_KEY = "notif_debug_log_v1";
@@ -85,6 +86,7 @@ const PREVIEW_DATA_KEY = "alenioSoundPreview";
  * Foreground push policy (intentional product behavior):
  * - Most remote pushes stay quiet while the app is open (badge + haptic only).
  * - Video calls and campaigns still show a banner + sound so they are not missed.
+ * - Check-ins use a single in-app Join banner while the app is open.
  * - Local tone previews from Notification settings also show a banner.
  * Requires a real device + EAS projectId (dev client / production build, not Expo Go alone).
  */
@@ -100,7 +102,7 @@ Notifications.setNotificationHandler({
         shouldShowList: true,
       };
     }
-    if (data?.type === "campaign" || data?.type === "video_call") {
+    if (!isCheckInCallPush(data) && (data?.type === "campaign" || data?.type === "video_call")) {
       return {
         shouldPlaySound: true,
         shouldSetBadge: false,

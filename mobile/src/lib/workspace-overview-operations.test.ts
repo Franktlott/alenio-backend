@@ -19,7 +19,7 @@ function withReleased(
   }));
 }
 
-test("catalog excludes core Development and presents one Forms & Checklists tool", () => {
+test("catalog excludes core Development and presents one Forms tool", () => {
   expect(OPERATIONS_TOOL_CATALOG.map((tool) => tool.id)).toEqual([
     "ehaccp",
     "briefings",
@@ -28,7 +28,7 @@ test("catalog excludes core Development and presents one Forms & Checklists tool
     "forms",
   ]);
   expect(OPERATIONS_TOOL_CATALOG.find((tool) => tool.id === "forms")).toMatchObject({
-    label: "Forms & Checklists",
+    label: "Forms",
     description: "Build custom forms, checklists and recurring operational routines.",
   });
   expect(OPERATIONS_TOOL_CATALOG.some((tool) => tool.id === ("checklists" as string))).toBe(false);

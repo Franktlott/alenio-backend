@@ -28813,8 +28813,7 @@ button.workspace-overview-row:hover strong {
   }
 }
 
-.workspace-people,
-.workspace-apps {
+.workspace-people {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
@@ -28825,8 +28824,7 @@ button.workspace-overview-row:hover strong {
   padding: 1.1rem 1.2rem 1.2rem;
 }
 
-.workspace-people-head,
-.workspace-apps-head {
+.workspace-people-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -28834,15 +28832,13 @@ button.workspace-overview-row:hover strong {
   margin-bottom: 0.85rem;
 }
 
-.workspace-people-head h2,
-.workspace-apps-head h2 {
+.workspace-people-head h2 {
   margin: 0;
   font-size: 1.05rem;
   color: #0f172a;
 }
 
-.workspace-people-head p,
-.workspace-apps-head p {
+.workspace-people-head p {
   margin: 0.2rem 0 0;
   color: #64748b;
   font-size: 0.88rem;
@@ -28927,77 +28923,6 @@ button.workspace-overview-row:hover strong {
   background: #eef2ff;
   border-radius: 999px;
   padding: 0.2rem 0.55rem;
-}
-
-.workspace-apps-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr));
-  gap: 0.75rem;
-}
-
-.workspace-apps-card {
-  border: 1px solid #e8eef4;
-  border-radius: 12px;
-  padding: 0.95rem 1rem 1rem;
-  background: #f8fafc;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.workspace-apps-card h3 {
-  margin: 0;
-  font-size: 0.98rem;
-  color: #0f172a;
-}
-
-.workspace-apps-card p {
-  margin: 0;
-  color: #64748b;
-  font-size: 0.85rem;
-}
-
-.workspace-apps-status {
-  font-weight: 650;
-  color: #334155 !important;
-}
-
-.workspace-apps-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.55rem;
-  margin-top: 0.45rem;
-}
-
-.workspace-apps-open {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid #d7dee8;
-  background: #fff;
-  color: #0f172a;
-  border-radius: 8px;
-  padding: 0.38rem 0.7rem;
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 700;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.workspace-apps-open:hover {
-  border-color: #c5d0dc;
-}
-
-.workspace-apps-link {
-  color: #4361ee;
-  font-size: 0.8rem;
-  font-weight: 700;
-  text-decoration: none;
-}
-
-.workspace-apps-link:hover {
-  text-decoration: underline;
 }
 
 .workspace-hub .enterprise-dashboard-top,

@@ -22,6 +22,14 @@
   height: 100%;
 }
 
+.pp-hero-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 50%;
+}
+
 /* Soft top darkening for back / more buttons — not a bottom wash fade. */
 .pp-hero-scrim {
   position: absolute;

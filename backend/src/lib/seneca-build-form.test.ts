@@ -41,6 +41,7 @@ describe("Seneca checklist drafts", () => {
     expect(proposal!.items.map((item) => item.label)).toEqual([
       "Unlock the front door", "Check fridge temperatures", "Turn on the ovens",
     ]);
+    expect(proposal!.definition.sections[0]!.title).toBe("Opening procedures");
     const fields = proposal!.definition.sections[0]!.fields;
     expect(fields.every((field) => field.type === "completion")).toBe(true);
     expect(fields[1]).toMatchObject({ evidence: "photo", helpText: "Record any above 41F" });

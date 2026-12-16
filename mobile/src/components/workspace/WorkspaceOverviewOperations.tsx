@@ -278,7 +278,7 @@ export function WorkspaceOverviewOperations({
             color={theme.ink}
             style={styles.title}
           >
-            Operations Tools
+            Workspace Tools
           </AppText>
           <AppText
             variant="meta"

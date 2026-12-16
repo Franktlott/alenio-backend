@@ -7,6 +7,7 @@ import {
   formDefinitionSchema, formScheduleSchema, formStableIdSchema, formSubmissionSchema, isStorableFormText,
   revisionSchema, type FormSettings,
 } from "../lib/forms/contracts";
+import { logActivity } from "../lib/activity";
 import { publishTeamTaskUpdated } from "../lib/realtime-hub";
 import { formsDatabaseSchema } from "../lib/forms/migrate";
 import { createFormReporting, type FormReporting } from "../lib/forms/reporting";
@@ -14,6 +15,8 @@ import { createFormScheduleService, type FormScheduleService } from "../lib/form
 import { createFormsService, formsDisabled, type FormsService } from "../lib/forms/service";
 import { FormsError, MAX_FORM_ASSET_BODY, parseAssetUpload } from "../lib/forms/validation";
 import { draftFormWithSeneca, MAX_FORM_DRAFT_PROMPT, type FormDrafter } from "../lib/seneca-form-drafter";
+import { sendPushToUsers } from "../lib/push";
+import { isSharedTeamTask } from "../lib/task-policy";
 import { prisma } from "../prisma";
 
 type Actor = { id: string; name: string | null };
@@ -28,6 +31,7 @@ const createSchema = z.object({ definition: formDefinitionSchema });
 const draftSchema = createSchema.extend({ revision: revisionSchema });
 const publishSchema = z.object({ revision: revisionSchema });
 const archiveSchema = z.object({ archived: z.boolean() });
+const pauseSchema = z.object({ paused: z.boolean() });
 const senecaDraftSchema = z.object({ prompt: z.string().trim().min(3).max(MAX_FORM_DRAFT_PROMPT) });
 const progressSchema = z.object({
   versionId: formStableIdSchema,
@@ -133,7 +137,7 @@ export function createFormsRouter(
     // Disabling hides the tool from members; owners and leaders keep access to manage it.
     if (!settingsOnly && !access.enabled && !access.canManage) throw formsDisabled();
     if (managerOnly) requireManager(access);
-    for (const key of ["formId", "responseId", "assetId"]) {
+    for (const key of ["formId", "responseId", "assetId", "scheduleId"]) {
       const id = c.req.param(key);
       if (id !== undefined && !formStableIdSchema.safeParse(id).success) {
         throw new FormsError(404, "NOT_FOUND", "Not found");
@@ -157,8 +161,9 @@ export function createFormsRouter(
 
   router.get("/", reader, async (c) => {
     const teamId = c.req.param("teamId")!;
-    const [library, summaries] = await Promise.all([service.list(teamId, c.get("formsAccess").canManage), schedules.summaries(teamId)]);
-    return c.json({ data: { ...library, schedules: summaries } });
+    const [library, scheduleCounts] = await Promise.all([service.list(teamId, c.get("formsAccess").canManage), schedules.counts(teamId)]);
+    // Members can't see schedules, so only managers get the counts.
+    return c.json({ data: { ...library, scheduleCounts: c.get("formsAccess").canManage ? scheduleCounts : {} } });
   });
   router.post("/", manager, async (c) => {
     const { definition } = await json(c.req.raw, createSchema);
@@ -211,20 +216,34 @@ export function createFormsRouter(
     const { archived } = await json(c.req.raw, archiveSchema);
     return c.json({ data: await service.archive(c.req.param("teamId")!, c.req.param("formId"), archived, c.get("formsAccess").canManage) });
   });
-  router.get("/:formId/schedule", manager, async (c) => c.json({
-    data: await schedules.getSchedule(c.req.param("teamId")!, c.req.param("formId")),
+  // A form can have many independent schedules. Each one is created, edited, paused and cancelled on its own.
+  router.get("/:formId/schedules", manager, async (c) => c.json({
+    data: await schedules.forForm(c.req.param("teamId")!, c.req.param("formId")),
   }));
-  router.put("/:formId/schedule", manager, async (c) => {
+  router.post("/:formId/schedules", manager, async (c) => {
     const input = await json(c.req.raw, formScheduleSchema);
-    return c.json({ data: await schedules.saveSchedule(c.req.param("teamId")!, c.req.param("formId"), input) });
+    return c.json({ data: await schedules.create(c.req.param("teamId")!, c.req.param("formId"), input) }, 201);
   });
+  router.put("/:formId/schedules/:scheduleId", manager, async (c) => {
+    const input = await json(c.req.raw, formScheduleSchema);
+    return c.json({ data: await schedules.update(c.req.param("teamId")!, c.req.param("formId"), c.req.param("scheduleId"), input) });
+  });
+  router.put("/:formId/schedules/:scheduleId/pause", manager, async (c) => {
+    const { paused } = await json(c.req.raw, pauseSchema);
+    return c.json({ data: await schedules.setPaused(c.req.param("teamId")!, c.req.param("formId"), c.req.param("scheduleId"), paused) });
+  });
+  router.post("/:formId/schedules/:scheduleId/cancel", manager, async (c) => c.json({
+    data: await schedules.cancel(c.req.param("teamId")!, c.req.param("formId"), c.req.param("scheduleId")),
+  }));
   // Reporting is for managers only. Execution numbers come from scheduled occurrences, never on-demand submissions.
   router.get("/:formId/analytics", manager, async (c) => c.json({
     data: await reporting.analytics(c.req.param("teamId")!, c.req.param("formId")),
   }));
   router.get("/:formId/execution", manager, async (c) => {
     const { from, to } = occurrenceRange((name) => c.req.query(name), 30);
-    return c.json({ data: await reporting.execution(c.req.param("teamId")!, c.req.param("formId"), { from, to }) });
+    const scheduleId = c.req.query("scheduleId");
+    if (scheduleId !== undefined && !formStableIdSchema.safeParse(scheduleId).success) throw new FormsError(404, "NOT_FOUND", "Not found");
+    return c.json({ data: await reporting.execution(c.req.param("teamId")!, c.req.param("formId"), { from, to }, new Date(), scheduleId) });
   });
   router.get("/:formId/responses.csv", manager, async (c) => {
     const csv = await reporting.csv(c.req.param("teamId")!, c.req.param("formId"));
@@ -260,9 +279,41 @@ export function createFormsRouter(
     const submission = await json(c.req.raw, formSubmissionSchema);
     const teamId = c.req.param("teamId")!;
     const actor = c.get("formsActor");
-    const { data, created, followUpTaskIds } = await service.submit(teamId, c.req.param("formId"), actor, submission, c.get("formsAccess").canManage);
+    const { data, created, followUpTaskIds, completedTask } = await service.submit(
+      teamId, c.req.param("formId"), actor, submission, c.get("formsAccess").canManage,
+    );
     // Tell open clients about the corrective tasks only after the response transaction committed.
     for (const taskId of followUpTaskIds) publishTeamTaskUpdated({ teamId, taskId, reason: "created", actorUserId: actor.id });
+    if (completedTask) {
+      publishTeamTaskUpdated({ teamId, taskId: completedTask.taskId, reason: "updated", actorUserId: actor.id });
+      const task = await prisma.task.findFirst({
+        where: { id: completedTask.taskId, teamId },
+        include: {
+          assignments: { include: { user: { select: { id: true, name: true, image: true } } } },
+        },
+      });
+      if (task && isSharedTeamTask(task)) {
+        await logActivity({
+          teamId,
+          userId: actor.id,
+          type: "task_completed",
+          metadata: {
+            taskId: task.id,
+            idempotencyKey: `task_completed:${teamId}:${task.id}:${completedTask.completedAt.toISOString()}`,
+            momentumCreditIds: completedTask.momentum.creditIds,
+            taskTitle: task.incognito ? null : task.title,
+            dueDate: task.dueDate?.toISOString() ?? null,
+            completedAt: completedTask.completedAt.toISOString(),
+            completedOnTime: task.dueDate ? completedTask.completedAt <= task.dueDate : null,
+            assignees: task.assignments.map((assignment) => ({
+              id: assignment.userId,
+              name: assignment.user.name,
+              image: assignment.user.image ?? null,
+            })),
+          },
+        });
+      }
+    }
     return c.json({ data }, created ? 201 : 200);
   });
   router.get("/:formId/responses", manager, async (c) => c.json({
@@ -277,6 +328,8 @@ export function createFormsRouter(
   return router;
 }
 
-export const formScheduleService = createFormScheduleService(prisma);
+export const formScheduleService = createFormScheduleService(prisma, {
+  notify: (userIds, title, body, data, teamId) => sendPushToUsers(userIds, title, body, data, undefined, teamId),
+});
 const formReporting = createFormReporting(prisma, (teamId) => formScheduleService.refreshStatuses(teamId));
 export const formsRouter = createFormsRouter(createFormsService(prisma, formsDatabaseSchema(env.DATABASE_URL)), formScheduleService, formReporting, draftFormWithSeneca);
